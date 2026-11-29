@@ -127,6 +127,5 @@ axis.
   does a periodic axis.
 
 On ALEX B1 (row 6) the section mean meets the upstream gradient and the integrated excess but not the station-wise
-tolerance. Read at the walls parallel to the field, it meets that tolerance too, which matches the data if the ALEX
-taps are side-wall taps. The packaged data does not record where they are
+tolerance. Read at the walls parallel to the field, where ALEX's taps are, it meets that tolerance too
 ({ref}`The ALEX pipe <validation-open-ducts-pipe>`).

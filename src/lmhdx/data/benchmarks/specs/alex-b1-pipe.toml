@@ -147,6 +147,9 @@ data_sha256 = "a687df23973852f32a8c0e9f88fcc0df1725cb518f3fb908ed507f604865cc0d"
 primary_observable = "excess axial pressure gradient"
 normalization = "[Delta p / (Delta x * sigma * U * B0^2)] minus the downstream plateau"
 downstream_plateau_x_over_L_min = 7.5
+tap_geometry = "three axial taps 7.6 cm apart on the generatrix in the horizontal midplane, the wall parallel to B (theta = +-pi/2); a fourth tap 90 degrees round from one of them for the transverse difference"
+gradient_baseline = "Delta p / Delta x over 7.6 cm or 15.2 cm, 1.40 or 2.81 radii; the source does not say which for each point"
+tap_geometry_source = "picologlou-1986"
 source_series = "N = 10700, M (Ha) = 6600"
 digitization_method = "manual anchor extraction from published markers and axes"
 digitization_uncertainty_absolute = 0.0015
@@ -168,6 +171,14 @@ url = "https://www.osti.gov/servlets/purl/5332375"
 pages = "report pages 1-3; PDF pages 2-4"
 figures = "Figures 1-4 and Table 1"
 sha256 = "d67bfc6181a780e1a13f104f443746d1d05d359ba9886e4a0a2563542e6aa16a"
+
+[[sources]]
+id = "picologlou-1986"
+report = "CONF-860652-31 / OSTI 7163280"
+url = "https://www.osti.gov/servlets/purl/7163280"
+pages = "PDF page 3, Description of the experiments"
+figures = "Figure 9"
+sha256 = "0fb10384cd8c05aa8addee1c6885ab4c7de45b20c4b4aeb16e3132d194132972"
 
 [data_rights]
 reference_access = "publicly accessible US government technical report and cited manuscript"

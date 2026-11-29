@@ -187,10 +187,11 @@ the drop in the field scale matches central differences to 2.8e-10.
 the section. Read at the wall (`wall_pressure_gradient`, the outermost cell, Ha 6600, $48\times64\times76$), the
 weighted RMS and $L_\infty$ are 2.43 and 5.08 for the section mean, 1.79 and 3.82 for the wall ring average, and 3.11
 and 6.60 at the walls normal to the field ($\theta=0,\pi$). At the walls parallel to the field ($\theta=\pm\pi/2$) they
-are 0.86 and 1.39, inside the frozen 1 and 2. The packaged table does not record where ALEX put its taps, so this is a
-statement about the observable, not a tuned parameter. The model reproduces the data if they are side-wall taps, and
-not if they are section means or Hartmann-wall taps. The original scanned report must settle which. The draft Newton
-solve showed that inertia is about $30\times$ too small to close the gap.
+are 0.86 and 1.39, inside the frozen 1 and 2. ALEX's three axial taps sit 7.6 cm apart along the horizontal midplane
+of the pipe, the wall parallel to the field (Picologlou et al. 1986, OSTI 7163280), so the side-wall reading is the one to compare, and row
+6 is met. The tap position comes from the source, not from fitting the model. ALEX's gradient is $\Delta p/\Delta x$
+over 7.6 or 15.2 cm, 1.40 or 2.81 radii, while the model reads the local gradient. The draft Newton solve showed that
+inertia is about $30\times$ too small to close the gap in the section mean.
 
 Station values at $x=-15,-12.5,-10,-7.5,-5,-3,-2,-1,0,1,2,3,4,5,7.5,10$ (Ha 6600, $48\times64\times76$):
 
