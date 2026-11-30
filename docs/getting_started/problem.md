@@ -40,9 +40,9 @@ result reports:
 | Field | Meaning |
 |---|---|
 | `grid` | A `lmhdx.grid.Grid`; an axis is `lmhdx.grid.axis(cells, lower, upper)` with `beta=` (tanh), `ratio=` (geometric), `layer_thickness=` (wall-resolving) or `blend=` (the sine blend of Krasnov, Zikanov and Boeck, `z = a sin(pi xi/2) + (1 - a) xi`). |
-| `bc` | One entry per axis: `"periodic"`, `"wall"`, `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
+| `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `lmhdx.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
-| `B` | `Uniform(bx, by, bz)`, or from `lmhdx.fields` `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
+| `B` | From `lmhdx.fields`: `Uniform(bx, by, bz)`, `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
 | `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
 | `advection`, `thermal` | `"off"`, `"central"` or `"limited"` transport; a `Thermal(...)` adds heat transport. |
 
