@@ -15,7 +15,8 @@ import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import numpy as np
 
-from lmhdx import Q2DProblem, solve
+from lmhdx import solve
+from lmhdx.q2d import Q2DProblem
 
 # Inputs: periodic mesh, physical coefficients, integration, and outputs.
 OUTPUT_DIR = Path("artifacts/examples/q2d_turbulence")

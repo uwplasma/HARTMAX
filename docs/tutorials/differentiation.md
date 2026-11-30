@@ -46,7 +46,8 @@ respect to its wall conductance `c`.
 ```python
 import jax
 import lmhdx
-from lmhdx import Wall, duct
+from lmhdx.problem import Wall
+from lmhdx import duct
 
 lmhdx.enable_x64()
 
@@ -165,12 +166,12 @@ The step is {ref}`the spectral IFRK4 step <q2d-ifrk4>`.
 For a time-dependent field objective, call the field-only core.
 
 ```python
-case = lmhdx.make_q2d_case(shape=(32, 32), steps=80)
+case = lmhdx.q2d.make_q2d_case(shape=(32, 32), steps=80)
 
 
 def objective(parameters):
     viscosity, friction = parameters
-    vorticity, _, _ = lmhdx.evolve_q2d(
+    vorticity, _, _ = lmhdx.q2d.evolve_q2d(
         case.initial_vorticity,
         viscosity=viscosity,
         hartmann_friction=friction,

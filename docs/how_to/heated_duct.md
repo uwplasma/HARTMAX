@@ -18,7 +18,9 @@ across it. A volume source heats it, its top wall cools it, and buoyancy is on.
 
 ```python
 import lmhdx
-from lmhdx import Problem, Sides, Solver, Thermal, Uniform, Wall
+from lmhdx import Problem, Solver
+from lmhdx.problem import Sides, Thermal, Wall
+from lmhdx.fields import Uniform
 from lmhdx.grid import Grid, axis
 
 lmhdx.configure(dtype="float64")

@@ -17,14 +17,26 @@ import numpy as np
 import pytest
 
 import lmhdx
-from lmhdx import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from lmhdx import Problem, Solver, duct
 from lmhdx.axial import fringe_duct as old_fringe_duct
 from lmhdx.axial import pressure_drop, solve_open_duct
 from lmhdx.core3d import ChannelProblem, advance, duct_problem
-from lmhdx.fields import Fringe, Func, Table
+from lmhdx.fields import Fringe, Func, Table, Uniform
 from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
 from lmhdx.pipe import pipe_problem, solve_pipe
-from lmhdx.problem import _BKZ_DOMAINS, bulk_ratio, channel, channel_kernel, fringe_duct, pipe, q2d
+from lmhdx.problem import (
+    _BKZ_DOMAINS,
+    Open,
+    Sides,
+    Thermal,
+    Wall,
+    bulk_ratio,
+    channel,
+    channel_kernel,
+    fringe_duct,
+    pipe,
+    q2d,
+)
 from lmhdx.q2d import evolve_q2d, make_q2d_case, solve_q2d
 from lmhdx.steady import solve_compiled
 from lmhdx.thermal import (

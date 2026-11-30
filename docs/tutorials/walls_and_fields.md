@@ -21,14 +21,14 @@ Import what the solve needs and work in double precision.
 ```python
 import numpy as np
 
-from lmhdx import (
-    ChannelProblem,
+from lmhdx import enable_x64
+from lmhdx.core3d import ChannelProblem
+from lmhdx.steady import solve_steady_state
+from lmhdx.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
-    enable_x64,
     hartmann_number,
     normal_stack_leakage_ratio,
-    solve_steady_state,
     tangential_stack_conductance_ratio,
 )
 from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces

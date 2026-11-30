@@ -37,7 +37,7 @@ Set the viscosity, the Hartmann friction and the time step, and keep every
 fourth frame.
 
 ```python
-problem = lmhdx.Q2DProblem(
+problem = lmhdx.q2d.Q2DProblem(
     initial_vorticity,
     length=length,
     viscosity=2.0e-3,
@@ -72,7 +72,7 @@ MP4 when FFmpeg is installed.
 
 The inputs:
 - `Q2DProblem` accepts any two-dimensional initial-vorticity array and a
-  vorticity source of the same shape. `lmhdx.make_q2d_case(...)` builds a
+  vorticity source of the same shape. `lmhdx.q2d.make_q2d_case(...)` builds a
   Taylor--Green decay case of one mode.
 - Lengths, viscosity, friction, time and forcing must use one consistent unit
   system.
@@ -93,7 +93,7 @@ import jax
 
 
 def objective(friction):
-    vorticity, velocity_x, velocity_y = lmhdx.evolve_q2d(
+    vorticity, velocity_x, velocity_y = lmhdx.q2d.evolve_q2d(
         problem.initial_vorticity,
         viscosity=problem.viscosity,
         hartmann_friction=friction,

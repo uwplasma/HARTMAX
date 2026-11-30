@@ -11,9 +11,10 @@ import numpy as np
 import pytest
 
 import lmhdx
-from lmhdx import Problem, Sides, Solver, Uniform, Wall, duct
-from lmhdx.fields import Func
+from lmhdx import Problem, Solver, duct
+from lmhdx.fields import Func, Uniform
 from lmhdx.grid import Grid, axis
+from lmhdx.problem import Sides, Wall
 from lmhdx.units import WallLayer
 from validation.gci import grid_convergence
 from validation.shercliff import flow_rate, quadrant_flow_rate

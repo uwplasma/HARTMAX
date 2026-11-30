@@ -68,7 +68,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     phase = np.exp(2j * np.pi * np.asarray(jax.random.uniform(jax.random.PRNGKey(seed), (n, n))))
     vorticity = np.fft.ifftn(amplitude * phase).real
     vorticity *= 4.0 / np.sqrt(np.mean(vorticity**2))
-    problem = lmhdx.Q2DProblem(
+    problem = lmhdx.q2d.Q2DProblem(
         jnp.asarray(vorticity, dtype=jnp.float32),
         length=(length, length),
         viscosity=2.0e-4,

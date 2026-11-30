@@ -117,7 +117,7 @@ import lmhdx
 initial = jax.config.x64_enabled
 assert initial == EXPECTED
 assert jax.config.jax_default_matmul_precision is None
-lmhdx.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32))
+lmhdx.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32))
 assert jax.config.x64_enabled == initial
 assert jax.config.jax_default_matmul_precision == "highest"
 lmhdx.configure(dtype="float32")
@@ -334,8 +334,8 @@ def test_precision_setup_pins_true_float32_contractions_and_keeps_a_user_choice(
 
     setups = {
         "enable_x64": lmhdx.enable_x64,
-        "ChannelProblem": lambda: lmhdx.duct_problem(hartmann=20.0, cells=24),
-        "Q2DProblem": lambda: lmhdx.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32)),
+        "ChannelProblem": lambda: lmhdx.core3d.duct_problem(hartmann=20.0, cells=24),
+        "Q2DProblem": lambda: lmhdx.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32)),
     }
     initial = jax.config.jax_default_matmul_precision
     try:
@@ -362,42 +362,16 @@ def test_precision_setup_pins_true_float32_contractions_and_keeps_a_user_choice(
 
 
 EXPECTED_ROOT_API = {
-    "enable_x64",
-    "ChannelProblem",
-    "duct_problem",
-    "solve_steady_state",
-    "advance",
-    "enable_compilation_cache",
-    "make_q2d_case",
-    "evolve_q2d",
-    "Q2DProblem",
-    "solve",
-    "WallLayer",
-    "dynamic_to_kinematic_viscosity",
-    "kinematic_to_dynamic_viscosity",
-    "hartmann_number",
-    "reynolds_number",
-    "interaction_parameter",
-    "magnetic_reynolds_number",
-    "magnetic_field_from_hartmann",
-    "wall_conductance_ratio",
-    "effective_pinhole_conductance_ratio",
-    "tangential_stack_conductance_ratio",
-    "normal_stack_leakage_ratio",
-    "equivalent_single_layer",
-    "nested_wall_layer_resolution_summary",
-    "configure",
     "Problem",
-    "Wall",
-    "Sides",
-    "Open",
-    "Thermal",
-    "Uniform",
     "Solver",
     "Output",
-    "channel",
+    "solve",
     "duct",
+    "channel",
     "fringe_duct",
+    "configure",
+    "enable_x64",
+    "enable_compilation_cache",
 }
 
 
@@ -450,6 +424,8 @@ def test_stable_root_api_is_small_lazy_and_resolvable(
 
 def test_advanced_api_uses_owning_module() -> None:
     assert not hasattr(lmhdx, "solve_open_duct")
+    assert not hasattr(lmhdx, "WallLayer") and lmhdx.units.WallLayer
+    assert lmhdx.__version__ == __import__("importlib.metadata").metadata.version("lmhdx")
     from lmhdx.axial import solve_open_duct
 
     assert callable(solve_open_duct)
@@ -595,7 +571,7 @@ def test_the_readme_duct_solves_in_a_fresh_process_without_enabling_x64():
     code = """
 import jax, lmhdx
 assert not jax.config.x64_enabled
-solution = lmhdx.solve(lmhdx.duct_problem(hartmann=20.0, cells=32, wall_conductance=0.027))
+solution = lmhdx.solve(lmhdx.core3d.duct_problem(hartmann=20.0, cells=32, wall_conductance=0.027))
 assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 """
     environment = {key: value for key, value in os.environ.items() if key != "JAX_ENABLE_X64"}
