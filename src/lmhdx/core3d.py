@@ -857,10 +857,11 @@ def electric_state(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
 ) -> tuple[Field, tuple[Field, Field, Field]]:
-    """Return the induced potential and the Lorentz force it carries (:func:`face_currents`). A thin wall's half-cell current carries no electromotive force, so it exerts no
-    force: with it, conducting side walls in a uniform field left the Stokes operator
-    asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and the flow rate
-    moves by at most 2.2e-4 of itself on 24 and 48 cells.
+    """Return the induced potential and the Lorentz force it carries, from :func:`face_currents`.
+
+    A thin wall's half-cell current carries no electromotive force, so it exerts no force: with it, conducting side
+    walls in a uniform field left the Stokes operator asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and
+    the flow rate moves by at most 2.2e-4 of itself on 24 and 48 cells.
     """
     potential, currents, field = face_currents(velocity, problem, factorization, field_scale)
     return potential, _lorentz_from_currents(currents, field, problem)
