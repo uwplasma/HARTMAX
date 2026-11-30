@@ -2450,6 +2450,7 @@ def test_a_coupled_manufactured_open_duct_converges_at_its_order(momentum, heat,
     assert np.all((orders[1:] > 1.7) & (orders[1:] < 2.3)), orders
 
 
+@pytest.mark.slow  # about 19 s
 def test_the_thermal_step_in_a_field_is_first_order_in_time_and_its_explicit_force_does_not_grow_with_the_field():
     """The coupled manufactured flow of :func:`validation.verification.manufactured_run`, every term of the step on, on
     16 cells to t = 0.3; the difference between runs at dt and dt/2 is the time error. With the explicit Lorentz
@@ -2472,6 +2473,7 @@ def test_the_thermal_step_in_a_field_is_first_order_in_time_and_its_explicit_for
     assert implicit[0] > 2.0 * strong[0], (implicit, strong)
 
 
+@pytest.mark.slow  # about 24 s
 def test_the_thermal_step_in_a_field_converges_in_space_with_conducting_walls():
     """The same flow with conducting walls (sigma_w = 2 sigma, carrying no current), sigma B^2/rho = 10 and the
     explicit force, at dt 0.0025 to t = 0.2 on 16 and 32 cells: the RMS errors of u_x, u_y, u_z and T fall 3.7, 3.3,
