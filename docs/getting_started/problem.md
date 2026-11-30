@@ -5,14 +5,14 @@ A preset such as `duct` only fills a `Problem`; a case no preset covers builds o
 
 ```python
 import jax
-import lmhdx
+import hartmax
 
-lmhdx.configure(dtype="float64")                 # explicit; importing LMhdX changes no JAX setting
-problem = lmhdx.duct(20.0, 48, flow_rate=4.0)    # Hartmann duct, mean velocity one
-solution = lmhdx.solve(problem)
+hartmax.configure(dtype="float64")                 # explicit; importing HARTMAX changes no JAX setting
+problem = hartmax.duct(20.0, 48, flow_rate=4.0)    # Hartmann duct, mean velocity one
+solution = hartmax.solve(problem)
 print(solution.flow_rate, solution.pressure_gradient)
 
-gradient = jax.grad(lambda p: lmhdx.solve(p).pressure_gradient)(problem)
+gradient = jax.grad(lambda p: hartmax.solve(p).pressure_gradient)(problem)
 print(gradient.B.strength)                       # d(pressure gradient) / d(field strength)
 ```
 
@@ -25,15 +25,15 @@ arrays by name (`solution.fields`, each also an attribute), the drive of a perio
 
 | Field | Meaning |
 |---|---|
-| `grid` | A `lmhdx.grid.Grid`; an axis is `lmhdx.grid.axis(cells, lower, upper)` with `beta=` (tanh), `ratio=` (geometric), `layer_thickness=` (wall-resolving) or `blend=` (the sine blend of Krasnov, Zikanov and Boeck, `z = a sin(pi xi/2) + (1 - a) xi`). |
+| `grid` | A `hartmax.grid.Grid`; an axis is `hartmax.grid.axis(cells, lower, upper)` with `beta=` (tanh), `ratio=` (geometric), `layer_thickness=` (wall-resolving) or `blend=` (the sine blend of Krasnov, Zikanov and Boeck, `z = a sin(pi xi/2) + (1 - a) xi`). |
 | `bc` | One entry per axis: `"periodic"`, `"wall"`, `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
-| `B` | `Uniform(bx, by, bz)`, or from `lmhdx.fields` `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
+| `B` | `Uniform(bx, by, bz)`, or from `hartmax.fields` `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
 | `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
 | `advection`, `thermal` | `"off"`, `"central"` or `"limited"` transport; a `Thermal(...)` adds heat transport. |
 
 The presets return the grids and fields of the older constructors: `duct` (`duct_problem`),
-`fringe_duct` (`lmhdx.axial.fringe_duct`), `lmhdx.problem.pipe` (`pipe_problem`), `lmhdx.problem.q2d`
+`fringe_duct` (`hartmax.axial.fringe_duct`), `hartmax.problem.pipe` (`pipe_problem`), `hartmax.problem.q2d`
 (`make_q2d_case`) and `channel`, a plane channel at constant bulk velocity and half-width one. `channel`
 takes the bulk Reynolds number `re`, or `R = U0 delta / nu` of Boeck, Krasnov and Zienicke, a wall-normal
 or spanwise `field`, and the domain of their Table 1 or of Krasnov, Zikanov and Boeck 2011. A Hartmann
@@ -47,7 +47,7 @@ built and refused at `solve`.
 one compiled scan, or with `thermal` the heat step) or `ifrk4` (the Q2D integrator). `auto` picks `euler` if
 `steps` is given and `stokes` or `newton` otherwise; on an open duct with advection it picks `march` while the
 Courant step of the inlet flow is at most four damping steps, and `newton` when the field binds harder
-(`lmhdx.axial.method_for`; `Solver().resolve(problem)` tells which). Both reach the same root and derivative to
+(`hartmax.axial.method_for`; `Solver().resolve(problem)` tells which). Both reach the same root and derivative to
 1e-6. `rk3` is the unsteady step of the three-stage IMEX scheme (a mechanical run; a heated run takes `euler`), and `implicit` is named for plan step H2.2 and raises until it exists.
 
 ## Derivatives

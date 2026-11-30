@@ -6,9 +6,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.grid import CENTER, FACE, Field, Grid, uniform_faces
-from lmhdx.ops import divergence
-from lmhdx.pipe import (
+from hartmax.grid import CENTER, FACE, Field, Grid, uniform_faces
+from hartmax.ops import divergence
+from hartmax.pipe import (
     PipeProblem,
     _face_currents,
     _potential,
@@ -141,8 +141,8 @@ def test_the_conducting_pipe_converges_to_the_reference():
 
 def test_the_pipe_force_is_minus_the_adjoint_of_its_electromotive_force():
     """``<u, F(J)> = -<J, E(u)>`` for currents that vanish on the wall: the force does the work the currents dissipate."""
-    from lmhdx.ops import cell_inner_product, face_inner_product
-    from lmhdx.pipe import _WALL, _WRAP, _axial_force, _face_emf
+    from hartmax.ops import cell_inner_product, face_inner_product
+    from hartmax.pipe import _WALL, _WRAP, _axial_force, _face_emf
 
     problem = pipe_problem(hartmann=7.0, radial=10, azimuthal=12)
     grid = problem.grid
@@ -169,8 +169,8 @@ def test_the_current_into_a_conducting_pipe_wall_exerts_no_force():
     the adjoint and the ohmic identity both missed by 5.1e-4 here. The wall power is taken at the
     sheet potential, as in ``core3d._wall_power``. An insulated wall is closed already: bit for bit.
     """
-    from lmhdx.ops import cell_inner_product, face_average_adjoint, face_inner_product
-    from lmhdx.pipe import _WALL, _WRAP, _angles, _axial_force, _face_emf
+    from hartmax.ops import cell_inner_product, face_average_adjoint, face_inner_product
+    from hartmax.pipe import _WALL, _WRAP, _angles, _axial_force, _face_emf
 
     values = np.random.default_rng(5).standard_normal((24, 32, 1))
     for conductance in (0.1, 0.0):
@@ -330,7 +330,7 @@ def test_the_alex_b1_pipe_matches_at_the_wall_parallel_to_the_field_not_in_the_s
     )
 
     data = np.loadtxt(
-        files("lmhdx") / "data/benchmarks/references/alex-b1-pipe.csv", delimiter=",", skiprows=1
+        files("hartmax") / "data/benchmarks/references/alex-b1-pipe.csv", delimiter=",", skiprows=1
     )
     stations, table, observed, sigma = data[:, 0], data[:, 1], data[:, 3], data[:, 4]
     pipe = fringe_pipe(

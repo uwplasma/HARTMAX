@@ -1,6 +1,6 @@
 # Heat transport
 
-`lmhdx.thermal` carries a temperature through the duct fluid on the staggered
+`hartmax.thermal` carries a temperature through the duct fluid on the staggered
 core: conduction, transport by the flow, Joule heating, a volumetric heat
 source, and optional Boussinesq buoyancy (ADR 0008). Walls enter through a
 prescribed temperature or heat flux, or as solid walls that conduct and store
@@ -78,7 +78,7 @@ Heat leaves by the flow.
 
 `thermal_boundary` builds the condition from physical data. A positive
 `heat_flux` leaves the fluid at both ends. It is stored as the derivative along
-the axis that `lmhdx.grid.pad` applies to a Neumann condition, $q/k$ at the
+the axis that `hartmax.grid.pad` applies to a Neumann condition, $q/k$ at the
 lower end and $-q/k$ at the upper.
 
 ```{warning}
@@ -136,7 +136,7 @@ $\Delta t$, exceeds `advective_cfl_limit`, 0.8 by default. Conduction alone
 (`advection="off"`) has no such limit. A held flow keeps its Courant number for
 the whole run. An evolving flow is checked at its start only, which a start
 from rest passes trivially. `advance_thermal` does not check it again, so
-compare the `advective_cfl` each step reports with the limit. `lmhdx case.toml`
+compare the `advective_cfl` each step reports with the limit. `hartmax case.toml`
 makes that comparison at every step; see "A run from TOML" below.
 Upwinding adds a numerical
 diffusivity of about $|u|h/2$, so a heat-transfer result must be refined until
@@ -285,7 +285,7 @@ failing value is not repaired by clipping.
     advances through the stage `axial.solve_open_duct` marches, its inlet profile
     carried as a lift. With buoyancy the outlet holds the hydrostatic pressure of
     its last layer of cells, so a stratified outlet at rest stays at rest; gravity
-    along the open axis is refused. `lmhdx.solve` starts such a run on the steady
+    along the open axis is refused. `hartmax.solve` starts such a run on the steady
     flow (`start="steady"`) or on the inlet profile carried along the duct. The
     outlet is D26's zero axial gradient. The step is first order in time; the
     outlet's reach upstream, buoyant onset, flow returning through the outlet and
@@ -304,7 +304,7 @@ failing value is not repaired by clipping.
   grid, and become the thermal walls.
 
 **Precision.** The `dtype` given to `build_thermal_step` must be the core's
-compute dtype: float64 after `lmhdx.enable_x64()`, else float32. Set it before
+compute dtype: float64 after `hartmax.enable_x64()`, else float32. Set it before
 building.
 
 **Derivatives** are supported with respect to anything carried in the state or
@@ -328,7 +328,7 @@ block of `n` steps becomes the checkpoint: one state per block is stored, but a
 block's reverse pass holds the intermediates of all `n` of its steps. It trades
 the first memory for the second, the saving being largest near
 $n\approx\sqrt{\text{steps}}$. The steps it skips are neither kept nor checked,
-so `lmhdx case.toml`, which accepts a run on every step's diagnostics, stays at
+so `hartmax case.toml`, which accepts a run on every step's diagnostics, stays at
 stride 1.
 
 **Checkpointing a long differentiated run.** Split the run into chunks and
@@ -381,7 +381,7 @@ scale with the cells, and the ratio is what carries over.
 - A steady solve of the coupled equations. The developed duct below is the one steady thermal solve, for a given flow.
 - An inflow-outflow axis read from TOML. A run from TOML (below) covers closed
   ducts; an open one runs from Python.
-- Dispatch of a `ThermalProblem` through `lmhdx.solve`; a `Problem` with `thermal=Thermal(...)` and `Solver(dt=, steps=)` runs the same step there.
+- Dispatch of a `ThermalProblem` through `hartmax.solve`; a `Problem` with `thermal=Thermal(...)` and `Solver(dt=, steps=)` runs the same step there.
 
 A closed domain with net heating has no steady temperature. The state returned
 is not a `Solution` of an isothermal run. The final
@@ -425,7 +425,7 @@ $b$ the boundary data's `lift`, so PCG's tolerance is the change's.
 volume-mean $k$ and $s$, and differentiates implicitly, its tangent and adjoint
 solves from zero. Unconverged, it returns NaN, and NaN derivatives. The
 operator is SOLVAX 0.34.0's `separable.flux_form_operator`, which matches it to
-4e-16; LMhdX moves to it once it takes an axis with a Dirichlet and a Neumann
+4e-16; HARTMAX moves to it once it takes an axis with a Dirichlet and a Neumann
 end, as the open duct needs (uwplasma/SOLVAX#172).
 
 **What is differentiable.**
@@ -494,12 +494,12 @@ outer bottom, as the ledger test runs it:
 import jax.numpy as jnp
 import numpy as np
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, SolidWall, zero_velocity
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.thermal import ThermalProblem, advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem, SolidWall, zero_velocity
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.thermal import ThermalProblem, advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 cells, axial = 6, 8
 fluid = Grid(uniform_faces(axial, 0.0, 1.0), uniform_faces(cells, -1.0, 1.0), uniform_faces(cells, -1.0, 1.0))
 opening = BoundaryCondition(DIRICHLET, lower=np.ones((cells, cells)), upper_kind=NEUMANN)
@@ -647,7 +647,7 @@ Nusselt number of the square duct rises from 3.62 at Ha 0 to 4.56 at Ha 10 and
 :align: center
 ```
 
-The figure below compares LMhdX with exact results over a wider range than the
+The figure below compares HARTMAX with exact results over a wider range than the
 tests cover. This figure and the two below verify the solver against exact or
 independent solutions; none is a comparison with experiment.
 `python scripts/make_showcase_figures.py --only developed` redraws
@@ -657,7 +657,7 @@ replotted from the stored numbers. Every value is a mean Nusselt number: the
 wall heat flux averaged over the heated perimeter, made dimensionless with the
 hydraulic diameter $D_h$. The ducts use the H1 condition, and the plates their
 own uniform-flux Nusselt number with $D_h = 4a$.
-- For rectangular ducts with aspect ratios from 1 down to 1/8, LMhdX agrees with
+- For rectangular ducts with aspect ratios from 1 down to 1/8, HARTMAX agrees with
   the exact series to within 0.35 %, with 32 cells across the short side.
 - For the square duct on the meshes of `duct_problem` (48 cells, with the layers
   resolved), Nu rises from Ha 0 to 1000 and is still 6 % below the slug-flow
@@ -704,13 +704,13 @@ returns:
   the wall flux averaged over the held perimeter $P_w$.
 
 ```python
-import lmhdx
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
-from lmhdx.steady import solve_steady_state
-from lmhdx.thermal import ThermalProblem, developed_wall_temperature, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
+from hartmax.steady import solve_steady_state
+from hartmax.thermal import ThermalProblem, developed_wall_temperature, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 periodic, wall, held = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN), thermal_boundary("temperature")
 grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(32, -1.0, 1.0), uniform_faces(32, -1.0, 1.0))
 flow = ChannelProblem(grid, (periodic, wall, wall), forcing=(1.0, 0.0, 0.0))  # one periodic axial cell
@@ -768,11 +768,11 @@ exact eigenfunctions of the cell-centred Dirichlet Laplacian, which is why that
 row is exact. The plates carry the cell means of the analytical velocity, with
 the plates' own $D_h=4a$; their references are one-dimensional Chebyshev solves.
 
-**The pipe.** On the polar grid of `lmhdx.pipe`, both developed solves use the
+**The pipe.** On the polar grid of `hartmax.pipe`, both developed solves use the
 polar Poisson factorization. The azimuth wraps and the face on the axis has no
 area, so the wall is the outer radius alone, and $D_h=2R$. The flow is
 `solve_pipe`'s, placed on the axial faces. Joule heat is refused there, since a
-pipe forms its currents in `lmhdx.pipe`, not in the core, so a pipe's
+pipe forms its currents in `hartmax.pipe`, not in the core, so a pipe's
 `ThermalProblem` needs `joule_heating=False`:
 
 ```python
@@ -780,13 +780,13 @@ import dataclasses
 
 import jax.numpy as jnp
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, zero_velocity
-from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field
-from lmhdx.pipe import pipe_problem, solve_pipe
-from lmhdx.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem, zero_velocity
+from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field
+from hartmax.pipe import pipe_problem, solve_pipe
+from hartmax.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 pipe = pipe_problem(hartmann=0.0, radial=32, azimuthal=16)  # radius, azimuth and one axial cell
 periodic, wall = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
 flow = ChannelProblem(pipe.grid, (wall, periodic, periodic))
@@ -859,7 +859,7 @@ conduction, the Graetz eigen-expansion gives the local Nusselt number;
 flow it has the closed form
 $Nu=4/\left(1/3-(2/\pi^2)\sum_n e^{-16n^2\pi^2x^+}/n^2\right)$.
 
-At $Pe=400$, with 64 cells across and 135 along, LMhdX stays within 1.3 % of the
+At $Pe=400$, with 64 cells across and 135 along, HARTMAX stays within 1.3 % of the
 expansion beyond $x^+=10^{-3}$, and within 0.3 % beyond $10^{-2}$, at Ha 0, 10
 and 50. Closer to the inlet the remaining difference is axial conduction, which
 the expansion leaves out. At $Pe=1600$ the difference at $x^+=10^{-3}$ drops
@@ -946,7 +946,7 @@ onset its rate then depends on that noise.
 The reference is Chandrasekhar's eigenproblem solved by Chebyshev collocation
 (`validation.thermal.chandrasekhar_onset`). It reproduces his tabulated values
 for $Q\le100$, as quoted by Basak & Kumar (2015), to within 0.01 %, which the
-tests check. On the exact momentum stage (#297) LMhdX's onset does not depend on
+tests check. On the exact momentum stage (#297) HARTMAX's onset does not depend on
 the time step: $\Delta t_0$ and $\Delta t_0/2$ agree to 0.01 %. It lies 0.2 to
 0.8 % below the reference across the tenfold rise of $Ra_c$, which is the error of
 the 32-cell layer mesh. The tests run the Bénard onset at $Q=0$ and require it
@@ -985,10 +985,10 @@ import dataclasses
 
 import jax.numpy as jnp
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.thermal import (
+import hartmax
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.thermal import (
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
@@ -997,7 +997,7 @@ from lmhdx.thermal import (
     validate_thermal_inputs,
 )
 
-lmhdx.enable_x64()  # before anything is built: the step's dtype must be the core's
+hartmax.enable_x64()  # before anything is built: the step's dtype must be the core's
 
 grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(16, -1.0, 1.0), uniform_faces(16, -1.0, 1.0))
 periodic, wall = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
@@ -1030,7 +1030,7 @@ for problem in (thermal, dataclasses.replace(thermal, expansion_coefficient=0.02
 
 ## A run from TOML
 
-A thermal case runs from a TOML file, `lmhdx case.toml`: `examples/heated_duct.toml` is the template (see the
+A thermal case runs from a TOML file, `hartmax case.toml`: `examples/heated_duct.toml` is the template (see the
 [CLI and TOML reference](../reference/cli.md)), and `[problem.thermal]` is `Thermal(**table)`. Add an
 `[output]` table to write its files:
 
@@ -1076,7 +1076,7 @@ path = "out/heated_duct_000020.npz"
 With `steps = 20`, that run ends on the same record, bit for bit, as the run of 40 steps.
 `mode = "resume"`, the default, refuses a record written for another problem or solver (the run's length
 excluded); `mode = "import"` starts another experiment from the record's state. Files of schema 1,
-which this page described before, convert with `lmhdx upgrade`.
+which this page described before, convert with `hartmax upgrade`.
 
 ## Measured cost
 

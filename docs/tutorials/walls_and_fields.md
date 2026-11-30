@@ -13,7 +13,7 @@ currents in it, with interface conductance from the adjacent material values and
 face distances.
 
 ```python
-from lmhdx import WallLayer
+from hartmax import WallLayer
 
 fluid_conductivity = 3.2e6
 layers = (
@@ -49,7 +49,7 @@ are left out of the Lorentz force, as a resolved wall's are; the walls' own
 Joule heat is not deposited.
 
 ```python
-from lmhdx.core3d import SolidWall
+from hartmax.core3d import SolidWall
 
 steel = SolidWall(
     2e-3, 4, thermal_conductivity=18.3, heat_capacity=4.27e6, electrical_conductivity=1.04e6
@@ -117,20 +117,20 @@ given to `SolidWall` is refused.
 
 ## Add an analytic field
 
-`lmhdx.fields.Func(fn, params)` takes a callable `fn(x, y, z, params)` that returns the three components
+`hartmax.fields.Func(fn, params)` takes a callable `fn(x, y, z, params)` that returns the three components
 of the field at the cell centres, `params` being any pytree of numbers. Sample it on the duct's grid before a
 production run and verify its divergence and intended extrema.
 
 ```python
-import lmhdx
-from lmhdx.fields import Func
+import hartmax
+from hartmax.fields import Func
 
 
 def sheared(x, y, z, strength):
     return 0 * y, strength * (1.0 + 0.3 * z) + 0 * y, 0 * y
 
 
-problem = lmhdx.duct(20, 32).replace(B=Func(sheared, 20.0))
+problem = hartmax.duct(20, 32).replace(B=Func(sheared, 20.0))
 ```
 
 ## Use measured field data
@@ -144,8 +144,8 @@ from pathlib import Path
 
 import numpy as np
 
-import lmhdx
-from lmhdx.fields import Table, load_tabulated_field, write_tabulated_field_npz
+import hartmax
+from hartmax.fields import Table, load_tabulated_field, write_tabulated_field_npz
 
 y = z = np.linspace(-1.2, 1.2, 17)
 yy, zz = np.meshgrid(y, z, indexing="ij")
@@ -155,7 +155,7 @@ path = write_tabulated_field_npz(
 )
 table = load_tabulated_field(path)
 assert np.allclose(table["bz"], 5.0 - 0.1 * zz)
-problem = lmhdx.duct(20, 24).replace(B=Table(str(path)))
+problem = hartmax.duct(20, 24).replace(B=Table(str(path)))
 ```
 
 A file with an `x` axis and components shaped `(nx, ny, nz)` is a field that varies along the duct, sampled

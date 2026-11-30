@@ -14,10 +14,10 @@ import numpy as np
 import pytest
 from test_problem import _heated_duct, _same
 
-import lmhdx
-from lmhdx import Solver, Uniform, cli
-from lmhdx.fields import Table
-from lmhdx.output import (
+import hartmax
+from hartmax import Solver, Uniform, cli
+from hartmax.fields import Table
+from hartmax.output import (
     LoggingSpec,
     Output,
     RestartLogInfo,
@@ -29,8 +29,8 @@ from lmhdx.output import (
     read_record,
     rejection,
 )
-from lmhdx.problem import duct, pipe, q2d
-from lmhdx.solver import NumericalFailure, _header
+from hartmax.problem import duct, pipe, q2d
+from hartmax.solver import NumericalFailure, _header
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +48,7 @@ def test_streaming_solver_logger_prints_live_solver_sections():
     logger.emit_footer("duct", 0.1, 1e-6)
 
     text = stream.getvalue()
-    assert "LMhdX solver" in text
+    assert "HARTMAX solver" in text
     assert "case=duct" in text
     assert "potential_residual=" in text
     assert "linear_residual=" in text
@@ -142,18 +142,18 @@ _RUNS = {
 def test_a_run_in_chunks_or_from_its_record_is_the_run_in_one_bit_for_bit(tmp_path, name):
     build, solver, every = _RUNS[name]
     problem, half = build(), dataclasses.replace(solver, steps=solver.steps // 2)
-    whole = lmhdx.solve(problem, solver)
+    whole = hartmax.solve(problem, solver)
     for chunk in (0, every):  # an Output changes no number, whether the run is one chunk or several
-        found = lmhdx.solve(problem, solver, Output(str(tmp_path / f"c{chunk}"), every=chunk))
+        found = hartmax.solve(problem, solver, Output(str(tmp_path / f"c{chunk}"), every=chunk))
         assert _same(found.fields, whole.fields)
         # The history kept is the last chunk's, so that its memory does not grow with the run.
         length = len(jax.tree.leaves(found.history)[0])
         assert _same(found.history, jax.tree.map(lambda x: x[-length:], whole.history))
         assert length == (len(jax.tree.leaves(whole.history)[0]) if chunk == 0 else length)
     # 20 + 20 steps are 40: the second half starts from the first half's record.
-    lmhdx.solve(problem, half, Output(str(tmp_path / "half")))
+    hartmax.solve(problem, half, Output(str(tmp_path / "half")))
     record = tmp_path / "half" / f"run_{half.steps:06d}.npz"
-    again = lmhdx.solve(problem, half, Output(str(tmp_path / "again")), start=record)
+    again = hartmax.solve(problem, half, Output(str(tmp_path / "again")), start=record)
     assert _same(again.fields, whole.fields)
     assert (tmp_path / "again" / f"run_{solver.steps:06d}.npz").exists()
     assert {p.name for p in (tmp_path / "again").glob("*.pvd")} == {f"run_from_{half.steps:06d}.pvd"}
@@ -165,16 +165,16 @@ def test_a_run_in_chunks_or_from_its_record_is_the_run_in_one_bit_for_bit(tmp_pa
 def test_a_courant_step_is_refused_where_it_is_not_taken_and_the_log_ends_from_the_record_time(tmp_path):
     solver = Solver(dt=0.01, steps=4, cfl=0.9)
     with pytest.raises(ValueError, match="Solver.cfl holds the step"):
-        lmhdx.solve(_heated_duct()[0], solver)
+        hartmax.solve(_heated_duct()[0], solver)
     with pytest.raises(ValueError, match="Solver.cfl holds the step"):
-        lmhdx.solve(duct(5, 12, cells_in_layer=3), dataclasses.replace(solver, method="stokes"))
+        hartmax.solve(duct(5, 12, cells_in_layer=3), dataclasses.replace(solver, method="stokes"))
     problem = duct(5, 12, cells_in_layer=3)
-    lmhdx.solve(problem, solver, Output(str(tmp_path / "a")))
+    hartmax.solve(problem, solver, Output(str(tmp_path / "a")))
     with np.load(tmp_path / "a" / "run_000004.npz") as record:
         arrays = dict(record)
     last = f"leaf{max(int(k[4:]) for k in arrays if k.startswith('leaf'))}"
     np.savez(tmp_path / "late.npz", **{**arrays, last: np.asarray(0.5, arrays[last].dtype)})
-    lmhdx.solve(
+    hartmax.solve(
         problem,
         solver,
         Output(str(tmp_path / "b")),
@@ -185,14 +185,14 @@ def test_a_courant_step_is_refused_where_it_is_not_taken_and_the_log_ends_from_t
 
 def test_a_record_resumes_only_the_run_that_wrote_it(tmp_path):
     problem, solver = duct(5, 12, cells_in_layer=3), Solver(dt=0.01, steps=4)
-    lmhdx.solve(problem, solver, Output(str(tmp_path)))
+    hartmax.solve(problem, solver, Output(str(tmp_path)))
     record = tmp_path / "run_000004.npz"
     with pytest.raises(ValueError, match="another problem or solver"):
-        lmhdx.solve(duct(6, 12, cells_in_layer=3), solver, start=record)
+        hartmax.solve(duct(6, 12, cells_in_layer=3), solver, start=record)
     with pytest.raises(ValueError, match="another problem or solver"):
-        lmhdx.solve(problem, dataclasses.replace(solver, dt=0.02), start=record)
+        hartmax.solve(problem, dataclasses.replace(solver, dt=0.02), start=record)
     # An import takes the state of any record of the same fields.
-    imported = lmhdx.solve(
+    imported = hartmax.solve(
         duct(6, 12, cells_in_layer=3), solver, start=Start(path=str(record), mode="import")
     )
     assert imported.velocity[0].shape == (2, 12, 12)
@@ -200,7 +200,7 @@ def test_a_record_resumes_only_the_run_that_wrote_it(tmp_path):
         arrays = dict(arrays)
     hot = arrays["leaf0"].copy()
     hot[0, 0, 0] = np.nan
-    bad, shape = "is not a lmhdx.record record of version 1", arrays["leaf0"].shape
+    bad, shape = "is not a hartmax.record record of version 1", arrays["leaf0"].shape
     for change, message in (
         (dict(version=2), bad),
         (dict(leaf0=arrays["leaf0"][:, :3]), rf"leaf 0 is float64\(2, 3, {shape[2]}\)"),
@@ -210,28 +210,35 @@ def test_a_record_resumes_only_the_run_that_wrote_it(tmp_path):
     ):
         np.savez(tmp_path / "bad.npz", **{**arrays, **change})
         with pytest.raises(ValueError, match=message):
-            lmhdx.solve(problem, solver, start=tmp_path / "bad.npz")
+            hartmax.solve(problem, solver, start=tmp_path / "bad.npz")
+    np.savez(
+        tmp_path / "old.npz", **{**arrays, "schema": np.asarray("lmhdx.record")}
+    )  # the former name is read
+    assert _same(
+        hartmax.solve(problem, solver, start=tmp_path / "old.npz").fields,
+        hartmax.solve(problem, solver, start=record).fields,
+    )
     np.savez(tmp_path / "bad.npz", **{k: v for k, v in arrays.items() if k != "leaf3"})
     with pytest.raises(ValueError, match=bad):
-        lmhdx.solve(problem, solver, start=tmp_path / "bad.npz")
+        hartmax.solve(problem, solver, start=tmp_path / "bad.npz")
     with pytest.raises(ValueError, match="multiples of output.every"):
-        lmhdx.solve(problem, solver, Output(str(tmp_path / "x"), every=3))
+        hartmax.solve(problem, solver, Output(str(tmp_path / "x"), every=3))
     with pytest.raises(ValueError, match="concrete"):
         jax.grad(
             lambda b: (
-                lmhdx.solve(problem.replace(B=Uniform(0.0, b, 0.0)), solver, Output(str(tmp_path / "y")))
+                hartmax.solve(problem.replace(B=Uniform(0.0, b, 0.0)), solver, Output(str(tmp_path / "y")))
                 .velocity[0]
                 .data.sum()
             )
         )(5.0)
     with pytest.raises(ValueError, match="no start"):
-        lmhdx.solve(problem, start=record)
+        hartmax.solve(problem, start=record)
 
 
 def test_a_steady_solve_writes_its_fields_once(tmp_path):
     problem = duct(20, 24)
-    found = lmhdx.solve(problem, output=Output(str(tmp_path), name="hartmann"))
-    assert _same(found.fields, lmhdx.solve(problem).fields)
+    found = hartmax.solve(problem, output=Output(str(tmp_path), name="hartmann"))
+    assert _same(found.fields, hartmax.solve(problem).fields)
     assert {p.name for p in tmp_path.iterdir()} == {
         "hartmann_000000.npz",
         "hartmann_000000.vtr",
@@ -258,14 +265,14 @@ def test_a_steady_solve_writes_its_fields_once(tmp_path):
     assert np.allclose(arrays["velocity"], expected, rtol=1e-12, atol=1e-14)
     text = (tmp_path / "hartmann.log").read_text()
     assert text.startswith(
-        "LMhdX solver\ncase=hartmann mode=steady solver=stokes geometry=cartesian cells=(1,24,24)"
+        "HARTMAX solver\ncase=hartmann mode=steady solver=stokes geometry=cartesian cells=(1,24,24)"
     )
     assert "completed case=hartmann" in text
 
 
 def test_a_pipe_is_written_as_a_structured_grid_at_its_true_points(tmp_path):
     problem = pipe(5, 6, 8, cells_in_layer=2)
-    found = lmhdx.solve(problem, output=Output(str(tmp_path), fields=("velocity",)))
+    found = hartmax.solve(problem, output=Output(str(tmp_path), fields=("velocity",)))
     kind, extent, arrays = _vtk(tmp_path / "run_000000.vts")
     assert (
         kind == "StructuredGrid"
@@ -286,7 +293,7 @@ def test_a_pipe_is_written_as_a_structured_grid_at_its_true_points(tmp_path):
 def test_a_rejected_chunk_stops_the_run_and_keeps_the_chunk_before(tmp_path):
     problem, solver = _heated_duct()[0], Solver(dt=2.0e-3, steps=40, advective_cfl_limit=4.0e-5)
     with pytest.raises(NumericalFailure, match="rejected at step") as caught:
-        lmhdx.solve(problem, solver, Output(str(tmp_path), every=10))
+        hartmax.solve(problem, solver, Output(str(tmp_path), every=10))
     summary = json.loads((tmp_path / "run_summary.json").read_text())
     assert caught.value.summary == summary and not summary["accepted"] and summary["steps"] == 10
     assert summary["rejected"]["reasons"] == ["advective_cfl over 4e-05"] and summary["rejected"]["step"] > 10
@@ -295,29 +302,29 @@ def test_a_rejected_chunk_stops_the_run_and_keeps_the_chunk_before(tmp_path):
     assert not written & {"run_000020.npz", "run_000020.vtr"}
     # The rejected state imports but does not resume.
     with pytest.raises(ValueError, match="another problem or solver"):
-        lmhdx.solve(problem, solver, start=tmp_path / "run_000020_rejected.npz")
-    assert lmhdx.solve(
+        hartmax.solve(problem, solver, start=tmp_path / "run_000020_rejected.npz")
+    assert hartmax.solve(
         problem,
         Solver(dt=2.0e-3, steps=10),
         start=Start(path=str(tmp_path / "run_000020_rejected.npz"), mode="import"),
     )
     with pytest.raises(NumericalFailure, match="rejected at step"):
-        lmhdx.solve(problem, solver)  # without an Output the run raises just the same
+        hartmax.solve(problem, solver)  # without an Output the run raises just the same
     with pytest.raises(ValueError, match="exceeds buoyancy_courant_limit"):  # the start is held to it too
-        lmhdx.solve(problem, Solver(dt=2.0e-3, steps=10, buoyancy_courant_limit=1.0e-3))
+        hartmax.solve(problem, Solver(dt=2.0e-3, steps=10, buoyancy_courant_limit=1.0e-3))
     # Conduction alone is not held to an advective limit.
     quiet = problem.replace(thermal=dataclasses.replace(problem.thermal, advection="off"))
-    assert lmhdx.solve(
+    assert hartmax.solve(
         quiet, Solver(dt=2.0e-3, steps=10, advective_cfl_limit=1.0e-9), Output(str(tmp_path / "q"))
     ).summary["accepted"]
 
 
 def test_the_log_keeps_the_solvers_text_and_adds_a_json_line_per_chunk(tmp_path):
-    lmhdx.solve(
+    hartmax.solve(
         _heated_duct()[0], Solver(dt=2.0e-3, steps=40), Output(str(tmp_path), every=20, name="heated")
     )
     lines = (tmp_path / "heated.log").read_text().splitlines()
-    assert lines[0] == "LMhdX solver"
+    assert lines[0] == "HARTMAX solver"
     assert (
         lines[2]
         == "domain=(1.000000e+00,2.000000e+00,2.000000e+00) dt=2.000000e-03 end=8.000000e-02 max_steps=40"
@@ -338,7 +345,7 @@ def _write(tmp_path: Path, text: str, name: str = "case.toml") -> Path:
 
 
 def test_a_file_with_an_output_writes_its_files_and_exits_by_the_summary(tmp_path, capsys):
-    """``lmhdx case.toml`` prints the summary of ``[output]`` and exits 0, or 2 when a chunk is rejected."""
+    """``hartmax case.toml`` prints the summary of ``[output]`` and exits 0, or 2 when a chunk is rejected."""
     text = (ROOT / "examples/heated_duct.toml").read_text() + '\n[output]\ndir = "out"\nevery = 10\n'
     path = _write(tmp_path, text)
     assert cli.main([str(path)]) == 0
@@ -365,12 +372,12 @@ def test_a_file_with_an_output_writes_its_files_and_exits_by_the_summary(tmp_pat
 
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 def test_the_command_runs_in_a_fresh_process_in_either_precision(tmp_path, dtype):
-    """``python -m lmhdx case.toml`` in its own process writes records of the solver's dtype."""
+    """``python -m hartmax case.toml`` in its own process writes records of the solver's dtype."""
     text = (ROOT / "examples/heated_duct.toml").read_text() + "\n[output]\nevery = 40\n"
     _write(tmp_path, text.replace("steps = 40", f'steps = 40\ndtype = "{dtype}"'))
     environment = {k: v for k, v in os.environ.items() if k != "JAX_ENABLE_X64"}
     result = subprocess.run(
-        [sys.executable, "-m", "lmhdx", "case.toml"],
+        [sys.executable, "-m", "hartmax", "case.toml"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -385,9 +392,9 @@ def test_the_command_runs_in_a_fresh_process_in_either_precision(tmp_path, dtype
 
 def _walled_periodic_duct():
     """A heated periodic duct whose y and z sides are solid walls 0.1 thick, heated through the outer bottom."""
-    from lmhdx.core3d import ChannelProblem, SolidWall
-    from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.core3d import ChannelProblem, SolidWall
+    from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     grid = Grid(uniform_faces(2, 0.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0))
     wall = BoundaryCondition(NEUMANN)
@@ -415,7 +422,7 @@ def test_a_run_with_solid_walls_is_recorded_on_the_extended_grid_and_resumes_exa
     thermal, solver = _walled_periodic_duct(), Solver(dt=2.0e-3, steps=6)
     grid = thermal.thermal_grid
     assert grid.shape != thermal.flow.grid.shape
-    whole = lmhdx.solve(thermal, solver, Output(str(tmp_path / "whole"), every=3))
+    whole = hartmax.solve(thermal, solver, Output(str(tmp_path / "whole"), every=3))
     assert whole.temperature.shape == grid.shape and whole.summary["accepted"]
     kind, extent, arrays = _vtk(tmp_path / "whole/run_000006.vtr")
     assert extent == " ".join(f"0 {n}" for n in grid.shape) and arrays["temperature"].size == np.prod(
@@ -427,8 +434,8 @@ def test_a_run_with_solid_walls_is_recorded_on_the_extended_grid_and_resumes_exa
     assert speed[~inside].max() == 0.0 and speed[inside].max() > 0.0
     assert whole.pressure.shape == thermal.flow.grid.shape  # the Solution's, on the flow's cells
     assert np.abs(arrays["pressure"].reshape(grid.shape[::-1])).max(axis=2)[~inside].max() == 0.0
-    lmhdx.solve(thermal, dataclasses.replace(solver, steps=3), Output(str(tmp_path / "half")))
-    again = lmhdx.solve(
+    hartmax.solve(thermal, dataclasses.replace(solver, steps=3), Output(str(tmp_path / "half")))
+    again = hartmax.solve(
         thermal,
         dataclasses.replace(solver, steps=3),
         Output(str(tmp_path / "again")),
@@ -442,27 +449,27 @@ def test_a_run_with_solid_walls_is_recorded_on_the_extended_grid_and_resumes_exa
         assert all(np.array_equal(resumed[k], full[k]) for k in full.files if k != "notes")
     other = dataclasses.replace(thermal, walls=None, thermal_conditions=thermal.thermal_conditions)
     with pytest.raises(ValueError, match="another problem|walls"):
-        lmhdx.solve(other, dataclasses.replace(solver, steps=3), start=tmp_path / "half/run_000003.npz")
+        hartmax.solve(other, dataclasses.replace(solver, steps=3), start=tmp_path / "half/run_000003.npz")
 
 
 def test_a_history_stride_is_refused_only_with_an_output_and_every_step_is_checked(tmp_path):
     plane = q2d(shape=(16, 16))
     assert (
-        lmhdx.solve(plane, Solver(dt=0.01, steps=20, history=3)).history is not None
+        hartmax.solve(plane, Solver(dt=0.01, steps=20, history=3)).history is not None
     )  # no Output, no refusal
     with pytest.raises(ValueError, match="multiples of output.every"):
-        lmhdx.solve(plane, Solver(dt=0.01, steps=20, history=3), Output(str(tmp_path / "q"), every=10))
+        hartmax.solve(plane, Solver(dt=0.01, steps=20, history=3), Output(str(tmp_path / "q"), every=10))
     problem = _heated_duct()[0]
     steps = {}
     for every, stride in ((10, None), (5, None), (10, 5), (20, 10)):
         solver = Solver(dt=2.0e-3, steps=40, history=stride, advective_cfl_limit=4.0e-5)
         with pytest.raises(NumericalFailure) as caught:
-            lmhdx.solve(problem, solver, Output(str(tmp_path / f"s{every}_{stride}"), every=every))
+            hartmax.solve(problem, solver, Output(str(tmp_path / f"s{every}_{stride}"), every=every))
         steps[every, stride] = caught.value.summary["rejected"]["step"]
     # The steps between kept samples are checked too: any chunk and stride name the same first step.
     assert len(set(steps.values())) == 1, steps
-    whole = lmhdx.solve(problem, Solver(dt=2.0e-3, steps=40)).history
-    kept = lmhdx.solve(problem, Solver(dt=2.0e-3, steps=40, history=5)).history
+    whole = hartmax.solve(problem, Solver(dt=2.0e-3, steps=40)).history
+    kept = hartmax.solve(problem, Solver(dt=2.0e-3, steps=40, history=5)).history
     assert _same(kept, jax.tree.map(lambda a: a[4::5], whole))
 
 
@@ -511,13 +518,13 @@ def test_the_command_reports_a_rejection_on_stderr_and_keeps_stdout_the_summary(
 
 def test_a_traced_run_refuses_a_start_record_and_an_import_is_never_hashed_under_trace(tmp_path):
     plane, solver = q2d(shape=(16, 16)), Solver(dt=0.01, steps=5)
-    lmhdx.solve(plane, solver, Output(str(tmp_path)))
+    hartmax.solve(plane, solver, Output(str(tmp_path)))
     for mode in ("resume", "import"):
         start = Start(path=str(tmp_path / "run_000005.npz"), mode=mode)
         with pytest.raises(ValueError, match="concrete"):
             jax.jit(
                 lambda w: (
-                    lmhdx.solve(
+                    hartmax.solve(
                         dataclasses.replace(plane, initial_vorticity=w), solver, start=start
                     ).vorticity
                 )
@@ -543,46 +550,46 @@ def test_the_hash_of_a_run_tells_two_lambdas_and_two_tables_of_one_path_apart(tm
 def test_a_failed_steady_write_closes_the_log_and_a_late_thermal_start_numbers_its_files_from_its_time(
     tmp_path, monkeypatch
 ):
-    from lmhdx import solver as solver_module
+    from hartmax import solver as solver_module
 
     monkeypatch.setattr(solver_module.Session, "close", lambda self, **info: 1 / 0)
     closed = []
     abort = solver_module.Session.abort
     monkeypatch.setattr(solver_module.Session, "abort", lambda self: (closed.append(self), abort(self)))
     with pytest.raises(ZeroDivisionError):
-        lmhdx.solve(duct(20, 24), output=Output(str(tmp_path / "a")))
+        hartmax.solve(duct(20, 24), output=Output(str(tmp_path / "a")))
     assert len(closed) == 1
     monkeypatch.undo()
     problem = _heated_duct()[0]
-    early = lmhdx.solve(problem, Solver(dt=2.0e-3, steps=10))
+    early = hartmax.solve(problem, Solver(dt=2.0e-3, steps=10))
     state = early.fields  # the end state of ten steps: time 0.02
-    from lmhdx.thermal import ThermalState
+    from hartmax.thermal import ThermalState
 
     late = ThermalState(
         state["velocity"], state["temperature"], jnp.asarray(10 * 2.0e-3)
     )  # no pressure: zero
-    lmhdx.solve(problem, Solver(dt=2.0e-3, steps=10), Output(str(tmp_path / "b")), start=late)
+    hartmax.solve(problem, Solver(dt=2.0e-3, steps=10), Output(str(tmp_path / "b")), start=late)
     assert (tmp_path / "b/run_000020.npz").exists() and not (tmp_path / "b/run_000010.npz").exists()
     held = problem.replace(
         thermal=dataclasses.replace(problem.thermal, hold_flow=True, expansion_coefficient=0.0)
     )
-    assert "pressure" in state and "pressure" not in lmhdx.solve(held, Solver(dt=2.0e-3, steps=2)).fields
+    assert "pressure" in state and "pressure" not in hartmax.solve(held, Solver(dt=2.0e-3, steps=2)).fields
 
 
 def test_the_command_prints_its_usage_and_refuses_what_is_not_a_file(capsys):
     assert cli.main(["--help"]) == 0
-    assert "lmhdx CASE.toml" in capsys.readouterr().out
+    assert "hartmax CASE.toml" in capsys.readouterr().out
     for arguments in ([], ["run", "case"], ["upgrade"]):
         assert cli.main(arguments) == 2
-        assert "lmhdx upgrade OLD.toml" in capsys.readouterr().err
+        assert "hartmax upgrade OLD.toml" in capsys.readouterr().err
 
 
 def test_python_module_entrypoint_delegates_to_cli_main(monkeypatch: pytest.MonkeyPatch):
     recorded: dict[str, object] = {}
 
-    monkeypatch.setattr("lmhdx.cli.main", lambda argv=None: recorded.update(argv=argv) or 0)
+    monkeypatch.setattr("hartmax.cli.main", lambda argv=None: recorded.update(argv=argv) or 0)
     with pytest.raises(SystemExit) as excinfo:
-        runpy.run_module("lmhdx", run_name="__main__")
+        runpy.run_module("hartmax", run_name="__main__")
 
     assert excinfo.value.code == 0
     assert recorded["argv"] is None

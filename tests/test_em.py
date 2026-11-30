@@ -5,8 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx._programs import is_traced
-from lmhdx.grid import (
+from hartmax._programs import is_traced
+from hartmax.grid import (
     CENTER,
     DIRICHLET,
     FACE,
@@ -21,7 +21,7 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.ops import (
+from hartmax.ops import (
     _broadcast,
     cell_average,
     cell_inner_product,
@@ -37,7 +37,7 @@ from lmhdx.ops import (
     thin_wall_current,
     wall_insulated,
 )
-from lmhdx.pipe import pipe_grid
+from hartmax.pipe import pipe_grid
 
 pytestmark = pytest.mark.unit
 
@@ -228,7 +228,7 @@ def test_the_face_average_and_its_adjoint_are_exact_transposes(grid, conditions)
 
 def test_the_face_average_is_the_distance_weighted_interpolation_on_uniform_cells():
     """The two differ only where neighbouring cells differ in width."""
-    from lmhdx.ops import face_interpolate
+    from hartmax.ops import face_interpolate
 
     field = _cells(UNIFORM, lambda x, y, z: jnp.sin(x + 2.0 * y) * jnp.cos(3.0 * z))
     for axis in range(3):
@@ -296,8 +296,8 @@ def test_the_anl_fringe_is_divergence_free_on_the_grid():
     (0.070 of ``B0`` at ``|y| = 1``), the cells hold it to the midpoint error of averaging two faces,
     ``h^2 k^2 B0 cosh(k) / 8``: 1.2e-3 measured here against that bound of 4.9e-3.
     """
-    from lmhdx.core3d import fringe_field
-    from lmhdx.ops import divergence
+    from hartmax.core3d import fringe_field
+    from hartmax.ops import divergence
 
     grid = Grid(uniform_faces(48, -6.0, 6.0), tanh_faces(24, -1.0, 1.0, 2.0), uniform_faces(3, -1.0, 1.0))
     k, x, y = np.pi / 6.0, grid.centers[0][:, None], grid.centers[1][None, :]
@@ -347,9 +347,9 @@ def test_a_divergence_free_current_leaves_no_divergence():
 
 def test_insulated_conduction_current_conserves_charge_when_the_potential_solves_its_equation():
     """The potential that solves the discrete equation makes the face fluxes close."""
-    from lmhdx.grid import PERIODIC
-    from lmhdx.ops import laplacian
-    from lmhdx.poisson import fast_diagonal_poisson
+    from hartmax.grid import PERIODIC
+    from hartmax.ops import laplacian
+    from hartmax.poisson import fast_diagonal_poisson
 
     grid = STRETCHED
     conditions = (BoundaryCondition(PERIODIC), WALL, WALL)
@@ -457,7 +457,7 @@ def thin_wall_flux(
     """The current a thin wall carries along itself, ``-c`` times the surface Laplacian of the sheet's potential.
 
     Walker's thin-wall condition on the two wall faces normal to ``axis``; the sheet balance holds where this
-    equals :func:`lmhdx.ops.thin_wall_current`. On a polar grid the azimuthal term of a radial wall divides
+    equals :func:`hartmax.ops.thin_wall_current`. On a polar grid the azimuthal term of a radial wall divides
     by the wall radius. ``conductance`` is one value or a ``(lower, upper)`` pair; a literal zero conducts nothing.
     """
     grid = wall_potential.grid

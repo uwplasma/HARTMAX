@@ -1,10 +1,10 @@
-# LMhdX
+# HARTMAX
 
-LMhdX solves inductionless liquid-metal MHD with JAX. It provides
+HARTMAX solves inductionless liquid-metal MHD with JAX. It provides
 analytical-reference fully developed flows, three-dimensional ducts and pipes
 on a staggered core, ducts with an inlet and an outlet through a field that
 varies along them, and periodic Q2D flow
-with Hartmann-layer damping. LMhdX builds the physics;
+with Hartmann-layer damping. HARTMAX builds the physics;
 [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies reusable numerical solvers.
 
 ```{image} _static/validation_ladder.webp
@@ -20,7 +20,7 @@ with Hartmann-layer damping. LMhdX builds the physics;
 :::{grid-item-card} Install and run
 :link: getting_started/install
 :link-type: doc
-Install LMhdX, select a JAX backend, and check the command line.
+Install HARTMAX, select a JAX backend, and check the command line.
 :::
 
 :::{grid-item-card} First duct solve

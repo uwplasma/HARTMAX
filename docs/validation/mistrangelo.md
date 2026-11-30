@@ -8,7 +8,7 @@ step 5.4a: the frozen specification, the developed section, and both cases'
 digitized figures; step 5.4c, Case 1's reduced heated zone; step 5.4e, Case 1
 gated, with its edge study; and step 5.4f, Case 2 reported, with a seeded study of its rolls' onset.
 
-The specification is `src/lmhdx/data/benchmarks/specs/mistrangelo2025.toml`.
+The specification is `src/hartmax/data/benchmarks/specs/mistrangelo2025.toml`.
 Each value there is marked *printed*, *inferred* or *pinned*, with its source,
 and it separates what is calibrated from what is independent. The paper prints
 no material properties: the PbLi `μ`, `σ` and `β` are pinned to the printed Ha,
@@ -43,7 +43,7 @@ and 1 %. The paper puts the jets' maximum at 0.935 a (p. 12); the section has
 
 ## The digitized figures
 
-`src/lmhdx/data/benchmarks/references/mistrangelo2025-case1.json` (90 KB) and
+`src/hartmax/data/benchmarks/references/mistrangelo2025-case1.json` (90 KB) and
 `-case2.json` (77 KB) are written by `python scripts/digitize_mistrangelo.py DIR`
 from the paper's figure images; the script's docstring says how a figure is
 read. Each record is within 0.53 px of every extracted pixel column, and
@@ -56,7 +56,7 @@ uncertainty. `agree_basis` says who chose the codes: "the paper", or a
 Every code's full curve, with the figure images (the paper is CC BY 4.0), is in
 the release assets `mistrangelo2025-case1-extraction.zip` and
 `-case2-extraction.zip` on
-[mistrangelo2025-references](https://github.com/uwplasma/LMhdX/releases/tag/mistrangelo2025-references).
+[mistrangelo2025-references](https://github.com/uwplasma/HARTMAX/releases/tag/mistrangelo2025-references).
 `benchmarks/provenance.json` holds every SHA-256.
 
 ### Case 1
@@ -95,7 +95,7 @@ Case 2 is reported, not gated (ADR 0009 D35): a time-dependent flow whose
 figures are time averages, from codes that each chose their own domain, inlet,
 outlet and averaging window (Tables 2–5). COMSOL's outlet backflow (pp. 12, 14)
 is kept out of the bands of Figures 23, 24 and 30–32, which stop at x = 0.7 m.
-LMhdX's averaging protocol, a proposal fixed before any run as D35 asks:
+HARTMAX's averaging protocol, a proposal fixed before any run as D35 asks:
 averaging starts after one flow-through and once two consecutive 50 s means
 agree within 1 % of the bulk rise, over at least 450 s in five batches whose
 independence is checked before any statistical error is quoted. No Case 2
@@ -150,7 +150,7 @@ A reduced Case 1, reported and not gated (ADR 0009). It is set up as follows:
 `python -m validation.mistrangelo heated DIR` writes its record,
 `heated_zone.json`. The record of this run is the release asset
 `mistrangelo2025-case1-heated-zone.json` of
-[LMhdX Research Assets v2](https://github.com/uwplasma/LMhdX/releases/tag/lmhdx-research-assets-v2)
+[HARTMAX Research Assets v2](https://github.com/uwplasma/HARTMAX/releases/tag/hartmax-research-assets-v2)
 (ADR 0009 D38), SHA-256 `908708d0d4a53e917088f385c28062c9c5d7adceae70f66abe8e0cdc09c21dc5`.
 
 **Against the digitized references:**
@@ -173,7 +173,7 @@ A reduced Case 1, reported and not gated (ADR 0009). It is set up as follows:
   (2.29–2.40 if each curve is a pixel off the other way).
 - The largest differences sit at the heater's leading edge, x = −0.3 m, where
   T_w and Nu jump within a cell of the 5 mm axial mesh: half a cell's shift
-  there is worth kelvins of T_w. Away from the edges, LMhdX stays within 0.41 K
+  there is worth kelvins of T_w. Away from the edges, HARTMAX stays within 0.41 K
   of OF_KIT's T_w and 0.12 K of its T_b.
 - So in the heated zone, buoyancy (Ri/N = 0.08) and the fringe change Case 1's
   temperatures by a few tenths of a kelvin at most, a few percent of the 10 K
@@ -203,7 +203,7 @@ mesh (jets 3.026 against 3.040 u₀, still closing). With inertia, the jets ther
 development, with the paper's "almost developed" jets at 0.935 a beyond the section's 0.917.
 
 **Hypothesis.** The time-averaged observables lie within the codes' band, widened by the digitizing uncertainty and by
-LMhdX's own uncertainty, on every run below. In the heated zone, buoyancy and the fringe move the temperatures from
+HARTMAX's own uncertainty, on every run below. In the heated zone, buoyancy and the fringe move the temperatures from
 5.4c's held flow by a few tenths of a kelvin.
 
 **Gated and reported.**
@@ -226,9 +226,9 @@ LMhdX's own uncertainty, on every run below. In the heated zone, buoyancy and th
 statistical uncertainty is twice the spread of four sub-window means.
 
 **The rule, at each gated point.**
-- The excess is `band_misfit`: how far LMhdX lies outside the codes' spread, widened by the digitizing uncertainty in
+- The excess is `band_misfit`: how far HARTMAX lies outside the codes' spread, widened by the digitizing uncertainty in
   both axes.
-- LMhdX's uncertainty U is the largest of these at that point:
+- HARTMAX's uncertainty U is the largest of these at that point:
   - the mesh changes, M1 to M2 and M2 to M3;
   - the outlet-length change, on M1 and on M2;
   - the time-step and tolerance changes;
@@ -359,8 +359,8 @@ figure can hold with fewer points inside the band as drawn.
   - *Why, the wall's ratio, an input:* it is pinned to the printed gradient. Matolich's measured ratio lowers the
     developed jet by 0.85 mm/s (1 %) but misses the gradient by 4 %. The jet moves about 2 % per 10 % of the ratio.
     So matching the printed gradient raises the jets about 1 %. This suggests the codes' walls differ slightly
-    from LMhdX's resolved steel; it is inferred, not checked against the codes.
-  - *Why, buoyancy's asymmetry:* heated from below, the −z jet runs faster than the +z jet: by 2.2 mm/s in LMhdX,
+    from HARTMAX's resolved steel; it is inferred, not checked against the codes.
+  - *Why, buoyancy's asymmetry:* heated from below, the −z jet runs faster than the +z jet: by 2.2 mm/s in HARTMAX,
     against 2.9 mm/s between the band's top edges. The weaker asymmetry leaves the +z peak high. It is not traced
     to an input.
 - **Figure 18.** No point fails. The first two heated points, at the heater's leading edge, are too uncertain to
@@ -370,19 +370,19 @@ figure can hold with fewer points inside the band as drawn.
   - At the next point, x = −0.2956 m, M3 moves toward the band (21.2, 21.1 and 20.5 from M1 to M3). That M2-to-M3
     change, 0.57, exceeds the 0.47 half-width.
   - *Why:* Nu is singular at the heater's edge. Every mesh's cell values lie on one curve, Nu ≈ 34 d^−0.37 with d
-    the distance from the edge in mm, so LMhdX's Nu is converged point by point. The band's first point is 3.5 mm
+    the distance from the edge in mm, so HARTMAX's Nu is converged point by point. The band's first point is 3.5 mm
     in, between the first two cells, 3.3–5 mm apart. Linear interpolation between them overestimates a curve this
     sharp, and M2 and M3 agree at 23.1 by coincidence.
   - On the curve, Nu is about 21.5 at the first point, 11 % above the one code, and 19.7 at the second, 1 % above
-    the band. Past 5 mm from the edge LMhdX lies in the band. 5.4c's 3.3 there is the same interpolation on its
+    the band. Past 5 mm from the edge HARTMAX lies in the band. 5.4c's 3.3 there is the same interpolation on its
     5 mm cells.
   - Numerical: axial cells of about 0.5 mm within a few centimetres of each edge would resolve it.
 - **Figure 19.** Upstream of x = −0.964 m, E_t is converged but far below the band.
   - M2 and M3 agree to within 0.03 decades there.
-  - LMhdX's E_t runs from 5e-17 at x = −1.25 m to 1e-7 at −0.964 m.
+  - HARTMAX's E_t runs from 5e-17 at x = −1.25 m to 1e-7 at −0.964 m.
   - For x < −1.006 m the band is a single value, about 1e-4. Beyond that, the codes' lower edge lies between 1e-7
     and 1e-4.
-  - LMhdX's inflow is the inlet section's developed profile, so little transverse motion arrives from upstream. The
+  - HARTMAX's inflow is the inlet section's developed profile, so little transverse motion arrives from upstream. The
     specification leaves the inlet profile and the domain's length to each code (Table 4).
   - *Why:* the setup, not resolution. Upstream of x = −1.006 m the band is one code's, with transverse motion of
     about 1 % of u0 where the field is nearly zero, most likely from its inlet.
@@ -390,7 +390,7 @@ figure can hold with fewer points inside the band as drawn.
     single-valued band's digitizing half-width, 0.02 decades.
 
 **What the misses are.** Numerical, or from the inputs; only part of Figure 13's is not traced.
-- *Numerical, at the heater's leading edge, where the heat flux steps:* Figures 9 and 18. LMhdX converges toward
+- *Numerical, at the heater's leading edge, where the heat flux steps:* Figures 9 and 18. HARTMAX converges toward
   the band; axial refinement near x = ±0.3 m would resolve them.
 - *Numerical, the jets' resolution:* Figure 12's jet peak fails on M1 and M2 and passes on M3.
 - *Inputs:*
@@ -442,11 +442,11 @@ uncertain to gate stays so, however M3 converges.
 | x = 1 m | 0.28 / 0.29 / 0.30 K | z = −10.2 mm | +0.05 K | 25 % |
 
 - The largest differences sit at the heated interface and shrink with the mesh.
-- At x = 1 m, the magnet's exit, LMhdX stays within 0.30 K but lies mostly just outside the digitizing uncertainty.
+- At x = 1 m, the magnet's exit, HARTMAX stays within 0.30 K but lies mostly just outside the digitizing uncertainty.
 - *Excluded at x = 0.15 m:* two adjacent digitized points at z = −13.4 mm.
   - OF_KIT's trace there jumps 2–4 K onto the x = 0.3 and 0.6 m curves, which cross it at 315.8 K, and comes back
     within 0.4 mm.
-  - LMhdX's profile is smooth through them, the same on all three meshes. With them, the largest difference is
+  - HARTMAX's profile is smooth through them, the same on all three meshes. With them, the largest difference is
     4.0 K and the mean −0.10 K.
 
 **The hypothesis.**
@@ -468,7 +468,7 @@ uncertain to gate stays so, however M3 converges.
 - the gate.
 
 Its SHA-256 is `703e31e7385a7c7cb1c3976e2128ca9c158d2336ad74a836bad275909296968c`. It is on the
-[research-assets release](https://github.com/uwplasma/LMhdX/releases/tag/lmhdx-research-assets-v2) (D38), with
+[research-assets release](https://github.com/uwplasma/HARTMAX/releases/tag/hartmax-research-assets-v2) (D38), with
 `case1_reported.py`. Each run's output directory is given under `$SCRATCH`. The averaged fields (2.5 GB) and the
 recovered pressures are kept outside the repository.
 
@@ -634,7 +634,7 @@ the heater's end (pp. 12–15).
   run below must show its own time dependence.
 
 **Hypothesis.**
-- LMhdX's flow is time-dependent in and behind the heated zone, as every code but CFX finds: the temperature there
+- HARTMAX's flow is time-dependent in and behind the heated zone, as every code but CFX finds: the temperature there
   fluctuates by kelvins over the averaging window.
 - Its time averages lie within the codes' widened band at most points of the figures on which the codes agree, and
   the bulk temperature's outlet plateau is the energy balance's 375.9 °C.
@@ -646,7 +646,7 @@ the heater's end (pp. 12–15).
   band as drawn and within the widened band, the largest excess and where, and the statistical uncertainty there.
 - Figure 30, the pressure on the axis, with one best-fit offset as Figure 8. It is the time average of the
   pressure the thermal state carries, the momentum stage's, as `core3d.step` returns it
-  ([option 1 on #327](https://github.com/uwplasma/LMhdX/pull/327#issuecomment-6929038011)).
+  ([option 1 on #327](https://github.com/uwplasma/HARTMAX/pull/327#issuecomment-6929038011)).
 - Figure 38's Case 2 curves, OF_KIT's T_w and T_b: the largest difference and the mean offset, as in 5.4e.
 - The fluctuations: the RMS of T and u over the averaging window on the plane y = 0 and on the heated interface;
   time series every 0.1 s at probes on the heated interface and on the axis at x = 0, 0.15, 0.33 and 0.6 m; and the
@@ -694,7 +694,7 @@ About 1,100 s simulated: up to 650 s of burn-in and settling, as the coarse run 
 - A run with flow returning through its outlet at 1.5 m during the averaging window is reported on the 2.25 m outlet
   (D37's fallback).
 - If M2 settles to a steady flow, as the coarse mesh did, it is run again with half its axial spacing (2 mm,
-  0.087 a, nearer OF_KIT's 0.065 a), about 10 GPU hours more, before Case 2 is reported steady on LMhdX.
+  0.087 a, nearer OF_KIT's 0.065 a), about 10 GPU hours more, before Case 2 is reported steady on HARTMAX.
 
 ## Step 5.4f: Case 2, reported — the results
 
@@ -796,7 +796,7 @@ The error is the standard error of the batch means at the largest excess.
 | x | 0 | 0.10 m | 0.20 m | 0.26 m | 0.29 m |
 |:--|--:|--:|--:|--:|--:|
 | T_w, OF_KIT | 386.3 °C | 397.0 °C | 394.0 °C | 400.1 °C | 402.1 °C |
-| T_w, LMhdX on M2 | 385.4 °C | 401.2 °C | 415.3 °C | 424.8 °C | 428.6 °C |
+| T_w, HARTMAX on M2 | 385.4 °C | 401.2 °C | 415.3 °C | 424.8 °C | 428.6 °C |
 
 **The hypothesis on the bands.**
 - *Within the band at most points of the figures on which the codes agree:* met. Every figure has most of its points
@@ -808,17 +808,17 @@ The error is the standard error of the batch means at the largest excess.
 - *The bulk temperature's outlet plateau is the energy balance's 375.9 °C:* met. It is 375.93 °C from x = 0.5 m on,
   on every run.
 
-**Where LMhdX leaves the band.**
+**Where HARTMAX leaves the band.**
 - **The second half of the heated zone, x ≈ 0.09–0.36 m: Figures 24, 37 and 38's T_w.**
   - Nu stays at 2.1–2.2 from x = 0.1 m to the heater's end. The band rises from 2.5–2.8 at x = 0.1 m to 3.6–5.1 at
-    0.2 m: LMhdX's Nu is about half the codes' there.
+    0.2 m: HARTMAX's Nu is about half the codes' there.
   - So the wall runs hot (T_w, above), and the axis runs cold: up to 8 K below the band as drawn, and 5.8 K beyond
     the widened band, at x = 0.25 m (353.6 °C against 361.6–363.0 °C). Past the heater's end it runs
     2.7 K beyond the band's top, at 0.34 m.
   - The bulk temperature, which the energy balance fixes, stays in the band: the same heat, carried less from the
     wall into the core.
   - *Why:* in the codes the rolls mix the heated fluid into the core from about x = 0.05 m, where their Nu starts to
-    rise. In LMhdX the flow there is steady, and the rolls grow from the rounding level and saturate only at the
+    rise. In HARTMAX the flow there is steady, and the rolls grow from the rounding level and saturate only at the
     heater's end.
   - What seeds the codes' rolls is not given. At the growth measured above, each tenfold larger seed moves the
     saturation about 3 cm upstream. A seed six or seven decades above the rounding level would bring it to about
@@ -829,11 +829,11 @@ The error is the standard error of the batch means at the largest excess.
     not the axial resolution between 5 and 4 mm. At the heater's end, where the rolls saturate, they differ by up to
     3.5 K.
 - **The potential, Figures 31 and 32.**
-  - On both interfaces LMhdX lies below the band, by up to 2 µV beyond the widened band, out of 117 µV. Across the
+  - On both interfaces HARTMAX lies below the band, by up to 2 µV beyond the widened band, out of 117 µV. Across the
     duct at x = 0, Figure 33, it lies within the widened band but mostly below the band as drawn.
   - On M2, a uniform shift of +2 µV puts every point of all three figures within the widened band, and 93–100 %
     inside the band as drawn.
-  - So the miss is in the potential's constant, not its shape. LMhdX sets the potential's mean over the whole duct
+  - So the miss is in the potential's constant, not its shape. HARTMAX sets the potential's mean over the whole duct
     to zero. So the flow downstream, which differs from the codes', can shift it everywhere.
 - **At the heater's leading edge, x = −0.3 m, Figure 28:** 0.057 K on M2 and 0.17 K on M1. The misses are at the
   heated wall's outer face and in the fluid 2–5 mm above the heated interface. The band there holds two codes only.
@@ -842,10 +842,10 @@ The error is the standard error of the batch means at the largest excess.
 - **u on the axis, Figure 23:** 0.09 mm/s below the band at x = 0.06 m, and 0.72 mm/s above it at 0.33 m, in the
   rolls.
 - **E_t, Figure 35:**
-  - *Upstream of x = −1.0 m:* up to 8.9 decades below the band. LMhdX's inflow is the inlet section's developed
+  - *Upstream of x = −1.0 m:* up to 8.9 decades below the band. HARTMAX's inflow is the inlet section's developed
     profile, as in Case 1's Figure 19. A disturbance of 1e-2 u₀ at the inlet brings it within 0.3 decades (the
     seeded study below).
-  - *At the heater's end (x = 0.29–0.35 m):* up to 0.74 decades above, where LMhdX's rolls saturate.
+  - *At the heater's end (x = 0.29–0.35 m):* up to 0.74 decades above, where HARTMAX's rolls saturate.
   - *Downstream of x = 0.8 m, where the field falls off:* up to 1.3 decades above, alike with the long outlet. The
     seeded study below finds that it follows the rolls' onset too.
 - **Bulk temperature at the heater's end, Figure 34:** 1.8 K above the band at x = 0.31 m on M2 (3.0 K on M1),
@@ -894,26 +894,26 @@ with their coordinates.
 
 ## Step 5.4f: the rolls' onset, seeded (declared before the run)
 
-The results above leave one question. Over the heated zone's second half LMhdX's Nu is about half the codes', its
+The results above leave one question. Over the heated zone's second half HARTMAX's Nu is about half the codes', its
 wall up to 25 K hotter and its axis up to 8 K cooler. Is that because its rolls start late, or because of something in
 the flow itself? This study adds a small disturbance and reports what it changes. Case 2's results above stand as
 declared (D12).
 
 **What the codes show.** Each code's curves are in the extraction archive (above).
 - *The axis temperature, Figure 24.*
-  - At x = 0.05 m, OF_KIT, OF_ORNL and COMSOL lie within 1.6 K of LMhdX's 330.0 °C. CFX, whose rise is steeper
+  - At x = 0.05 m, OF_KIT, OF_ORNL and COMSOL lie within 1.6 K of HARTMAX's 330.0 °C. CFX, whose rise is steeper
     throughout, lies 8 K above.
-  - By x = 0.1 m all five codes plotted lie at 340–345 °C, against LMhdX's 335.9 °C. That includes CFX, whose flow
+  - By x = 0.1 m all five codes plotted lie at 340–345 °C, against HARTMAX's 335.9 °C. That includes CFX, whose flow
     is steady (p. 12).
-  - So in the codes hot fluid reaches the axis between x = 0.05 and 0.1 m. In LMhdX it arrives only between 0.25
+  - So in the codes hot fluid reaches the axis between x = 0.05 and 0.1 m. In HARTMAX it arrives only between 0.25
     and 0.35 m.
-- *Nu, Figure 37.* Five codes' Nu rises from x ≈ 0.1–0.2 m. CFX's stays at 1.5–1.6, below LMhdX's 2.1–2.2, though
+- *Nu, Figure 37.* Five codes' Nu rises from x ≈ 0.1–0.2 m. CFX's stays at 1.5–1.6, below HARTMAX's 2.1–2.2, though
   its axis warms as the others' do.
-- *LMhdX's fluctuations* grow from the rounding level and saturate at the heater's end (above). Over x = 0.12–0.24 m
+- *HARTMAX's fluctuations* grow from the rounding level and saturate at the heater's end (above). Over x = 0.12–0.24 m
   they grow 48-fold every 5 cm on M2 and 63-fold on M1, so a tenfold larger seed would move them about 3 cm.
 
 **Two explanations, and how to tell them apart.**
-- *The seed.* The rolls are a convective instability that amplifies whatever reaches it. LMhdX's flow carries only
+- *The seed.* The rolls are a convective instability that amplifies whatever reaches it. HARTMAX's flow carries only
   rounding, so they saturate late. The codes' solvers carry more, from their inflows or their stopping tolerances,
   so theirs saturate earlier. Then a seed moves the saturation upstream, about 3 cm for each tenfold larger seed at
   the measured growth.
@@ -972,7 +972,7 @@ a calibration on M1 from M1L1's last state (`calibrate.py`):
 - About 4 GPU hours in all, and 5.5 with M2.
 
 **Exit.** Reported, not gated.
-- Case 2's results above stay the record of LMhdX's unseeded flow.
+- Case 2's results above stay the record of HARTMAX's unseeded flow.
 - This study says what sets the rolls' onset.
 - A seeded Case 2 protocol would be a new declaration (D12).
 
@@ -981,7 +981,7 @@ a calibration on M1 from M1L1's last state (`calibrate.py`):
 The study ran as declared, on NERSC Perlmutter: one A100 each, float64, the image and commit (`6863c42`) of the
 main runs. One choice was added after the M1 runs and before M2's: which seed M2 repeats (above). The comparisons are
 `case2_reported`'s, unchanged since `37841a8`; the record was written at `5ecf45c`. The study is reported, not gated.
-Case 2's results above stay the record of LMhdX's unseeded flow.
+Case 2's results above stay the record of HARTMAX's unseeded flow.
 
 **The runs.** On M1 each from M1L1's last state, at t = 1104.5 s, and on M2 from M2L1's, at 1097.6 s, with the outlet
 at 1.5 m. The level is the RMS of w at the slab's downstream end; the M1 runs reached it to within 17 %.
@@ -1093,7 +1093,7 @@ widened by the digitizing uncertainty are in bold.
   - Downstream of x = 0.8 m, the unseeded miss of up to 1.2 decades falls to 0.32 decades with heater-4. So this miss,
     not traced above, follows the rolls' onset too.
   - Upstream of x = −1.0 m only the inlet's seeds act: the miss falls from 8.8 decades to 6.3, 3.7 and 0.29. So the
-    codes' E_t there is about what a disturbance of 1e-2 u₀ at the inlet gives LMhdX. That disturbance does not, on its
+    codes' E_t there is about what a disturbance of 1e-2 u₀ at the inlet gives HARTMAX. That disturbance does not, on its
     own, bring Nu into the band.
 - *Unchanged by any seed:* the potential's uniform offset (Figures 31 and 32), the heater's leading edge (Figure 28)
   and the jets (Figure 26). These lie upstream of the rolls or do not depend on them.
@@ -1126,10 +1126,10 @@ window.
   at 0.15 m it lies 4.5 K below them.
 
 **What sets the onset.** The miss over the heated zone's second half is the rolls' late onset. It is set by the
-disturbances that reach the heater, not by the flow: LMhdX's flow carries only rounding there, and a seed of 1e-4 u₀
+disturbances that reach the heater, not by the flow: HARTMAX's flow carries only rounding there, and a seed of 1e-4 u₀
 just before the heater brings Nu, the axis temperature and T_w to the codes' on M1, and M2 moves as M1 does. The
 paper does not give its codes' disturbances. The codes' E_t upstream is about what a disturbance of 1e-2 u₀ at
-LMhdX's inlet gives, and that much does not bring Nu into the band. So in the codes the disturbance that sets the
+HARTMAX's inlet gives, and that much does not bring Nu into the band. So in the codes the disturbance that sets the
 onset likely arises nearer the heater; from what, this study cannot say. That is inferred, not checked. A seeded
 Case 2 protocol, with a settling rule for the seeded flow, would be a new declaration (D12).
 

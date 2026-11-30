@@ -1,6 +1,6 @@
 # Q2D literature anchors (validation rows 13 and 15)
 
-Both campaigns run `lmhdx.q2d.evolve_q2d` from `validation/q2d_campaigns.py`
+Both campaigns run `hartmax.q2d.evolve_q2d` from `validation/q2d_campaigns.py`
 (`python -m validation.q2d_campaigns tithof` or `sommeria`), on the latest stack
 (Python 3.14, JAX 0.11.2, SOLVAX 0.28.2, float64, CPU).
 
@@ -14,14 +14,14 @@ Fourier modes, unbounded domain). For $\beta=1$ the minimum is $Re_c=7.60$ at
 $q_c=0.465$, with the experiment's $\alpha=0.064\,\mathrm{s^{-1}}$,
 $\nu=3.26\times10^{-6}\,\mathrm{m^2/s}$ and magnet width $w=1.27$ cm, so
 $\kappa=\pi/w$ and $\alpha/(\nu\kappa^2)=0.3208$; $Re=Uw/\nu$ with $U$ the rms speed.
-`lmhdx.q2d` solves the $\beta=1$ model (velocity and forcing rescale by $\beta$ in
+`hartmax.q2d` solves the $\beta=1$ model (velocity and forcing rescale by $\beta$ in
 the others), so the campaign takes a box of one forcing period in $y$ and $2\pi/(q\kappa)$ in $x$,
 the exact steady flow plus a $10^{-8}$ perturbation in the modes
 $e^{i\kappa(ny+qx)}$, $n=-1,0,1$, and reads the growth rate from the perturbation
 norm between $t=40$ and 120 (units $\nu=\kappa=1$, 16² cells, $dt=0.02$). The neutral $Re$
 is the zero of the growth rate by the secant rule, to $2\times10^{-4}$.
 
-| q | Eq. (4.1) Re_n | lmhdx.q2d Re_n | difference |
+| q | Eq. (4.1) Re_n | hartmax.q2d Re_n | difference |
 |---|---|---|---|
 | 0.400 | 7.7880 | 7.8182 | +0.39 % |
 | 0.440 | 7.6672 | 7.7071 | +0.52 % |

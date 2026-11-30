@@ -1,10 +1,10 @@
 # A duct leaving a magnet
 
-`lmhdx.axial` gives the staggered core an inlet and an outlet along its first
+`hartmax.axial` gives the staggered core an inlet and an outlet along its first
 axis, so the flow can pass through a field that changes along the duct. The
 conditions follow HIMAG, FreeMHD, GridapMHD and the 2025 six-code benchmark:
 
-- **Inlet:** LMhdX's own fully developed profile at the inlet field, solved on
+- **Inlet:** HARTMAX's own fully developed profile at the inlet field, solved on
   the duct's cross-section and scaled to the imposed flow rate. The flow rate is
   exact and the pressure drop is an output.
 - **Outlet:** zero axial gradient of the velocity and `p = 0`.
@@ -15,7 +15,7 @@ field falls as `B_y = Ha (1 - sin(pi x / 2 x0)) / 2` over `|x| <= x0`, uniform
 upstream and zero downstream, with buffers of uniform field before and after.
 
 ```python
-from lmhdx.axial import fringe_duct, pressure_drop, solve_open_duct, station_flow_rates
+from hartmax.axial import fringe_duct, pressure_drop, solve_open_duct, station_flow_rates
 
 problem = fringe_duct(
     hartmann=20.0,
@@ -38,7 +38,7 @@ certified on its residual; it raises if the residual is not reached. Check the b
 guarantees before reading a pressure:
 
 ```python
-from lmhdx.axial import charge_balance, mass_balance
+from hartmax.axial import charge_balance, mass_balance
 
 print(float(solution.residual_norm / solution.initial_residual_norm))  # <= 1e-9
 print(float(mass_balance(solution.velocity)), float(charge_balance(solution, problem)))  # round-off
@@ -73,9 +73,9 @@ What is and is not established:
   within 1 % with the inertialess core-flow model (`validation.coreflow`, TM-228
   eqs. 4a–4c) once the model carries the layers' conductance
   (`coreflow.layer_conductances`; c 0.1, Ha 2×10⁴), and within 4–5 % at
-  c 0.02. Both models are LMhdX's: internal consistency, not validation.
+  c 0.02. Both models are HARTMAX's: internal consistency, not validation.
   TM-228's uncorrected 0.0178 is the inertialess thin-layer Ha → ∞ asymptote,
-  which no 3-D solve reaches; LMhdX's Ha → ∞ fits give 0.0183–0.0211, 3–18 %
+  which no 3-D solve reaches; HARTMAX's Ha → ∞ fits give 0.0183–0.0211, 3–18 %
   above it, a fit band rather than a 1 % check.
 - A circular pipe with an open axis (`fringe_pipe`, `solve_open_pipe` of `validation/open_pipe.py`) is solved
   in the Stokes limit only. There is no thick or layered wall.

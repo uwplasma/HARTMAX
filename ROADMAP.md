@@ -1,4 +1,4 @@
-# LMhdX roadmap
+# HARTMAX roadmap
 
 [plan.md](plan.md) is authoritative. Issues and PRs record daily evidence; the
 order below is a planning order, not a validation or release promise.

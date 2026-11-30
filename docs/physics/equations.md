@@ -1,6 +1,6 @@
 # Equations and assumptions
 
-LMhdX solves incompressible, inductionless liquid-metal MHD. The magnetic
+HARTMAX solves incompressible, inductionless liquid-metal MHD. The magnetic
 Reynolds number is assumed small, so the imposed magnetic field $\mathbf B$ is
 not evolved. The full isothermal formulation below uses density $\rho$,
 kinematic viscosity $\nu$, conductivity $\sigma$, pressure $p$, and body drive
@@ -31,8 +31,8 @@ $$
 
 Fully developed models set $\mathbf u=(u(y,z),0,0)$ and solve the coupled
 cross-section equations. The three-dimensional staggered core
-(`lmhdx.core3d`, `lmhdx.steady`) retains all three velocity, current and
-Lorentz-force components; a duct with an inlet and an outlet (`lmhdx.axial`)
+(`hartmax.core3d`, `hartmax.steady`) retains all three velocity, current and
+Lorentz-force components; a duct with an inlet and an outlet (`hartmax.axial`)
 is solved in the inertialess limit, without $\mathbf u\cdot\nabla\mathbf u$, or
 with it by Newton's method or by marching that solution to its steady state; the
 pipe with an inlet and an outlet is solved in the inertialess limit only.

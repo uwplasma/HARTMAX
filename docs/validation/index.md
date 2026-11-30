@@ -1,6 +1,6 @@
 # Validation
 
-LMhdX separates numerical verification, physics validation, and external-code
+HARTMAX separates numerical verification, physics validation, and external-code
 comparison. A test passes only its stated claim; finite output alone is never a
 validation result.
 
@@ -9,7 +9,7 @@ validation result.
 | Hartmann duct | analytical profile, charge closure, power balance, refinement | validated within documented mesh/tolerance gates |
 | Shercliff and Hunt ducts | packaged benchmark values, symmetry, wall/interface current, mesh trends | validated within documented mesh/tolerance gates |
 | High-$Ha$ fully developed flow | layer resolution, Richardson trend, integral balances | bounded accepted campaign cases |
-| Duct through a fringe, inlet and outlet (`lmhdx.axial`) | flow rate, mass and charge to round-off, upstream fully developed gradient, buffer doubling, adjoint against central differences, ANL fringe on three meshes | inertialess limit only; ANL excess within 1 % of the layer-corrected core-flow model at c 0.1, Ha 2×10⁴ and 4–5 % at c 0.02 (row 24, met at c 0.1; both models are LMhdX's, so internal consistency, not validation); 1 % of TM-228's uncorrected 0.0178 at c 0.02 is not reachable on the 3-D core, a physical model difference (row 7, closed): TM-228's value is an inertialess thin-layer Ha → ∞ asymptote, and LMhdX's Ha → ∞ fits give 0.0183–0.0211 (3–18 % above it), a fit band, not a 1 % check; the ALEX B1 pipe (row 6) is not met station by station (weighted RMS 2.4, L∞ 5.1 against 1 and 2), and the inertia hypothesis for the downstream gap is untested |
+| Duct through a fringe, inlet and outlet (`hartmax.axial`) | flow rate, mass and charge to round-off, upstream fully developed gradient, buffer doubling, adjoint against central differences, ANL fringe on three meshes | inertialess limit only; ANL excess within 1 % of the layer-corrected core-flow model at c 0.1, Ha 2×10⁴ and 4–5 % at c 0.02 (row 24, met at c 0.1; both models are HARTMAX's, so internal consistency, not validation); 1 % of TM-228's uncorrected 0.0178 at c 0.02 is not reachable on the 3-D core, a physical model difference (row 7, closed): TM-228's value is an inertialess thin-layer Ha → ∞ asymptote, and HARTMAX's Ha → ∞ fits give 0.0183–0.0211 (3–18 % above it), a fit band, not a 1 % check; the ALEX B1 pipe (row 6) is not met station by station (weighted RMS 2.4, L∞ 5.1 against 1 and 2), and the inertia hypothesis for the downstream gap is untested |
 | Locally fully developed station sum in a varying field (`validation.open_axis`) | 3-D open duct in a monotone 20 % ramp against the fully developed gradient integrated at the local field, at Ha 50 and 200, refined across and along the duct | square duct within 1 % up to γ√Ha ≈ 0.2, the design-law duct within 0.35 % up to 2; no collapse on γ√Ha across Ha ([duct design law](../tutorials/duct_design_law.md)) |
 | Pipe through a fringe, inlet and outlet (`validation/open_pipe.py`) | operator symmetry, energy identity, mass and charge to round-off, adjoint, ALEX B1 on refined meshes | Stokes limit; ALEX B1 upstream gradient and integrated excess (−3.3 %) met; station-wise tolerance met (RMS 0.86, L∞ 1.39) at the walls parallel to the field and not for the section mean (2.4 / 5.1): met if the ALEX taps are on the side walls (to be confirmed; the tap position is not recorded in the packaged data) ([numerics](../physics/numerics.md)) |
 | Inertialess core-flow model (`validation.coreflow`) | Walker's thin-wall limits at second order, symmetry, adjoint, ANL excess against TM-228 | ANL excess within 0.19 % of TM-228; ALEX B2 against experiment open (plan 4.3) |
@@ -20,12 +20,12 @@ validation result.
 A run's summary (`Output`) reports the residual, divergence, charge defect, power and heat ledger,
 iterations and an accepted flag; the analytical profiles are in `validation/`.
 
-For a duct with an inlet and an outlet, `lmhdx.axial` reports the flow rate
+For a duct with an inlet and an outlet, `hartmax.axial` reports the flow rate
 through every station, the mass and charge balance of every cell, and the
 certified residual of the solve. Mesh and buffer independence remain separate
 required checks.
 
-The benchmark specifications and reference arrays shipped under `src/lmhdx/data/benchmarks`
+The benchmark specifications and reference arrays shipped under `src/hartmax/data/benchmarks`
 are versioned package data. `benchmarks/provenance.json` records bibliographic
 sources and executable test/workflow links.
 
@@ -38,7 +38,7 @@ below $10^{-9}$ (the iterative residuals vary with platform). The
 documented profile-error limits are 0.05 and 0.10.
 
 The weekly FreeMHD workflow runs the frozen B2 inputs in the pinned FreeMHD
-image and LMhdX's inertialess core-flow model on the same measured field, and
+image and HARTMAX's inertialess core-flow model on the same measured field, and
 gates each code's own execution. Their transverse pressure difference is
 reported, not gated: FreeMHD runs a two-update transient smoke from a uniform
 plug, and the core-flow model is the steady inertialess limit. The
@@ -62,10 +62,10 @@ matmul precision; no ratio is quoted from them.
 
 Flow rate $\tilde Q=\int_{-1}^{1}\int_{-1}^{1}\tilde U\,dy\,dz$ for unit
 $-dP/dx$ with half-width, density, viscosity and conductivity one, the
-normalisation of `lmhdx.core3d.duct_problem`. A1 is Shercliff's insulating
+normalisation of `hartmax.core3d.duct_problem`. A1 is Shercliff's insulating
 duct; A2 is Hunt's duct with Hartmann walls of conductance ratio $c=0.01$ and
 insulating side walls. The reference is Table I's analytic column, which ships
-with the package (`lmhdx/data/benchmarks/references/samper-table-i.toml`). It
+with the package (`hartmax/data/benchmarks/references/samper-table-i.toml`). It
 has four digits, so its rounding is $6.5\times10^{-5}$ to $3.6\times10^{-4}$
 relative, depending on the row.
 
@@ -108,7 +108,7 @@ eigenvalue there is zero only in exact arithmetic. Computed by `eigh`, it carrie
 the round-off of the largest eigenvalue: on 144:18 at Ha 15,000 the largest is
 $7.3\times10^{12}$ and the null one comes out $7.7\times10^{-5}$. The core
 current is a $1/Ha$ cancellation between $u\times B$ and $\nabla\phi$, and it
-amplifies the resulting potential error into the flow rate. Since #183, `lmhdx.poisson` sets that eigenvalue to exactly zero.
+amplifies the resulting potential error into the flow rate. Since #183, `hartmax.poisson` sets that eigenvalue to exactly zero.
 Restoring the computed one reproduces the earlier failure: A1 at Ha 15,000 reads
 −0.65 % on 144:18:72:9 (against +0.22 %) and +3.16 % on 128:16:64:8 (against
 +0.27 %). A2 at Ha 15,000 moves only from +0.247 % to +0.242 % without the
@@ -175,24 +175,24 @@ order lying at the scheme's formal order. Not in this table:
 
 Ni, Munipalli, Huang, Morley and Abdou (J. Comput. Phys. 227, 174, 2007), whose
 consistent and conservative current scheme FreeMHD adopts, validate it on fully
-developed ducts. `tests/test_table_i.py` runs the cases LMhdX can reproduce. Their
+developed ducts. `tests/test_table_i.py` runs the cases HARTMAX can reproduce. Their
 meshes are collocated and the stretching is not published, so the comparison is
 between two schemes that both conserve charge, at the same layer resolution; it
 is a band, not an exact target.
 
 **Table 2: Shercliff's duct** (insulating walls), pressure gradient chosen so the
 exact mass flow rate is 4, meshes of 38², 46² and 62² cells (4, 8 and 16 cells across
-2/Ha and 2/√Ha, 30 in the core). LMhdX meshes use `wall_resolving_faces` with the
+2/Ha and 2/√Ha, 30 in the core). HARTMAX meshes use `wall_resolving_faces` with the
 same counts; the reference is the spectral solve of `validation.shercliff`.
 Errors of the flow rate:
 
-| Ha | 38² LMhdX / Ni | 46² LMhdX / Ni | 62² LMhdX / Ni |
+| Ha | 38² HARTMAX / Ni | 46² HARTMAX / Ni | 62² HARTMAX / Ni |
 |---|---|---|---|
 | 50 | 2.63 % / 3.38 % | 0.77 % / 0.89 % | 0.35 % / 0.27 % |
 | 500 | 2.58 % / 3.56 % | 1.07 % / 1.10 % | 0.86 % / 0.47 % |
 | 1000 | 2.63 % / 3.38 % | 1.25 % / 0.98 % | 1.08 % / 0.37 % |
 
-LMhdX is below Ni's error on the coarsest mesh, within 1.4× on the middle one
+HARTMAX is below Ni's error on the coarsest mesh, within 1.4× on the middle one
 and within 2.9× on the finest, so Ni's scheme is not matched on the finest mesh
 at Ha 500 and 1000. The test gates the monotone decrease and those bands. The
 errors do not fall at the formal rate here because the core keeps 30 cells while the layers are
@@ -211,7 +211,7 @@ Ni's analytic values. That is the size of the 3-D errors Ni reports against them
 agreement at 4.5×10⁻⁴ ± 2×10⁻⁴.
 
 **Not reproduced:** Ni's 3-D pressure gradient errors of 0.06 % on a 31×47×47-node
-mesh. LMhdX's fully developed solve at 46² cells is 0.7–0.9 % low in the
+mesh. HARTMAX's fully developed solve at 46² cells is 0.7–0.9 % low in the
 pressure gradient (flow rate high) at Ha 300, c 0.1, and second order (1.55 %,
 0.70 %, 0.32 % on 32², 48², 72²); at second order, 0.06 % is reached near 170² cells.
 Ni's mesh is unspecified, so whether it clusters differently or the 3-D run

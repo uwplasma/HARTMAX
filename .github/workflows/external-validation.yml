@@ -42,8 +42,8 @@ jobs:
             echo "b2=true" >> "$GITHUB_OUTPUT"
           elif ! git diff --quiet "$base" -- \
             validation/freemhd.py validation/coreflow.py \
-            src/lmhdx/data/benchmarks/specs/alex-b2-square.toml \
-            src/lmhdx/data/benchmarks/references/alex-b2-square.csv \
+            src/hartmax/data/benchmarks/specs/alex-b2-square.toml \
+            src/hartmax/data/benchmarks/references/alex-b2-square.csv \
             .github/workflows/external-validation.yml .github/actions pyproject.toml; then
             echo "b2=true" >> "$GITHUB_OUTPUT"
           else
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
 
       - name: Resolve pinned external sources
         run: |
@@ -86,7 +86,7 @@ jobs:
           docker image inspect freemhd-install:validation --format '{{.Id}}' \
             > artifacts/freemhd-b2/image-id.txt
 
-      - name: Run FreeMHD and the LMhdX core flow
+      - name: Run FreeMHD and the HARTMAX core flow
         run: |
           python -m validation.freemhd \
             --freemhd-image freemhd-install:validation \

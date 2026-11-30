@@ -74,7 +74,8 @@ class Start:
 
 # Restart records.
 
-_SCHEMA, _VERSION = "lmhdx.record", 1
+_SCHEMA, _VERSION = "hartmax.record", 1
+_SCHEMAS = (_SCHEMA, "lmhdx.record")  # records written under the former name are read
 
 
 def digest(*objects) -> str:
@@ -130,7 +131,7 @@ def read_record(path: str | Path, template, identity: str | None = None):
         arrays = {name: np.asarray(record[name]) for name in record.files}
     leaves, tree = jax.tree.flatten(template)
     try:
-        ok = str(arrays["schema"]) == _SCHEMA and int(arrays["version"]) == _VERSION
+        ok = str(arrays["schema"]) in _SCHEMAS and int(arrays["version"]) == _VERSION
         stored = [arrays[f"leaf{i}"] for i in range(len(leaves))]
         step = int(arrays["step"])
     except (KeyError, TypeError, ValueError):
@@ -162,7 +163,7 @@ def _text(array) -> str:
 def write_vtk(path: str | Path, grid, **cells) -> Path:
     """Write named cell arrays as a ParaView file; returns ``path`` with the ``.vtr`` or ``.vts`` suffix.
 
-    ``grid`` is a :class:`~lmhdx.grid.Grid` or the three axes' face coordinates. A Cartesian grid is a
+    ``grid`` is a :class:`~hartmax.grid.Grid` or the three axes' face coordinates. A Cartesian grid is a
     rectilinear grid (any stretching); a polar grid a structured one, with the points at ``(r cos t, r sin t, z)``.
     Each array is ``(nx, ny, nz)`` or has a trailing component axis of three, and is written x fastest.
     """
@@ -325,7 +326,7 @@ class StreamingSolverLogger:
             return
         self._max_steps, self._target_final_time = int(max_steps), float(end)
         if self.config.banner:
-            self._write("LMhdX solver")
+            self._write("HARTMAX solver")
         self._write(
             f"case={name} mode={mode} solver={solver} geometry={geometry} cells=({cells[0]},{cells[1]},{cells[2]})"
         )

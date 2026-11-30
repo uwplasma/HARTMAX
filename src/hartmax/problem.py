@@ -1,16 +1,16 @@
 """What is solved: :class:`Problem`, its boundaries, and the presets that fill one.
 
 A :class:`Problem` is a frozen dataclass and a registered pytree. Its leaves are the inputs the
-kernels differentiate: the ``forcing``, the ``flow_rate``, the field amplitude (:mod:`lmhdx.fields`),
+kernels differentiate: the ``forcing``, the ``flow_rate``, the field amplitude (:mod:`hartmax.fields`),
 the Q2D state and coefficients, a heat source and the initial temperature, and the numbers of a
 conducting :class:`Wall` (its conductance, or conductivity and thickness, and those of its layers). The
 grid, boundary kinds, which walls conduct, cell counts, material properties and scheme names are static,
 so ``jax.grad`` never returns a silent zero for one; properties become leaves when the kernels take them
 traced.
 
-:func:`lmhdx.solve` translates a problem to :class:`~lmhdx.core3d.ChannelProblem`,
-:class:`~lmhdx.thermal.ThermalProblem`, :class:`~lmhdx.pipe.PipeProblem` or
-:class:`~lmhdx.q2d.Q2DProblem`; the presets return the grids and fields of the older constructors.
+:func:`hartmax.solve` translates a problem to :class:`~hartmax.core3d.ChannelProblem`,
+:class:`~hartmax.thermal.ThermalProblem`, :class:`~hartmax.pipe.PipeProblem` or
+:class:`~hartmax.q2d.Q2DProblem`; the presets return the grids and fields of the older constructors.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ class Wall:
 
     ``conductance`` is the thin-wall ``c = sigma_w t_w / (sigma L)``; or give ``conductivity`` and
     ``thickness`` (``L`` the grid's unit), and ``c`` is formed from them. ``layers``
-    resolve the wall in cells instead, a tuple of :class:`lmhdx.units.WallLayer`
+    resolve the wall in cells instead, a tuple of :class:`hartmax.units.WallLayer`
     from the fluid outward (absolute conductivity, divided by the fluid's here).
     ``temperature`` or ``heat_flux`` (outward conductive flux, positive cools; a
     number or an array over the two other axes) set the thermal condition; neither
@@ -154,8 +154,8 @@ Bc = Wall | Sides | Open | str  # one entry of ``Problem.bc``: what each axis is
 )
 @dataclass(frozen=True, eq=False)
 class Thermal:
-    """Heat capacity, conductivity, Boussinesq buoyancy and heating, as :class:`lmhdx.thermal.ThermalProblem`;
-    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`lmhdx.thermal.build_thermal_step`)."""
+    """Heat capacity, conductivity, Boussinesq buoyancy and heating, as :class:`hartmax.thermal.ThermalProblem`;
+    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`hartmax.thermal.build_thermal_step`)."""
 
     specific_heat: float
     thermal_conductivity: float
@@ -222,8 +222,8 @@ class Problem:
 class Q2D:
     """The periodic Sommeria-Moreau vorticity problem: state, source, viscosity and Hartmann friction.
 
-    All four are leaves, differentiable through :func:`lmhdx.q2d.evolve_q2d`. ``dt`` and
-    ``steps`` belong to the :class:`lmhdx.solver.Solver`.
+    All four are leaves, differentiable through :func:`hartmax.q2d.evolve_q2d`. ``dt`` and
+    ``steps`` belong to the :class:`hartmax.solver.Solver`.
     """
 
     initial_vorticity: np.ndarray
@@ -339,10 +339,10 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
 
     ``forcing`` is ``None`` when the body force is a number, which the kernel then carries; a traced one
     is an argument. ``scale`` multiplies the imposed field. A periodic duct driven by ``flow_rate`` is the
-    unit-drive kernel, which :func:`lmhdx.solver.solve` rescales; an open duct whose Stokes solution is linear in a
+    unit-drive kernel, which :func:`hartmax.solver.solve` rescales; an open duct whose Stokes solution is linear in a
     traced ``flow_rate`` is built at its primal, and ``rate`` is the factor that restores the derivative.
     ``walls`` is ``None`` unless a wall number is traced; then it is the ``(conductance, layers)`` of
-    :meth:`~lmhdx.core3d.ChannelProblem.with_walls`. A kernel whose solve ``carried`` them as arguments
+    :meth:`~hartmax.core3d.ChannelProblem.with_walls`. A kernel whose solve ``carried`` them as arguments
     (the periodic Stokes duct) holds only the pattern, 1.0 for each traced number, so one program serves every
     value; any other takes the primals, and the caller returns the derivative through :func:`hold_walls`.
     """
@@ -607,7 +607,7 @@ def fringe_duct(
     growth: float = 1.1,
     **fields: object,
 ) -> Problem:
-    """The ANL fringe (TM-228) in a square duct with an inlet and an outlet, as :func:`lmhdx.axial.fringe_duct`.
+    """The ANL fringe (TM-228) in a square duct with an inlet and an outlet, as :func:`hartmax.axial.fringe_duct`.
 
     The field falls as ``B_y = Ha (1 - sin(pi x / 2 x0)) / 2`` over ``|x| <= half_length``
     and is uniform outside, with ``upstream`` and ``downstream`` half-widths of buffer; the
@@ -636,7 +636,7 @@ def pipe(
     cells_in_layer: int = 6,
     forcing: float = 1.0,
 ) -> Problem:
-    """A circular pipe of unit radius in a transverse field of strength ``ha``, as :func:`lmhdx.pipe.pipe_problem`."""
+    """A circular pipe of unit radius in a transverse field of strength ``ha``, as :func:`hartmax.pipe.pipe_problem`."""
     return Problem(
         pipe_grid(radial, azimuthal, float(ha), cells_in_layer=cells_in_layer),
         bc=(Wall(wall_conductance), "periodic", "periodic"),
@@ -653,7 +653,7 @@ def q2d(
     viscosity: float = 1.0e-2,
     hartmann_friction: float = 0.1,
 ) -> Q2D:
-    """A Taylor-Green decay case with an exponential rate, the state of :func:`lmhdx.q2d.make_q2d_case`."""
+    """A Taylor-Green decay case with an exponential rate, the state of :func:`hartmax.q2d.make_q2d_case`."""
     case = make_q2d_case(
         shape=shape,
         length=length,

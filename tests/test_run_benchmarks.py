@@ -61,11 +61,11 @@ def test_device_benchmark_honors_q2d_solver_verdict(monkeypatch, status):
     import jax
     import jax.numpy as jnp
 
-    import lmhdx
+    import hartmax
     from scripts.run_benchmarks import _q2d_case
 
     monkeypatch.setattr(
-        lmhdx,
+        hartmax,
         "solve",
         lambda problem: SimpleNamespace(
             vorticity=jnp.zeros((8, 8)),

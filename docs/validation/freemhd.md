@@ -1,6 +1,6 @@
 # FreeMHD comparison
 
-FreeMHD is an external validator, not an LMhdX runtime dependency. One module,
+FreeMHD is an external validator, not an HARTMAX runtime dependency. One module,
 `validation/freemhd.py`, holds the whole comparison for the ALEX B2 square duct
 in a fringing field:
 
@@ -17,22 +17,22 @@ in a fringing field:
    and output.
 
 The two codes do not compute the same state. FreeMHD runs the frozen two-update
-transient harness smoke from a uniform plug on a 5 x 5 grid. LMhdX gives the
+transient harness smoke from a uniform plug on a 5 x 5 grid. HARTMAX gives the
 steady inertialess core flow. The cross-code pressure difference is therefore
-reported, not gated, and so is LMhdX against the ALEX `pressure_observable`
+reported, not gated, and so is HARTMAX against the ALEX `pressure_observable`
 column. Each code passes or fails on its own gates:
 
 - FreeMHD: the `[harness_smoke_execution]` limits on step count, time step,
   Courant number, mass, current and interface-current balance, and interface
   current activity, plus a log without fatal markers;
-- LMhdX: a finite solution, `beta = 1/B` floored only where the tabulated field
+- HARTMAX: a finite solution, `beta = 1/B` floored only where the tabulated field
   is below `1/beta_max` (the CSV field is zero for `x/L >= 7.5`), and an axial
   flux constant along the duct to a relative spread of `1e-4`.
 
 The observable is the side-wall tap (`y = 0`, `|z| = 1`) minus the top tap
 (`y = a`, `z = 0`), in units `sigma U B0^2 L`, minus its mean over the plateau
 `x/L <= -7.5` or `x/L >= 5`. The core pressure is constant along field lines,
-so LMhdX takes the side tap at the first `z` cell centre and the top tap at the
+so HARTMAX takes the side tap at the first `z` cell centre and the top tap at the
 last one.
 
 The reproducible build uses

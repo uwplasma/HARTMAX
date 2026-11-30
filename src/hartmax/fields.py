@@ -1,9 +1,9 @@
-"""Imposed magnetic fields of a :class:`lmhdx.problem.Problem`: four small pytrees.
+"""Imposed magnetic fields of a :class:`hartmax.problem.Problem`: four small pytrees.
 
 Each field samples itself on a grid with ``sample(grid)``, which returns what the kernels take (three
-numbers or an :class:`lmhdx.core3d.ImposedField`) and a ``scale`` that multiplies it. The scale is the
+numbers or an :class:`hartmax.core3d.ImposedField`) and a ``scale`` that multiplies it. The scale is the
 channel the kernels differentiate a field through (``field_scale`` of
-:func:`lmhdx.steady.solve_steady_state`), so a field's continuous leaf is its amplitude
+:func:`hartmax.steady.solve_steady_state`), so a field's continuous leaf is its amplitude
 (``Uniform.strength``, ``Fringe.strength``, ``Table.scale``): under :func:`jax.grad` the field is sampled
 at the primal value and ``scale`` carries the derivative, exact because the force is linear in the
 amplitude. Sampling needs a concrete primal: use :func:`jax.grad`, or close over the field under
@@ -106,7 +106,7 @@ class Uniform:
 @pytree(("strength",), ("half_length", "centre", "solenoidal"))
 @dataclass(frozen=True, eq=False)
 class Fringe:
-    """The ANL fringe of :func:`lmhdx.core3d.fringe_field`, ``strength`` times its profile."""
+    """The ANL fringe of :func:`hartmax.core3d.fringe_field`, ``strength`` times its profile."""
 
     strength: float
     half_length: float = 3.0

@@ -37,8 +37,8 @@ and second half give 333.6 and 333.2. The paper does not state its averaging tim
 |---|---|---|
 | spectral, 256³ (KZB 2011) | 306.69 | 1.2542 |
 | scheme B 64³ / 128³ / 256³ (KZB 2011) | 306.99 / 306.45 / 304.72 | 1.2459 / 1.2532 / 1.2575 |
-| LMhdX 64³, $\Delta t=0.025$ | 333.4 (+8.7 %) | 1.2415 (−1.0 %) |
-| LMhdX 64³, $\Delta t=0.0125$, 100 time units | 334.7 (+9.1 %) | 1.2431 (−0.9 %) |
+| HARTMAX 64³, $\Delta t=0.025$ | 333.4 (+8.7 %) | 1.2415 (−1.0 %) |
+| HARTMAX 64³, $\Delta t=0.0125$, 100 time units | 334.7 (+9.1 %) | 1.2431 (−0.9 %) |
 
 $U_{cl}$ is within the plan's 1.5 % but just below the finite-difference spread; $Re_\tau$ is **not**
 within the plan's 2 %: it is 8.7 % high, far outside both the statistical error and the time-step

@@ -2,17 +2,17 @@
 
 A fully developed duct is a periodic duct of one axial cell: the axial velocity $u(y,z)$ and the electric
 potential $\phi(y,z)$ on a structured cross-section, from one preconditioned conjugate-gradient solve.
-`lmhdx.duct(ha, cells)` is the square duct of unit half-width and unit properties, field along $y$, solved at a
+`hartmax.duct(ha, cells)` is the square duct of unit half-width and unit properties, field along $y$, solved at a
 unit pressure gradient:
 
 ```python
-import lmhdx
+import hartmax
 
-insulating = lmhdx.duct(20, 32)
-hunt = lmhdx.duct(20, 32, wall_conductance=0.05)
+insulating = hartmax.duct(20, 32)
+hunt = hartmax.duct(20, 32, wall_conductance=0.05)
 
 for problem in (insulating, hunt):
-    result = lmhdx.solve(problem)
+    result = hartmax.solve(problem)
     print(float(result.flow_rate), float(result.residual))
 ```
 
@@ -28,8 +28,8 @@ case compiled. On 32-64 cells the flow rate is within 1 % of the spectral refere
 that fails raises. `Problem.replace` changes a visible part of a frozen problem, for example
 `insulating.replace(forcing=(2.0, 0.0, 0.0))`.
 
-An unsteady run is `lmhdx.solve(problem, lmhdx.Solver(dt=..., steps=...))`: a transient duct settles on the
-steady state, and `lmhdx.Output` writes its records (see [restart and output](../how_to/restart_and_output.md)).
+An unsteady run is `hartmax.solve(problem, hartmax.Solver(dt=..., steps=...))`: a transient duct settles on the
+steady state, and `hartmax.Output` writes its records (see [restart and output](../how_to/restart_and_output.md)).
 
 ## Prescribe throughput and measure pumping work
 
@@ -43,17 +43,17 @@ entry/exit, manifolds and thermal effects. It is not a complete blanket pumping 
 
 ## Cross-section weights on the staggered core
 
-`lmhdx.steady.channel_cross_section_weights(problem)` returns the transverse `(y, z)` integration weight of
-every cell, $\Delta y_j \Delta z_k$, for a `lmhdx.core3d.ChannelProblem`. Axis 0 is the flow axis of every
-channel this package builds (`lmhdx.core3d.duct_problem` and every other constructor put the periodic axis
+`hartmax.steady.channel_cross_section_weights(problem)` returns the transverse `(y, z)` integration weight of
+every cell, $\Delta y_j \Delta z_k$, for a `hartmax.core3d.ChannelProblem`. Axis 0 is the flow axis of every
+channel this package builds (`hartmax.core3d.duct_problem` and every other constructor put the periodic axis
 there), so the weight of a cell does not depend on the axial spacing. A channel carries no fluid mask -- every
 transverse cell counts, so the weights sum to the full cross-section area:
 
 ```python
 import numpy as np
 
-from lmhdx.core3d import duct_problem
-from lmhdx.steady import channel_cross_section_weights
+from hartmax.core3d import duct_problem
+from hartmax.steady import channel_cross_section_weights
 
 problem = duct_problem(hartmann=20.0, cells=32)
 weights = np.asarray(channel_cross_section_weights(problem))
@@ -68,16 +68,16 @@ and pumping-power metrics are measured against.
 
 ## Throughput and pumping power on the staggered core
 
-`lmhdx.steady.channel_flow_rate`, `channel_flow_response`, `channel_drive_for_flow_rate` and
+`hartmax.steady.channel_flow_rate`, `channel_flow_response`, `channel_drive_for_flow_rate` and
 `channel_fixed_flow_hydraulic_power` measure the throughput of a `ChannelProblem` and eliminate its drive,
 reusing `channel_cross_section_weights`, `DuctResponse`, `pressure_drop` and `hydraulic_power`:
 
 ```python
 import numpy as np
 
-from lmhdx.core3d import duct_problem
-from lmhdx.steady import channel_drive_for_flow_rate, channel_flow_rate
-from lmhdx.steady import solve_steady_state
+from hartmax.core3d import duct_problem
+from hartmax.steady import channel_drive_for_flow_rate, channel_flow_rate
+from hartmax.steady import solve_steady_state
 
 problem = duct_problem(hartmann=20.0, cells=32)
 target = 0.02
@@ -121,8 +121,8 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import minimize
 
-from lmhdx.core3d import duct_problem
-from lmhdx.steady import channel_cross_section_weights, solve_steady_state
+from hartmax.core3d import duct_problem
+from hartmax.steady import channel_cross_section_weights, solve_steady_state
 
 jax.config.update("jax_enable_x64", True)
 problem = duct_problem(hartmann=5, cells=12, cells_in_layer=3)
@@ -168,6 +168,6 @@ certificate. Validate inferred parameters with the reporting solver and a
 held-out finer mesh before using them in a design study.
 
 For a prescribed flow rate rather than a profile, avoid optimizing drive:
-`lmhdx.steady.channel_drive_for_flow_rate(problem, target_flow_rate)` eliminates
+`hartmax.steady.channel_drive_for_flow_rate(problem, target_flow_rate)` eliminates
 it exactly using the linear response. Neither fit is a thermal blanket design;
 wall/geometry optimization and heat-transfer validation have separate gates.

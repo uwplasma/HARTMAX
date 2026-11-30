@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         with:
           extras: release
       - name: Build and inspect distributions
@@ -43,30 +43,30 @@ jobs:
             --wheel dist/*.whl --sdist dist/*.tar.gz
       - name: Smoke-test the wheel
         run: |
-          python -m venv /tmp/lmhdx-wheel-check
-          /tmp/lmhdx-wheel-check/bin/python -m pip install "$GITHUB_WORKSPACE"/dist/*.whl
+          python -m venv /tmp/hartmax-wheel-check
+          /tmp/hartmax-wheel-check/bin/python -m pip install "$GITHUB_WORKSPACE"/dist/*.whl
           cd /tmp
-          /tmp/lmhdx-wheel-check/bin/lmhdx --help >/dev/null
-          /tmp/lmhdx-wheel-check/bin/python - <<'PY'
+          /tmp/hartmax-wheel-check/bin/hartmax --help >/dev/null
+          /tmp/hartmax-wheel-check/bin/python - <<'PY'
           import jax
           import jax.numpy as jnp
 
-          import lmhdx
+          import hartmax
           import tomllib
           from importlib.resources import files
 
-          data = files("lmhdx") / "data" / "benchmarks"
+          data = files("hartmax") / "data" / "benchmarks"
           for name in ("shercliff-ha20", "hunt-ha20", "alex-b1-pipe", "alex-b2-square"):
               assert tomllib.loads((data / "specs" / f"{name}.toml").read_text())["id"]
           for name in ("alex-b1-pipe.csv", "alex-b2-square.csv", "samper-table-i.toml"):
               assert (data / "references" / name).read_text()
-          lmhdx.configure(dtype="float64")
-          solution = lmhdx.solve(lmhdx.duct(5, 12, cells_in_layer=2))
+          hartmax.configure(dtype="float64")
+          solution = hartmax.solve(hartmax.duct(5, 12, cells_in_layer=2))
           assert solution.residual < 1e-7
-          problem = lmhdx.duct_problem(hartmann=5.0, cells=12, cells_in_layer=2)
+          problem = hartmax.duct_problem(hartmann=5.0, cells=12, cells_in_layer=2)
           value, derivative = jax.jit(jax.value_and_grad(
               lambda scale: jnp.mean(
-                  lmhdx.solve_steady_state(problem, field_scale=scale).velocity[0].data
+                  hartmax.solve_steady_state(problem, field_scale=scale).velocity[0].data
               )
           ))(jnp.asarray(1.0))
           assert jnp.isfinite(value)
@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: dist
-          key: lmhdx-distributions-${{ github.run_id }}-${{ github.sha }}
+          key: hartmax-distributions-${{ github.run_id }}-${{ github.sha }}
 
   publish-testpypi:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_target == 'testpypi'
@@ -86,12 +86,12 @@ jobs:
       id-token: write
     environment:
       name: testpypi
-      url: https://test.pypi.org/p/lmhdx
+      url: https://test.pypi.org/p/hartmax
     steps:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: dist
-          key: lmhdx-distributions-${{ github.run_id }}-${{ github.sha }}
+          key: hartmax-distributions-${{ github.run_id }}-${{ github.sha }}
           fail-on-cache-miss: true
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
@@ -105,11 +105,11 @@ jobs:
       id-token: write
     environment:
       name: pypi
-      url: https://pypi.org/p/lmhdx
+      url: https://pypi.org/p/hartmax
     steps:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: dist
-          key: lmhdx-distributions-${{ github.run_id }}-${{ github.sha }}
+          key: hartmax-distributions-${{ github.run_id }}-${{ github.sha }}
           fail-on-cache-miss: true
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

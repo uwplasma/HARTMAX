@@ -1,14 +1,14 @@
 # Evolve a Q2D vortex field
 
 The Sommeria--Moreau (SM82) model describes a depth-averaged conducting flow
-under a strong transverse magnetic field. LMhdX evolves periodic vorticity with
+under a strong transverse magnetic field. HARTMAX evolves periodic vorticity with
 viscous diffusion and linear Hartmann-layer friction.
 
 ```python
 import jax.numpy as jnp
-import lmhdx
+import hartmax
 
-case = lmhdx.make_q2d_case(
+case = hartmax.make_q2d_case(
     shape=(64, 64),
     viscosity=2.0e-3,
     hartmann_friction=4.0e-2,
@@ -16,7 +16,7 @@ case = lmhdx.make_q2d_case(
     steps=160,
     history_stride=4,
 )
-result = lmhdx.solve(case)
+result = hartmax.solve(case)
 
 assert result.converged
 print(result.diagnostics.kinetic_energy_final)
@@ -47,7 +47,7 @@ import jax
 
 
 def objective(friction):
-    vorticity, velocity_x, velocity_y = lmhdx.evolve_q2d(
+    vorticity, velocity_x, velocity_y = hartmax.evolve_q2d(
         case.initial_vorticity,
         viscosity=case.viscosity,
         hartmann_friction=friction,
@@ -86,7 +86,7 @@ default lets Ampere cards use TensorFloat-32 (ADR 0005, D15). The GPU reports in
 step in true float32 on one A4000. The CPU reports there are from the
 uncontrolled 2026-09-07 run and record no precision, so no Q2D CPU/GPU ratio is
 quoted.
-LMhdX sets the precision to `'highest'` when a `Q2DProblem` is built, unless you
+HARTMAX sets the precision to `'highest'` when a `Q2DProblem` is built, unless you
 have already chosen one.
 
 These figures characterize this workload and hardware, not every grid or

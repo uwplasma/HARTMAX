@@ -44,7 +44,7 @@ jobs:
             exit 0
           fi
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if grep -Eq '^(\.github/|src/lmhdx/|validation/|tests/|examples/|pyproject\.toml$|MANIFEST\.in$)' <<< "$changed"; then
+          if grep -Eq '^(\.github/|src/hartmax/|validation/|tests/|examples/|pyproject\.toml$|MANIFEST\.in$)' <<< "$changed"; then
             echo "full=true" >> "$GITHUB_OUTPUT"
             echo "targeted=false" >> "$GITHUB_OUTPUT"
           elif grep -Eq '^scripts/' <<< "$changed"; then
@@ -65,13 +65,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.13"
       - name: Check Python quality
         run: |
-          python -m ruff check src/lmhdx validation tests examples scripts docs/conf.py
-          python -m ruff format --check src/lmhdx validation tests examples scripts docs/conf.py
+          python -m ruff check src/hartmax validation tests examples scripts docs/conf.py
+          python -m ruff format --check src/hartmax validation tests examples scripts docs/conf.py
       - name: Enforce architecture budgets
         run: python scripts/audit_architecture.py --check --measure-import
 
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.13"
           cache-suffix: coverage-report
@@ -321,7 +321,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
         id: setup
         with:
           python-version: "3.11"

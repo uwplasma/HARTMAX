@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.grid import (
+from hartmax.grid import (
     CENTER,
     DIRICHLET,
     NEUMANN,
@@ -17,8 +17,8 @@ from lmhdx.grid import (
     tanh_faces,
     uniform_faces,
 )
-from lmhdx.ops import laplacian
-from lmhdx.poisson import assemble_axis_laplacian, fast_diagonal_poisson
+from hartmax.ops import laplacian
+from hartmax.poisson import assemble_axis_laplacian, fast_diagonal_poisson
 
 pytestmark = pytest.mark.unit
 
@@ -144,7 +144,7 @@ def test_only_an_insulated_or_periodic_axis_has_a_null_eigenvalue(kind):
     the assembled operator, the Helmholtz factorization agrees to rounding; only an insulated or periodic axis has an
     exact zero, in the Poisson factorization too, and only there does a uniform right-hand side solve to
     ``1/shift``."""
-    from lmhdx.poisson import fast_diagonal_helmholtz
+    from hartmax.poisson import fast_diagonal_helmholtz
 
     condition = {
         "dirichlet": BoundaryCondition(DIRICHLET),
@@ -190,8 +190,8 @@ def test_a_float32_helmholtz_factorization_keeps_its_null_mode_at_zero():
 
     code = """
 import numpy as np, jax.numpy as jnp
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, tanh_faces, uniform_faces
-from lmhdx.poisson import fast_diagonal_helmholtz
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, tanh_faces, uniform_faces
+from hartmax.poisson import fast_diagonal_helmholtz
 for cells in (24, 32):
     grid = Grid(uniform_faces(2, 0.0, 1.0), *(tanh_faces(cells, -1.0, 1.0, 2.0) for _ in range(2)))
     walls = (BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN), BoundaryCondition(NEUMANN))
@@ -245,7 +245,7 @@ def test_factorization_validates_its_inputs():
 
 def test_factorization_refuses_an_operator_that_is_not_symmetric(monkeypatch):
     """A wall stencil that broke symmetry would invalidate the factorization."""
-    import lmhdx.poisson as poisson
+    import hartmax.poisson as poisson
 
     def asymmetric(grid, axis, condition):
         operator = assemble_axis_laplacian(grid, axis, condition)
@@ -268,8 +268,8 @@ def test_factorization_refuses_an_operator_that_is_not_symmetric(monkeypatch):
 )
 def test_the_helmholtz_factorization_inverts_its_operator(offset, conditions, name):
     """A staggered implicit viscous solve, checked against the stencil it factorizes."""
-    from lmhdx.ops import staggered_laplacian
-    from lmhdx.poisson import fast_diagonal_helmholtz, free_slice
+    from hartmax.ops import staggered_laplacian
+    from hartmax.poisson import fast_diagonal_helmholtz, free_slice
 
     del name
     grid = Grid(uniform_faces(4, 0.0, 1.0), geometric_faces(8, -1.0, 1.0, 1.15), uniform_faces(4, -1.0, 1.0))
@@ -286,7 +286,7 @@ def test_the_helmholtz_factorization_inverts_its_operator(offset, conditions, na
 
 def test_the_helmholtz_solve_leaves_prescribed_entries_at_zero():
     """Wall faces are boundary data the caller owns, not unknowns to set."""
-    from lmhdx.poisson import fast_diagonal_helmholtz
+    from hartmax.poisson import fast_diagonal_helmholtz
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(4, -1.0, 1.0))
     offset, conditions = (CENTER, 0.0, CENTER), (WRAPPED, WALL, WRAPPED)
@@ -299,7 +299,7 @@ def test_the_helmholtz_solve_leaves_prescribed_entries_at_zero():
 
 
 def test_the_helmholtz_factorization_validates_its_inputs():
-    from lmhdx.poisson import fast_diagonal_helmholtz
+    from hartmax.poisson import fast_diagonal_helmholtz
 
     grid = Grid(*(uniform_faces(4, 0.0, 1.0) for _ in range(3)))
     with pytest.raises(ValueError, match="one boundary condition per axis"):
@@ -313,7 +313,7 @@ def test_the_helmholtz_factorization_validates_its_inputs():
 
 def test_the_helmholtz_factorization_refuses_an_asymmetric_operator(monkeypatch):
     """The same tripwire as the scalar case, for the staggered assembly."""
-    import lmhdx.poisson as poisson
+    import hartmax.poisson as poisson
 
     grid = Grid(*(uniform_faces(4, 0.0, 1.0) for _ in range(3)))
 
@@ -331,8 +331,8 @@ def test_the_helmholtz_factorization_refuses_an_asymmetric_operator(monkeypatch)
 
 def test_a_wall_resolving_mesh_still_factorizes():
     """Eight orders of magnitude in the operator is a graded mesh, not a broken stencil."""
-    from lmhdx.grid import wall_resolving_faces
-    from lmhdx.poisson import fast_diagonal_poisson
+    from hartmax.grid import wall_resolving_faces
+    from hartmax.poisson import fast_diagonal_poisson
 
     faces = wall_resolving_faces(48, -1.0, 1.0, layer_thickness=1.0 / 300.0, cells_in_layer=6, max_ratio=1.45)
     grid = Grid(uniform_faces(1, 0.0, 1.0), faces, faces)
@@ -345,7 +345,7 @@ def test_a_wall_resolving_mesh_still_factorizes():
 
 
 def _polar_grid(radial: int, azimuthal: int, axial: int = 1) -> Grid:
-    from lmhdx.grid import POLAR
+    from hartmax.grid import POLAR
 
     return Grid(
         uniform_faces(radial, 0.0, 1.0),
@@ -358,8 +358,8 @@ def _polar_grid(radial: int, azimuthal: int, axial: int = 1) -> Grid:
 @pytest.mark.parametrize("radial_condition", [FIXED, WALL], ids=["dirichlet", "neumann"])
 def test_the_polar_factorization_inverts_its_own_operator(radial_condition):
     """One radial eigendecomposition per azimuthal mode, and the mode zero null space removed."""
-    from lmhdx.ops import laplacian
-    from lmhdx.poisson import fast_diagonal_polar_poisson
+    from hartmax.ops import laplacian
+    from hartmax.poisson import fast_diagonal_polar_poisson
 
     grid = _polar_grid(12, 16, 3)
     conditions = (radial_condition, WRAPPED, WRAPPED)
@@ -377,7 +377,7 @@ def test_the_polar_factorization_inverts_its_own_operator(radial_condition):
 
 def test_the_polar_solve_is_second_order_on_a_paraboloid():
     """`lap phi = -4` with `phi(1) = 0` is `1 - r^2`, wall closure and axis included."""
-    from lmhdx.poisson import fast_diagonal_polar_poisson
+    from hartmax.poisson import fast_diagonal_polar_poisson
 
     errors = []
     for count in (16, 32, 64):
@@ -391,7 +391,7 @@ def test_the_polar_solve_is_second_order_on_a_paraboloid():
 
 
 def test_the_polar_factorization_states_what_it_needs():
-    from lmhdx.poisson import fast_diagonal_polar_poisson
+    from hartmax.poisson import fast_diagonal_polar_poisson
 
     cartesian = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0))
     with pytest.raises(ValueError, match="use fast_diagonal_poisson"):
@@ -399,8 +399,8 @@ def test_the_polar_factorization_states_what_it_needs():
     grid = _polar_grid(4, 8)
     with pytest.raises(ValueError, match="azimuth of a polar grid is periodic"):
         fast_diagonal_polar_poisson(grid, (WALL, WALL, WRAPPED))
-    from lmhdx.grid import POLAR
-    from lmhdx.poisson import azimuthal_eigenvalues
+    from hartmax.grid import POLAR
+    from hartmax.poisson import azimuthal_eigenvalues
 
     stretched = Grid(
         uniform_faces(4, 0.0, 1.0),
@@ -417,7 +417,7 @@ def test_the_polar_factorization_states_what_it_needs():
 
 def _layer_grid(cells: int, layer: float, axial: int = 4) -> Grid:
     """A duct cross-section resolving a wall layer of ``layer``; 1e-3 at 64 cells is width ratio 2,831."""
-    from lmhdx.grid import wall_resolving_faces
+    from hartmax.grid import wall_resolving_faces
 
     faces = wall_resolving_faces(cells, -1.0, 1.0, layer_thickness=layer, cells_in_layer=6, max_ratio=None)
     return Grid(uniform_faces(axial, 0.0, 1.0), faces, faces)
@@ -473,8 +473,8 @@ def test_mixed_precision_is_as_accurate_as_float64_where_float64_is_not_exact(tr
 @pytest.mark.parametrize("component", [0, 1, 2], ids=["u", "v", "w"])
 def test_mixed_precision_helmholtz_reaches_the_float64_solve(true_float32_matmuls, component):
     """The implicit viscous solve of each velocity component on the Ha 1000 layer mesh."""
-    from lmhdx.core3d import velocity_offset
-    from lmhdx.poisson import fast_diagonal_helmholtz
+    from hartmax.core3d import velocity_offset
+    from hartmax.poisson import fast_diagonal_helmholtz
 
     grid, conditions = _layer_grid(64, 1.0e-3), (WRAPPED, FIXED, FIXED)
     offset = velocity_offset(component)
@@ -492,8 +492,8 @@ def test_mixed_precision_helmholtz_reaches_the_float64_solve(true_float32_matmul
 @pytest.mark.parametrize("radial_condition", [WALL, FIXED], ids=["neumann", "dirichlet"])
 def test_mixed_precision_polar_poisson_reaches_the_float64_solve(true_float32_matmuls, radial_condition):
     """A pipe section resolving the Ha 1000 layer, singular under the insulating wall."""
-    from lmhdx.pipe import pipe_grid
-    from lmhdx.poisson import fast_diagonal_polar_poisson
+    from hartmax.pipe import pipe_grid
+    from hartmax.poisson import fast_diagonal_polar_poisson
 
     grid, conditions = pipe_grid(48, 32, 1000.0), (radial_condition, WRAPPED, WRAPPED)
     rhs = _random_cells(grid, seed=41)
@@ -521,8 +521,8 @@ def test_mixed_precision_differentiates_like_float64(true_float32_matmuls):
 
 def test_mixed_precision_leaves_float32_states_alone():
     """A float32 right-hand side takes the plain float32 solve, bit for bit."""
-    from lmhdx.pipe import pipe_grid
-    from lmhdx.poisson import fast_diagonal_helmholtz, fast_diagonal_polar_poisson
+    from hartmax.pipe import pipe_grid
+    from hartmax.poisson import fast_diagonal_helmholtz, fast_diagonal_polar_poisson
 
     grid, polar = _layer_grid(24, 0.05), pipe_grid(12, 8, 20.0)
     builders = [
@@ -550,7 +550,7 @@ def test_mixed_precision_leaves_float32_states_alone():
 
 def test_walls_resolved_in_cells_solve_the_dense_conductivity_jump():
     """The Kronecker sum with wall nodes is the five-point operator of the fluid and wall cells together."""
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     ny, nz = 10, 8
     fy, fz = geometric_faces(ny, -1.0, 1.0, 1.2), uniform_faces(nz, -1.0, 1.0)
@@ -604,7 +604,7 @@ def test_the_corners_of_walls_of_equal_cells_are_shared_alike():
     """Walls of the same cells on both axes but of different materials: the corner cells' depths tie exactly, and
     every tie goes to the first axis alike, so a mirror-symmetric charge has a mirror-symmetric potential. The
     rounding of the cells' centres split the ties unevenly before."""
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0))
     periodic, insulating = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
@@ -623,7 +623,7 @@ def test_the_corners_of_walls_of_equal_cells_are_shared_alike():
 
 def test_resolved_walls_on_two_axes_give_each_corner_cell_its_nearer_wall():
     """The Woodbury corner correction against the five-point operator of fluid, walls and corners."""
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     ny, nz = 10, 8
     fy, fz = geometric_faces(ny, -1.0, 1.0, 1.2), uniform_faces(nz, -1.0, 1.0)
@@ -689,7 +689,7 @@ def test_the_solves_carry_no_cell_sized_constants():
     """H0.3: reciprocal eigenvalue sums and weights are formed in the trace from one-dimensional vectors."""
     import re
 
-    from lmhdx.core3d import ChannelProblem, advance
+    from hartmax.core3d import ChannelProblem, advance
 
     n = 24
     grid = Grid(uniform_faces(n, 0.0, 1.0), tanh_faces(n, -1.0, 1.0, 1.4), tanh_faces(n, -1.0, 1.0, 1.4))
@@ -714,7 +714,7 @@ def _compatible(grid, seed=0):
 
 
 def test_a_wall_operator_assembled_in_the_trace_is_the_host_operator():
-    from lmhdx.poisson import assemble_thick_wall_operator, assemble_thin_wall_operator
+    from hartmax.poisson import assemble_thick_wall_operator, assemble_thin_wall_operator
 
     grid = _wall_grid()
     thin = assemble_thin_wall_operator(grid, 1, (0.05, 0.05))
@@ -734,7 +734,7 @@ def test_a_wall_operator_assembled_in_the_trace_is_the_host_operator():
 @pytest.mark.parametrize("walls", [(0.0, 0.05, 0.0), (0.0, 0.05, 0.2)])
 def test_a_traced_wall_factorization_solves_as_the_host_one_and_differentiates_implicitly(walls, precision):
     """The potential of walls built in the trace: the host solve to 1e-11, the derivative against differences."""
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     grid = _wall_grid()
     conditions = (BoundaryCondition(PERIODIC), WALL, WALL)
@@ -763,7 +763,7 @@ def test_a_traced_wall_factorization_solves_as_the_host_one_and_differentiates_i
 
 
 def test_a_wall_factorization_is_a_pytree_that_crosses_jit_and_vmap():
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     grid = _wall_grid()
     conditions = (BoundaryCondition(PERIODIC), WALL, WALL)
@@ -784,7 +784,7 @@ def test_a_wall_factorization_is_a_pytree_that_crosses_jit_and_vmap():
 
 
 def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_takes_no_node():
-    from lmhdx.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
 
     grid = Grid(uniform_faces(1, 0.0, 1.0), geometric_faces(6, -1.0, 1.0, 1.2), uniform_faces(6, -1.0, 1.0))
     conditions = (BoundaryCondition(PERIODIC), WALL, WALL)

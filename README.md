@@ -1,14 +1,14 @@
-# LMhdX
+# HARTMAX
 
-[![PyPI version](https://img.shields.io/pypi/v/lmhdx.svg)](https://pypi.org/project/lmhdx/)
+[![PyPI version](https://img.shields.io/pypi/v/hartmax.svg)](https://pypi.org/project/hartmax/)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
-[![License](https://img.shields.io/github/license/uwplasma/LMhdX)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/LMhdX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/LMhdX/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/readthedocs/lmhdx/latest?label=docs)](https://lmhdx.readthedocs.io/)
+[![License](https://img.shields.io/github/license/uwplasma/HARTMAX)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/HARTMAX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/HARTMAX/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/readthedocs/hartmax/latest?label=docs)](https://hartmax.readthedocs.io/)
 
-**Differentiable inductionless liquid-metal MHD in JAX.** Documentation: <https://lmhdx.readthedocs.io/>
+**Differentiable inductionless liquid-metal MHD in JAX.** Documentation: <https://hartmax.readthedocs.io/>
 
-LMhdX solves liquid metal flowing through strong magnetic fields, the physics of fusion blanket channels:
+HARTMAX solves liquid metal flowing through strong magnetic fields, the physics of fusion blanket channels:
 ducts and pipes with insulating or thin conducting walls, three-dimensional ducts leaving a magnet, heat
 transfer, and quasi-two-dimensional vortex dynamics. Everything is differentiable end to end; solvers and
 implicit derivatives come from [SOLVAX](https://github.com/uwplasma/SOLVAX).
@@ -21,14 +21,14 @@ implicit derivatives come from [SOLVAX](https://github.com/uwplasma/SOLVAX).
 ## Install and first run
 
 ```console
-pip install lmhdx            # JAX runs on the CPU; for a GPU follow the JAX installation guide
-lmhdx examples/hartmann_case.toml
+pip install hartmax            # JAX runs on the CPU; for a GPU follow the JAX installation guide
+hartmax examples/hartmann_case.toml
 ```
 
 ```python
-import lmhdx
+import hartmax
 
-solution = lmhdx.solve(lmhdx.duct(100.0, 48, wall_conductance=0.027))
+solution = hartmax.solve(hartmax.duct(100.0, 48, wall_conductance=0.027))
 print(float(solution.velocity[0].data.max()))
 ```
 
@@ -55,15 +55,15 @@ same objects as Python does.
   Mistrangelo et al.'s heated duct, code to code: Case 1 (buoyant, steady) gated on two meshes and two outlet
   lengths, holding on 6 of 11 figures, and Case 2 (convection rolls) reported, in the codes' band once the flow
   carries a small disturbance. The
-  [heat transport page](https://lmhdx.readthedocs.io/en/latest/physics/thermal.html) and the
-  [benchmark record](https://lmhdx.readthedocs.io/en/latest/validation/mistrangelo.html) give each comparison.
+  [heat transport page](https://hartmax.readthedocs.io/en/latest/physics/thermal.html) and the
+  [benchmark record](https://hartmax.readthedocs.io/en/latest/validation/mistrangelo.html) give each comparison.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)
 
 Research stage, not validated against a reference flow: time-dependent buoyant convection (Mistrangelo's
 Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present), the ALEX B1/B2
 benchmarks, and multi-device execution. The
-[validation matrix](https://lmhdx.readthedocs.io/en/latest/validation/index.html) states each gate.
+[validation matrix](https://hartmax.readthedocs.io/en/latest/validation/index.html) states each gate.
 
 ## Performance
 
@@ -82,8 +82,8 @@ Two GPUs give the same answer bit for bit on the Q2D solve and no speed-up yet. 
 
 | Command | Physics |
 |---|---|
-| `lmhdx examples/hartmann_case.toml` | Hartmann duct from a TOML file |
-| `lmhdx examples/heated_duct.toml` | heated duct with buoyancy |
+| `hartmax examples/hartmann_case.toml` | Hartmann duct from a TOML file |
+| `hartmax examples/heated_duct.toml` | heated duct with buoyancy |
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, drop and its field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
@@ -97,4 +97,4 @@ Parameters and evidence status are in [`examples/catalog.toml`](examples/catalog
 
 Cite the commit or release you used ([CITATION.cff](CITATION.cff)). Development: `pip install -e ".[dev,docs]"`,
 then `python scripts/run_full_test_suite.py --changed-from HEAD`; see [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[plan](plan.md). LMhdX was called LMX before 1.5: `import lmx` is now `import lmhdx`.
+[plan](plan.md). HARTMAX was called LMX before 1.5: `import lmx` is now `import hartmax`.

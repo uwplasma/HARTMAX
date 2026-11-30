@@ -1,6 +1,6 @@
-# Install LMhdX
+# Install HARTMAX
 
-LMhdX supports Python 3.11–3.13 with JAX 0.7.2 or later. JAX 0.6.2, the last
+HARTMAX supports Python 3.11–3.13 with JAX 0.7.2 or later. JAX 0.6.2, the last
 release for Python 3.10, is not supported: its CUDA build crashes when a
 thermal step's compiled loop runs a second time at production sizes, a fault
 that later releases do not have. SOLVAX's dependency equinox excludes JAX
@@ -9,11 +9,11 @@ that later releases do not have. SOLVAX's dependency equinox excludes JAX
 ```console
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install lmhdx
-lmhdx --help
+python -m pip install hartmax
+hartmax --help
 ```
 
-Install plotting support with `python -m pip install "lmhdx[visualization]"`.
+Install plotting support with `python -m pip install "hartmax[visualization]"`.
 The standard JAX package uses the CPU. For NVIDIA, AMD, or Apple accelerator
 options, follow the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html)
 and verify the selected devices:
@@ -25,24 +25,24 @@ python -c "import jax; print(jax.devices())"
 For source development:
 
 ```console
-git clone https://github.com/uwplasma/LMhdX.git
-cd LMhdX
+git clone https://github.com/uwplasma/HARTMAX.git
+cd HARTMAX
 python -m pip install -e ".[dev,docs]"
 python scripts/run_full_test_suite.py
 ```
 
-LMhdX imports lazily, so `import lmhdx` does not initialize JAX. The first case
-you build turns on JAX's persistent compilation cache in `~/.cache/lmhdx/jax_compilation`, so a
+HARTMAX imports lazily, so `import hartmax` does not initialize JAX. The first case
+you build turns on JAX's persistent compilation cache in `~/.cache/hartmax/jax_compilation`, so a
 new process, or a new Hartmann number on the same mesh, reuses compiled solves
 instead of compiling them again. Compiles over one second are kept, in at most
 2 GiB. Programs are shared across field values, which makes a repeated warm
 solve 35–60 % slower; for long loops over one compiled function, call
-`lmhdx.enable_compilation_cache(share_across_values=False)` first. Set
-`LMHDX_COMPILATION_CACHE=0` to turn the cache off, or to a directory to move it.
+`hartmax.enable_compilation_cache(share_across_values=False)` first. Set
+`HARTMAX_COMPILATION_CACHE=0` to turn the cache off, or to a directory to move it.
 It stays off on macOS with jaxlib older than 0.10, which can crash reading
 back a large cached program.
 
-Importing LMhdX sets no JAX or XLA option. `lmhdx.configure(gpu_gemm=True)` adds
+Importing HARTMAX sets no JAX or XLA option. `hartmax.configure(gpu_gemm=True)` adds
 `--xla_gpu_enable_triton_gemm=false` to `XLA_FLAGS`, which halves the GPU compile of a steady solve at
 about 10 % warm cost; call it before the first array is made. A flag you set yourself wins.
 

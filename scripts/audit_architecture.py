@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory the LMhdX architecture and enforce the M2 slimming baseline."""
+"""Inventory the HARTMAX architecture and enforce the M2 slimming baseline."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE_ROOT = Path("src/lmhdx")
+PACKAGE_ROOT = Path("src/hartmax")
 EXCLUDED_PARTS = {
     ".git",
     ".venv",
@@ -58,7 +58,7 @@ def _root_exports(root: Path) -> list[str]:
             if not isinstance(exports, list) or not all(isinstance(item, str) for item in exports):
                 break
             return exports
-    raise ValueError("lmhdx.__all__ must be a literal list for architecture auditing")
+    raise ValueError("hartmax.__all__ must be a literal list for architecture auditing")
 
 
 def _repository_files(root: Path) -> list[Path] | None:
@@ -101,7 +101,7 @@ def _checkout_size(root: Path) -> int:
 def _current_state_violations(root: Path) -> list[str]:
     paths = [root / name for name in ("README.md", "CONTRIBUTING.md", "CITATION.cff")]
     for directory, patterns in (
-        ("src/lmhdx", ("*.py",)),
+        ("src/hartmax", ("*.py",)),
         ("validation", ("*.py",)),
         ("docs", ("*.md", "*.py")),
         ("examples", ("*.py", "*.toml")),
@@ -110,7 +110,7 @@ def _current_state_violations(root: Path) -> list[str]:
         paths.extend(path for pattern in patterns for path in (root / directory).rglob(pattern))
     violations = []
     for path in paths:
-        if not path.is_file() or path == Path(__file__) or "src/lmhdx/data" in path.as_posix():
+        if not path.is_file() or path == Path(__file__) or "src/hartmax/data" in path.as_posix():
             continue
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if any(term in line.casefold() for term in CURRENT_STATE_TERMS):
@@ -236,17 +236,17 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
         },
         "targets": {
             "package_module_count_max": 19,
-            "total_package_lines_max": 12777,
+            "total_package_lines_max": 12780,
             "largest_package_module_lines_max": 1817,
-            "maintained_core_lines_max": 12777,
+            "maintained_core_lines_max": 12780,
             "test_file_count_max": 26,
-            "test_lines_max": 16719,
+            "test_lines_max": 16742,
             "external_validation_file_count_max": 12,
-            "largest_external_validation_lines_max": 595,
+            "largest_external_validation_lines_max": 599,
             "maintenance_script_count_max": 5,
             "stable_root_exports_max": 36,
             "curated_examples_max": 11,
-            "checkout_bytes_max": 4223288,
+            "checkout_bytes_max": 4227851,
             "root_import_median_seconds_max": 0.25,
             "sdist_bytes_max": 240 * 1024,
             "wheel_bytes_max": 256 * 1024,
@@ -259,7 +259,7 @@ def measure_import(root: Path = ROOT, repeats: int = 5) -> dict[str, Any]:
     command = [
         sys.executable,
         "-c",
-        "import sys, lmhdx; print(int('jax' in sys.modules))",
+        "import sys, hartmax; print(int('jax' in sys.modules))",
     ]
     jax_loaded = False
     for _ in range(repeats):
@@ -271,7 +271,7 @@ def measure_import(root: Path = ROOT, repeats: int = 5) -> dict[str, Any]:
         jax_loaded |= completed.stdout.strip() == b"1"
         samples.append(elapsed)
     return {
-        "command": "python -c 'import lmhdx'",
+        "command": "python -c 'import hartmax'",
         "repeats": repeats,
         "median_seconds": statistics.median(samples),
         "min_seconds": min(samples),
@@ -286,13 +286,13 @@ def inspect_wheel(path: str | Path) -> dict[str, Any]:
     wheel = Path(path)
     with zipfile.ZipFile(wheel) as archive:
         members = [name for name in archive.namelist() if not name.endswith("/")]
-    forbidden = [name for name in members if not (name.startswith("lmhdx/") or ".dist-info/" in name)]
+    forbidden = [name for name in members if not (name.startswith("hartmax/") or ".dist-info/" in name)]
     return {
         "path": wheel.name,
         "bytes": wheel.stat().st_size,
         "member_count": len(members),
         "forbidden_members": forbidden,
-        "typed_marker_present": "lmhdx/py.typed" in members,
+        "typed_marker_present": "hartmax/py.typed" in members,
     }
 
 
@@ -311,7 +311,7 @@ def inspect_sdist(path: str | Path) -> dict[str, Any]:
         "pyproject.toml",
         "setup.cfg",
     }
-    allowed_roots = ("src/lmhdx/", "src/lmhdx.egg-info/")
+    allowed_roots = ("src/hartmax/", "src/hartmax.egg-info/")
     forbidden = [
         name for name in relative if name not in allowed_files and not name.startswith(allowed_roots)
     ]
@@ -366,7 +366,7 @@ def architecture_budget_errors(
         if measurement["median_seconds"] > targets["root_import_median_seconds_max"]:
             errors.append("root import exceeds its median wall-time budget")
         if measurement["jax_loaded"]:
-            errors.append("import lmhdx must not eagerly import JAX")
+            errors.append("import hartmax must not eagerly import JAX")
     if wheel is not None:
         wheel_record = inspect_wheel(wheel)
         if wheel_record["bytes"] > targets["wheel_bytes_max"]:
@@ -375,11 +375,11 @@ def architecture_budget_errors(
             )
         if wheel_record["forbidden_members"]:
             errors.append(
-                "wheel contains files outside lmhdx/ and dist-info/: "
+                "wheel contains files outside hartmax/ and dist-info/: "
                 + ", ".join(wheel_record["forbidden_members"])
             )
         if not wheel_record["typed_marker_present"]:
-            errors.append("wheel must contain the lmhdx/py.typed PEP 561 marker")
+            errors.append("wheel must contain the hartmax/py.typed PEP 561 marker")
     if sdist is not None:
         sdist_record = inspect_sdist(sdist)
         if sdist_record["bytes"] > targets["sdist_bytes_max"]:

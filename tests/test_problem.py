@@ -16,25 +16,25 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import lmhdx
-from lmhdx import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
-from lmhdx.axial import fringe_duct as old_fringe_duct
-from lmhdx.axial import pressure_drop, solve_open_duct
-from lmhdx.core3d import ChannelProblem, advance, duct_problem
-from lmhdx.fields import Fringe, Func, Table
-from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
-from lmhdx.pipe import pipe_problem, solve_pipe
-from lmhdx.problem import _BKZ_DOMAINS, bulk_ratio, channel, channel_kernel, fringe_duct, pipe, q2d
-from lmhdx.q2d import evolve_q2d, make_q2d_case, solve_q2d
-from lmhdx.steady import solve_compiled
-from lmhdx.thermal import (
+import hartmax
+from hartmax import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from hartmax.axial import fringe_duct as old_fringe_duct
+from hartmax.axial import pressure_drop, solve_open_duct
+from hartmax.core3d import ChannelProblem, advance, duct_problem
+from hartmax.fields import Fringe, Func, Table
+from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
+from hartmax.pipe import pipe_problem, solve_pipe
+from hartmax.problem import _BKZ_DOMAINS, bulk_ratio, channel, channel_kernel, fringe_duct, pipe, q2d
+from hartmax.q2d import evolve_q2d, make_q2d_case, solve_q2d
+from hartmax.steady import solve_compiled
+from hartmax.thermal import (
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
     initial_thermal_state,
     thermal_boundary,
 )
-from lmhdx.units import WallLayer
+from hartmax.units import WallLayer
 
 pytestmark = pytest.mark.numerical
 
@@ -49,14 +49,14 @@ def test_importing_the_facade_changes_no_jax_configuration():
     """The new modules flip no x64, pin no precision and open no cache; ``configure`` does it, explicitly."""
     code = """
 import jax
-import lmhdx, lmhdx.fields, lmhdx.problem, lmhdx.solver
+import hartmax, hartmax.fields, hartmax.problem, hartmax.solver
 assert not jax.config.jax_enable_x64
 assert jax.config.jax_default_matmul_precision is None
 assert jax.config.jax_compilation_cache_dir is None
-lmhdx.configure(dtype="float64")
+hartmax.configure(dtype="float64")
 assert jax.config.jax_enable_x64 and jax.config.jax_default_matmul_precision == "highest"
 try:
-    lmhdx.configure(dtype="float16")
+    hartmax.configure(dtype="float16")
 except ValueError:
     pass
 else:
@@ -68,12 +68,12 @@ else:
         if key not in ("JAX_ENABLE_X64", "JAX_DEFAULT_MATMUL_PRECISION")
         and not key.startswith(("JAX_COMPILATION_CACHE", "JAX_PERSISTENT_CACHE"))
     }
-    environment["LMHDX_COMPILATION_CACHE"] = "0"
+    environment["HARTMAX_COMPILATION_CACHE"] = "0"
     subprocess.run([sys.executable, "-c", code], check=True, timeout=120, env=environment)
 
 
 def test_axis_is_one_dispatcher_over_the_face_constructors():
-    from lmhdx.grid import geometric_faces, tanh_faces, wall_resolving_faces
+    from hartmax.grid import geometric_faces, tanh_faces, wall_resolving_faces
 
     assert np.array_equal(axis(8, -1, 1), uniform_faces(8, -1, 1))
     assert np.array_equal(axis(8, -1, 1, beta=2.0), tanh_faces(8, -1, 1, 2.0))
@@ -103,7 +103,7 @@ def test_the_duct_preset_is_the_older_duct_bit_for_bit(conductance):
     new = duct(20, 32, wall_conductance=conductance)
     old = duct_problem(hartmann=20.0, cells=32, wall_conductance=conductance)
     assert all(np.array_equal(a, b) for a, b in zip(new.grid.faces, old.grid.faces))
-    found, expected = lmhdx.solve(new), lmhdx.solve(old)
+    found, expected = hartmax.solve(new), hartmax.solve(old)
     assert _same(
         (found.velocity, found.pressure, found.potential),
         (expected.velocity, expected.pressure, expected.potential),
@@ -131,20 +131,20 @@ def test_resolved_walls_are_the_older_wall_layers():
         dt=1.0,
         wall_layers=(None, (conducting, conducting), (insulating, insulating)),
     )
-    found, expected = lmhdx.solve(new), lmhdx.solve(old)
+    found, expected = hartmax.solve(new), hartmax.solve(old)
     assert _same(found.velocity, expected.velocity) and _same(found.potential, expected.potential)
 
 
 def test_a_flow_rate_sets_the_drive_of_the_stokes_duct_exactly():
-    unit, driven = lmhdx.solve(duct(20, 32)), lmhdx.solve(duct(20, 32, flow_rate=4.0))
+    unit, driven = hartmax.solve(duct(20, 32)), hartmax.solve(duct(20, 32, flow_rate=4.0))
     assert float(driven.flow_rate) == pytest.approx(4.0, rel=1e-13)
     assert float(driven.pressure_gradient) == pytest.approx(4.0 / float(unit.flow_rate), rel=1e-13)
     scaled = jax.tree.map(lambda a: a * driven.pressure_gradient, unit.velocity)
     assert _same(scaled, driven.velocity)
     with pytest.raises(ValueError, match="not both"):
-        lmhdx.solve(duct(20, 32).replace(flow_rate=4.0))
+        hartmax.solve(duct(20, 32).replace(flow_rate=4.0))
     with pytest.raises(NotImplementedError, match="constant-flux"):
-        lmhdx.solve(duct(20, 32, flow_rate=4.0, advection="central"))
+        hartmax.solve(duct(20, 32, flow_rate=4.0, advection="central"))
 
 
 _SMALL_FRINGE = dict(
@@ -159,7 +159,7 @@ _SMALL_FRINGE = dict(
 
 
 def test_the_fringe_duct_preset_is_the_older_open_duct_bit_for_bit():
-    found = lmhdx.solve(fringe_duct(10.0, **_SMALL_FRINGE))
+    found = hartmax.solve(fringe_duct(10.0, **_SMALL_FRINGE))
     expected = solve_open_duct(old_fringe_duct(hartmann=10.0, **_SMALL_FRINGE))
     assert _same(
         (found.velocity, found.pressure, found.potential, found.fields["currents"]),
@@ -176,17 +176,17 @@ def test_the_fringe_duct_gradient_is_the_older_field_scale_derivative():
         return pressure_drop(solve_open_duct(old, field_scale=scale).pressure, -1.0, 1.0)
 
     # The leaf is the amplitude: d drop / d strength is the kernel's d / d field_scale over the strength.
-    gradient = jax.grad(lambda q: lmhdx.solve(q).pressure_drop(-1.0, 1.0))(new)
+    gradient = jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(new)
     assert float(gradient.B.strength) == pytest.approx(float(jax.grad(old_drop)(1.0)) / 10.0, rel=1e-10)
     # The Stokes solution is linear in the flow rate, so its derivative is the drop over the rate.
-    drop = float(lmhdx.solve(new).pressure_drop(-1.0, 1.0))
+    drop = float(hartmax.solve(new).pressure_drop(-1.0, 1.0))
     assert float(gradient.flow_rate) == pytest.approx(drop / 4.0, rel=1e-8)
     with pytest.raises(NotImplementedError, match="flow rate"):
-        jax.grad(lambda q: lmhdx.solve(q).pressure_drop(-1.0, 1.0))(new.replace(advection="central"))
+        jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(new.replace(advection="central"))
 
 
 def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature():
-    from lmhdx.problem import channel_kernel, thermal_kernel
+    from hartmax.problem import channel_kernel, thermal_kernel
 
     problem = fringe_duct(10.0, upstream=2.0, downstream=2.0, spacing=1.0, cells=8, cells_in_layer=2)
     profile = np.linspace(0.0, 1.0, 64).reshape(8, 8)
@@ -212,7 +212,7 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
 
 def test_the_pipe_preset_is_the_older_pipe_bit_for_bit():
     found, (velocity, potential) = (
-        lmhdx.solve(pipe(10, 16, 24)),
+        hartmax.solve(pipe(10, 16, 24)),
         solve_pipe(pipe_problem(hartmann=10, radial=16, azimuthal=24)),
     )
     assert np.array_equal(found.velocity[0].data, velocity.data) and np.array_equal(
@@ -220,20 +220,20 @@ def test_the_pipe_preset_is_the_older_pipe_bit_for_bit():
     )
     assert 0.0 < found.flow_rate < 1.0
     with pytest.raises(NotImplementedError, match="Stokes"):
-        lmhdx.solve(
+        hartmax.solve(
             pipe(10, 16, 24, wall_conductance=0.02).replace(advection="central"), Solver(method="newton")
         )
 
 
 def test_the_q2d_preset_is_the_older_q2d_bit_for_bit_and_differentiates_in_its_coefficients():
     problem = q2d(shape=(16, 16))
-    found = lmhdx.solve(problem, Solver(dt=0.01, steps=20))
+    found = hartmax.solve(problem, Solver(dt=0.01, steps=20))
     expected = solve_q2d(make_q2d_case(shape=(16, 16), dt=0.01, steps=20))
     assert np.array_equal(found.fields["vorticity"], expected.vorticity)
     assert np.array_equal(found.fields["velocity"][0], expected.velocity_x)
 
     def energy(p):
-        return jnp.sum(lmhdx.solve(p, Solver(dt=0.01, steps=20)).fields["vorticity"] ** 2)
+        return jnp.sum(hartmax.solve(p, Solver(dt=0.01, steps=20)).fields["vorticity"] ** 2)
 
     gradient = jax.grad(energy)(problem)
     old = jax.grad(
@@ -252,7 +252,7 @@ def test_the_q2d_preset_is_the_older_q2d_bit_for_bit_and_differentiates_in_its_c
     assert float(gradient.viscosity) == pytest.approx(float(old[0]), rel=1e-12)
     assert float(gradient.hartmann_friction) == pytest.approx(float(old[1]), rel=1e-12)
     with pytest.raises(ValueError, match="dt and steps"):
-        lmhdx.solve(problem)
+        hartmax.solve(problem)
 
 
 def _heated_duct():
@@ -293,7 +293,7 @@ def _heated_duct():
 
 def test_the_heated_duct_run_is_the_older_thermal_run_bit_for_bit():
     new, flow, heated = _heated_duct()
-    found = lmhdx.solve(new, Solver(dt=2.0e-3, steps=40))
+    found = hartmax.solve(new, Solver(dt=2.0e-3, steps=40))
     state = initial_thermal_state(heated, 0.0)
     source = Field(jnp.full(flow.grid.shape, 0.5), (CENTER,) * 3, flow.grid)
     step = build_thermal_step(heated, dtype=jnp.result_type(float))
@@ -302,27 +302,27 @@ def test_the_heated_duct_run_is_the_older_thermal_run_bit_for_bit():
     assert _same(found.history, history)
     assert bool(jnp.all(found.history.finite)) and found.history.heat_balance_residual.shape == (40,)
     # Restarting from the end state is the same as going on: 20 + 20 steps equal 40 steps.
-    half = lmhdx.solve(new, Solver(dt=2.0e-3, steps=20), start=None)
-    from lmhdx.thermal import ThermalState
+    half = hartmax.solve(new, Solver(dt=2.0e-3, steps=20), start=None)
+    from hartmax.thermal import ThermalState
 
-    compiled = lmhdx.solver._thermal_program.cache_info()
-    resumed = lmhdx.solve(
+    compiled = hartmax.solver._thermal_program.cache_info()
+    resumed = hartmax.solve(
         new,
         Solver(dt=2.0e-3, steps=20),
         start=ThermalState(half.velocity, half.temperature, jnp.asarray(20 * 2.0e-3)),
     )
     assert np.max(np.abs(np.asarray(resumed.temperature.data) - np.asarray(final.temperature.data))) < 1e-12
     # The second chunk runs the first one's program: one compile for a run in chunks.
-    now = lmhdx.solver._thermal_program.cache_info()
+    now = hartmax.solver._thermal_program.cache_info()
     assert now.hits == compiled.hits + 1 and now.currsize == compiled.currsize
     with pytest.raises(ValueError, match="no start and no heat"):
-        lmhdx.solve(new)
+        hartmax.solve(new)
     # A heat source and an initial temperature are leaves, differentiated through the scan.
     solver = Solver(dt=2.0e-3, steps=5)
 
     def heat(source, start):
         thermal = dataclasses.replace(new.thermal, heat_source=source, initial_temperature=start)
-        return jnp.sum(lmhdx.solve(new.replace(thermal=thermal), solver).temperature.data)
+        return jnp.sum(hartmax.solve(new.replace(thermal=thermal), solver).temperature.data)
 
     slope = jax.grad(heat, argnums=(0, 1))(0.5, 0.0)
     step = 1.0e-4
@@ -332,12 +332,12 @@ def test_the_heated_duct_run_is_the_older_thermal_run_bit_for_bit():
     ]
     assert [float(g) for g in slope] == pytest.approx([float(c) for c in central], rel=1e-6)
     with pytest.raises(NotImplementedError, match="concrete drive"):
-        jax.grad(lambda q: jnp.sum(lmhdx.solve(q, solver).temperature.data))(new)
+        jax.grad(lambda q: jnp.sum(hartmax.solve(q, solver).temperature.data))(new)
 
 
 def test_the_unsteady_duct_is_the_older_projection_run_bit_for_bit():
     problem = duct(5, 12, cells_in_layer=3)
-    run = lmhdx.solve(problem, Solver(dt=0.01, steps=8))
+    run = hartmax.solve(problem, Solver(dt=0.01, steps=8))
     kernel = ChannelProblem(
         problem.grid,
         duct_problem(hartmann=5.0, cells=12, cells_in_layer=3).conditions,
@@ -348,22 +348,22 @@ def test_the_unsteady_duct_is_the_older_projection_run_bit_for_bit():
     expected = advance(kernel, 8, viscous=kernel.viscous_factorizations())
     assert _same(run.velocity, expected.velocity) and _same(run.pressure, expected.pressure)
     assert np.array_equal(run.history["kinetic_energy"], expected.kinetic_energy)
-    scheme = lmhdx.core3d.RK3  # the same step under the three-stage scheme, which is rk3
+    scheme = hartmax.core3d.RK3  # the same step under the three-stage scheme, which is rk3
     stages = advance(kernel, 8, viscous=kernel.viscous_factorizations(scheme), scheme=scheme)
-    three = lmhdx.solve(problem, Solver(method="rk3", dt=0.01, steps=8))
+    three = hartmax.solve(problem, Solver(method="rk3", dt=0.01, steps=8))
     assert _same(three.velocity, stages.velocity) and not _same(three.velocity, run.velocity)
 
 
 def test_the_four_fields_are_pytrees_and_agree_on_a_uniform_field(tmp_path):
     base = duct(20, 32)
-    reference = lmhdx.solve(base).velocity[0].data
+    reference = hartmax.solve(base).velocity[0].data
     path = tmp_path / "table.npz"
     axes = np.linspace(-1.0, 1.0, 5)
     zeros = np.zeros((5, 5))
     np.savez(path, y=axes, z=axes, bx=zeros, by=20.0 * np.ones((5, 5)), bz=zeros)
     uniform = lambda x, y, z, a: (0 * x, a[0] + 0 * y, 0 * z)  # noqa: E731
     for field in (Func(uniform, jnp.array([20.0])), Table(str(path))):
-        found = lmhdx.solve(base.replace(B=field)).velocity[0].data
+        found = hartmax.solve(base.replace(B=field)).velocity[0].data
         assert float(jnp.max(jnp.abs(found - reference))) < 1e-10 * float(jnp.max(jnp.abs(reference)))
     for field in (Uniform(0.0, 3.0, 4.0), Fringe(2.0, 3.0), Table("t.npz", 2.0), Func(uniform, (1.0, 2.0))):
         leaves, tree = jax.tree.flatten(field)
@@ -372,7 +372,7 @@ def test_the_four_fields_are_pytrees_and_agree_on_a_uniform_field(tmp_path):
     assert Uniform(0.0, 3.0, 4.0).direction == (0.0, 0.6, 0.8)
     assert len(jax.tree.leaves(base)) == 4  # forcing (3) and the field strength; no unsupported leaf
     with pytest.raises(NotImplementedError, match="Func parameter"):
-        jax.grad(lambda a: lmhdx.solve(base.replace(B=Func(uniform, a))).flow_rate)(jnp.array([20.0]))
+        jax.grad(lambda a: hartmax.solve(base.replace(B=Func(uniform, a))).flow_rate)(jnp.array([20.0]))
 
 
 def test_ha_derivative_has_a_second_order_taylor_remainder_and_matches_central_differences():
@@ -380,7 +380,7 @@ def test_ha_derivative_has_a_second_order_taylor_remainder_and_matches_central_d
     base = duct(20, 32, flow_rate=4.0)
 
     def pressure_gradient(ha):
-        return lmhdx.solve(base.replace(B=Uniform(0.0, ha, 0.0))).pressure_gradient
+        return hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).pressure_gradient
 
     value, slope = jax.value_and_grad(pressure_gradient)(20.0)
     assert float(value) == pytest.approx(25.865404698155118, rel=1e-8)
@@ -399,7 +399,7 @@ def test_the_problem_gradient_pairs_forward_and_reverse_mode():
     base = duct(20, 32)
 
     def response(problem):
-        found = lmhdx.solve(problem)
+        found = hartmax.solve(problem)
         return jnp.concatenate([found.velocity[0].data[0, ::5, ::5].ravel(), found.flow_rate[None]])
 
     leaves, tree = jax.tree.flatten(base)
@@ -419,16 +419,16 @@ def test_the_problem_gradient_pairs_forward_and_reverse_mode():
 def test_the_problem_gradient_follows_the_physics():
     base = duct(20, 32)
     # The flux is linear in the drive and falls with the field: both leaves of the gradient follow.
-    gradient = jax.grad(lambda p: lmhdx.solve(p).flow_rate)(base)
-    flux = float(lmhdx.solve(base).flow_rate)
+    gradient = jax.grad(lambda p: hartmax.solve(p).flow_rate)(base)
+    flux = float(hartmax.solve(base).flow_rate)
     assert float(gradient.forcing[0]) == pytest.approx(flux, rel=1e-8)
     assert (
         float(gradient.forcing[1]) == pytest.approx(0.0, abs=1e-9 * flux) and float(gradient.B.strength) < 0.0
     )
     step = 1.0e-3 * 20.0
     central = (
-        lmhdx.solve(base.replace(B=Uniform(0.0, 20.0 + step, 0.0))).flow_rate
-        - lmhdx.solve(base.replace(B=Uniform(0.0, 20.0 - step, 0.0))).flow_rate
+        hartmax.solve(base.replace(B=Uniform(0.0, 20.0 + step, 0.0))).flow_rate
+        - hartmax.solve(base.replace(B=Uniform(0.0, 20.0 - step, 0.0))).flow_rate
     ) / (2 * step)
     assert float(gradient.B.strength) == pytest.approx(float(central), rel=1e-6)
 
@@ -436,18 +436,18 @@ def test_the_problem_gradient_follows_the_physics():
 def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
     base = duct(20, 32)
     with pytest.raises(NotImplementedError, match="viscosity"):
-        jax.grad(lambda nu: lmhdx.solve(base.replace(viscosity=nu)).flow_rate)(1.0)
+        jax.grad(lambda nu: hartmax.solve(base.replace(viscosity=nu)).flow_rate)(1.0)
     with pytest.raises(NotImplementedError, match="wall conductance"):
         jax.grad(
-            lambda c: lmhdx.solve(pipe(20, 16, 16).replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate
+            lambda c: hartmax.solve(pipe(20, 16, 16).replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate
         )(0.05)
     with pytest.raises(TypeError, match="abstract"):
-        jax.jit(lambda ha: lmhdx.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
+        jax.jit(lambda ha: hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
     with pytest.raises(ValueError, match="nonzero primal"):
-        jax.grad(lambda b: lmhdx.solve(base.replace(B=Uniform(b, 0.0 * b, 0.0))).flow_rate)(0.0)
+        jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(b, 0.0 * b, 0.0))).flow_rate)(0.0)
     # The closed-over problem jits, compiling the objective once.
-    objective = jax.jit(jax.grad(lambda f: lmhdx.solve(base.replace(forcing=(f, 0.0, 0.0))).flow_rate))
-    assert float(objective(1.0)) == pytest.approx(float(lmhdx.solve(base).flow_rate), rel=1e-8)
+    objective = jax.jit(jax.grad(lambda f: hartmax.solve(base.replace(forcing=(f, 0.0, 0.0))).flow_rate))
+    assert float(objective(1.0)) == pytest.approx(float(hartmax.solve(base).flow_rate), rel=1e-8)
 
 
 @pytest.mark.parametrize(
@@ -494,22 +494,22 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
     with pytest.raises(ValueError, match="dt and steps"):
         Solver(method="euler").resolve(stokes)
     with pytest.raises(ValueError, match="no start"):
-        lmhdx.solve(stokes, start="rest")
+        hartmax.solve(stokes, start="rest")
     with pytest.raises(ValueError, match="bc"):
         Problem(stokes.grid, bc=("periodic", "slip", "wall")).ends(1)
     with pytest.raises(NotImplementedError, match="Open axis is x"):
-        lmhdx.solve(Problem(stokes.grid, bc=("periodic", Open(), "wall"), flow_rate=1.0))
+        hartmax.solve(Problem(stokes.grid, bc=("periodic", Open(), "wall"), flow_rate=1.0))
     with pytest.raises(NotImplementedError, match="one conductance"):
-        lmhdx.solve(stokes.replace(bc=("periodic", Sides(Wall(0.1), Wall(0.2)), "wall")))
+        hartmax.solve(stokes.replace(bc=("periodic", Sides(Wall(0.1), Wall(0.2)), "wall")))
     with pytest.raises(ValueError, match="not both"):
         Wall(temperature=1.0, heat_flux=1.0)
 
 
 def test_the_root_solve_takes_the_kernel_problems():
     legacy = duct_problem(hartmann=10.0, cells=16)
-    assert np.array_equal(lmhdx.solve(legacy).velocity[0].data, solve_compiled(legacy).velocity[0].data)
+    assert np.array_equal(hartmax.solve(legacy).velocity[0].data, solve_compiled(legacy).velocity[0].data)
     with pytest.raises(TypeError, match="no solver"):
-        lmhdx.solve(legacy, Solver())
+        hartmax.solve(legacy, Solver())
 
 
 def test_the_channel_preset_follows_the_boeck_krasnov_zienicke_conventions():
@@ -596,7 +596,7 @@ def test_a_spanwise_field_leaves_the_laminar_channel_a_parabola_and_a_wall_norma
 
     def drive(cells):
         problem = channel(re=6667, ha=30.0, field="spanwise", cells=(1, 1, cells), stretch=dict(ratio=1.0))
-        found = lmhdx.solve(problem)
+        found = hartmax.solve(problem)
         assert float(found.flow_rate) == pytest.approx(problem.flow_rate, rel=1e-12)
         return float(found.pressure_gradient) * 6667
 
@@ -609,8 +609,8 @@ def test_the_hartmann_channel_carries_no_net_current_and_meets_the_exact_profile
 
     Without the condition the mean flow would be damped too, and the drive would be ``B^2 Uav / (1 - t)``, ten times higher.
     """
-    from lmhdx.core3d import face_currents
-    from lmhdx.ops import face_inner_product
+    from hartmax.core3d import face_currents
+    from hartmax.ops import face_inner_product
     from validation.gci import grid_convergence
 
     ha, re = 10.0, 1000.0
@@ -619,7 +619,7 @@ def test_the_hartmann_channel_carries_no_net_current_and_meets_the_exact_profile
 
     def drive(cells):
         problem = channel(re=re, ha=ha, cells=(1, 1, cells), lengths=(1.0, 1.0), stretch=dict(ratio=1.0))
-        found = lmhdx.solve(problem)
+        found = hartmax.solve(problem)
         z = problem.grid.centers[2]
         profile = (np.cosh(ha) - np.cosh(ha * z)) / (np.cosh(ha) - np.sinh(ha) / ha)
         error = np.max(np.abs(np.asarray(found.velocity[0].data)[0, 0] - profile))
@@ -637,10 +637,10 @@ def test_the_hartmann_channel_carries_no_net_current_and_meets_the_exact_profile
     # The undamped mean is implicit too: RK3 at dt sigma B^2 = 40, where it grew as 1e8 before, settles on the same
     # flow; at 1000 Crank-Nicolson barely damps the layers, so atol=1 only checks that the run stays bounded.
     problem = channel(re=re, ha=ha, cells=(1, 1, 64), lengths=(1.0, 1.0), stretch=dict(ratio=1.0))
-    steady = lmhdx.solve(problem)
+    steady = hartmax.solve(problem)
     driven = problem.replace(flow_rate=None, forcing=(float(steady.pressure_gradient), 0.0, 0.0))
     for product, steps, tolerance in ((40.0, 200, 1e-5), (1000.0, 60, 1.0)):
-        run = lmhdx.solve(driven, Solver(method="rk3", dt=product * re / ha**2, steps=steps))
+        run = hartmax.solve(driven, Solver(method="rk3", dt=product * re / ha**2, steps=steps))
         assert np.allclose(run.velocity[0].data, steady.velocity[0].data, rtol=0, atol=tolerance)
 
 
@@ -674,7 +674,7 @@ def test_the_beginner_example_solves_and_differentiates_the_duct(tmp_path):
 
 
 def _drive(problem):
-    return lmhdx.solve(problem).pressure_gradient
+    return hartmax.solve(problem).pressure_gradient
 
 
 def _hunt(wall, cells=24, ha=20.0):
@@ -700,29 +700,30 @@ def test_a_walls_numbers_are_leaves_and_the_insulating_wall_is_structure():
     assert flat[-3:] == [0.05, 3.0, 0.1] and len(flat) == 7
     assert jax.tree.unflatten(tree, flat).bc == problem.bc
     with pytest.raises(ValueError, match="not both"):
-        lmhdx.solve(_hunt(Wall(0.05, conductivity=1.0, thickness=0.05)))
+        hartmax.solve(_hunt(Wall(0.05, conductivity=1.0, thickness=0.05)))
     with pytest.raises(ValueError, match="together"):
-        lmhdx.solve(_hunt(Wall(conductivity=1.0)))
+        hartmax.solve(_hunt(Wall(conductivity=1.0)))
     with pytest.raises(ValueError, match="conducting fluid"):
-        lmhdx.solve(duct(0, 24, flow_rate=4.0, walls=dict(y=Wall(conductivity=1.0, thickness=0.05))))
+        hartmax.solve(duct(0, 24, flow_rate=4.0, walls=dict(y=Wall(conductivity=1.0, thickness=0.05))))
 
 
 def test_the_thin_wall_forms_its_conductance_from_conductivity_and_thickness():
-    by_conductance = lmhdx.solve(_hunt(Wall(0.05)))
-    by_material = lmhdx.solve(_hunt(Wall(conductivity=2.0, thickness=0.025)))
+    by_conductance = hartmax.solve(_hunt(Wall(0.05)))
+    by_material = hartmax.solve(_hunt(Wall(conductivity=2.0, thickness=0.025)))
     assert _same(
         (by_material.velocity, by_material.potential), (by_conductance.velocity, by_conductance.potential)
     )
     # c = sigma_w t_w / sigma: a wall as conducting as a fluid of twice the conductivity is half as conducting.
     heavy = _hunt(Wall(conductivity=2.0, thickness=0.05)).replace(conductivity=2.0)
     assert _same(
-        lmhdx.solve(heavy).velocity, lmhdx.solve(heavy.replace(bc=("periodic", Wall(0.05), "wall"))).velocity
+        hartmax.solve(heavy).velocity,
+        hartmax.solve(heavy.replace(bc=("periodic", Wall(0.05), "wall"))).velocity,
     )
 
 
 def test_the_wall_conductance_derivative_meets_the_derivative_standard():
     """T35: central differences with the plateau, Taylor order 2, JVP against VJP, and one program for every value."""
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
 
     def drive(c):
         return _drive(_hunt(Wall(c, conducting=True)))
@@ -737,7 +738,7 @@ def test_the_wall_conductance_derivative_meets_the_derivative_standard():
     ]
     assert 3.6 < remainders[0] / remainders[1] < 4.4 and 3.6 < remainders[1] / remainders[2] < 4.4
     # A new conductance is a new argument of the same compiled program: no retrace, no recompile.
-    from lmhdx.solver import _program
+    from hartmax.solver import _program
 
     objective, before = jax.jit(jax.grad(drive)), _program.cache_info()
     values = [float(objective(c)) for c in (0.03, 0.05, 0.07)]
@@ -770,7 +771,7 @@ def test_the_wall_leaves_of_a_problem_pair_forward_and_reverse_mode():
     base = _hunt(Wall(0.05)).replace(bc=("periodic", Wall(0.05), Wall(conductivity=1.5, thickness=0.04)))
 
     def response(problem):
-        found = lmhdx.solve(problem)
+        found = hartmax.solve(problem)
         return jnp.concatenate([found.velocity[0].data[0, ::5, ::5].ravel(), found.pressure_gradient[None]])
 
     leaves, tree = jax.tree.flatten(base)
@@ -813,7 +814,7 @@ def test_two_conducting_axes_differentiate_through_the_corner_correction():
 
 
 def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_available():
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     with pytest.raises(ValueError, match="insulating"):
         jax.grad(lambda c: _drive(_hunt(Wall(c))))(0.0)
     with pytest.raises(TypeError, match="conducting=True"):
@@ -825,29 +826,31 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
     # An open duct and an unsteady run take the primal; their derivative in a wall number is NaN, not a silent zero.
     small = dict(_SMALL_FRINGE) | dict(wall_conductance=0.02)
     fringe = fringe_duct(10.0, **small)
-    gradient = jax.grad(lambda q: lmhdx.solve(q).pressure_drop(-1.0, 1.0))(fringe)
+    gradient = jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe)
     assert np.isnan(float(gradient.bc[1].conductance)) and np.isfinite(float(gradient.flow_rate))
-    exact = lmhdx.solve(fringe.replace(bc=(Open(), Wall(jnp.asarray(0.02)), Wall(0.02))))
-    assert float(exact.pressure_drop(-1.0, 1.0)) == float(lmhdx.solve(fringe).pressure_drop(-1.0, 1.0))
+    exact = hartmax.solve(fringe.replace(bc=(Open(), Wall(jnp.asarray(0.02)), Wall(0.02))))
+    assert float(exact.pressure_drop(-1.0, 1.0)) == float(hartmax.solve(fringe).pressure_drop(-1.0, 1.0))
 
 
 def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_refuses_cfl():
     new = _heated_duct()[0]
-    plain = lmhdx.solve(new, Solver(method="rk3", dt=2.0e-3, steps=5))
+    plain = hartmax.solve(new, Solver(method="rk3", dt=2.0e-3, steps=5))
     assert bool(jnp.all(plain.history.finite)) and not _same(
-        plain.temperature, lmhdx.solve(new, Solver(dt=2.0e-3, steps=5)).temperature
+        plain.temperature, hartmax.solve(new, Solver(dt=2.0e-3, steps=5)).temperature
     )
-    low = lmhdx.solve(new, Solver(method="rk3", dt=1.0, steps=40, cfl=0.2))
-    capped = lmhdx.solve(new, Solver(method="rk3", dt=1.0, steps=40, cfl=1.5))  # 1.5 * sqrt(3) > upwind's 0.8
+    low = hartmax.solve(new, Solver(method="rk3", dt=1.0, steps=40, cfl=0.2))
+    capped = hartmax.solve(
+        new, Solver(method="rk3", dt=1.0, steps=40, cfl=1.5)
+    )  # 1.5 * sqrt(3) > upwind's 0.8
     assert float(jnp.max(low.history.advective_cfl)) < 0.2 * 1.7321
     assert 0.79 < float(jnp.max(capped.history.advective_cfl)) <= 0.8
     with pytest.raises(ValueError, match="a heated one under rk3"):
-        lmhdx.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
+        hartmax.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
     # statistics through solve: a run in two parts is the run in one, and statistics=False drops carried sums
     counted = Solver(method="rk3", dt=2.0e-3, steps=2, statistics=True)
-    whole = lmhdx.solve(new, dataclasses.replace(counted, steps=4)).statistics
-    half = lmhdx.solve(new, counted)
-    parts = lmhdx.solve(new, counted, start=half.state).statistics
+    whole = hartmax.solve(new, dataclasses.replace(counted, steps=4)).statistics
+    half = hartmax.solve(new, counted)
+    parts = hartmax.solve(new, counted, start=half.state).statistics
     assert all(np.allclose(whole[k], parts[k], rtol=1e-12, atol=1e-14) for k in whole)
-    dropped = lmhdx.solve(new, dataclasses.replace(counted, statistics=False), start=half.state)
+    dropped = hartmax.solve(new, dataclasses.replace(counted, statistics=False), start=half.state)
     assert "statistics" not in dropped.fields

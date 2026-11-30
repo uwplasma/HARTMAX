@@ -3,7 +3,7 @@ schema_version = 2
 [[example]]
 id = "hartmann-cli"
 path = "examples/hartmann_case.toml"
-command = "lmhdx examples/hartmann_case.toml"
+command = "hartmax examples/hartmann_case.toml"
 status = "stable"
 runtime = "portable"
 outputs = ["solution", "diagnostics"]
@@ -84,7 +84,7 @@ docs = "docs/getting_started/problem.md"
 [[example]]
 id = "heated-duct-toml"
 path = "examples/heated_duct.toml"
-command = "lmhdx examples/heated_duct.toml"
+command = "hartmax examples/heated_duct.toml"
 status = "stable"
 runtime = "portable"
 outputs = ["summary", "heat balance diagnostics"]

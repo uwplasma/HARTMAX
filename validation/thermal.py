@@ -1,4 +1,4 @@
-"""Heat-transfer references independent of LMhdX: the figures of ``scripts/make_showcase_figures.py``.
+"""Heat-transfer references independent of HARTMAX: the figures of ``scripts/make_showcase_figures.py``.
 
 Each is an exact series, a closed form or a dense spectral solve of the governing equations, and shares no
 operator, mesh or solver with the package:

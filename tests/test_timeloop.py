@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx import core3d
-from lmhdx.core3d import (
+from hartmax import core3d
+from hartmax.core3d import (
     ChannelProblem,
     advance,
     energy_budget,
@@ -18,8 +18,8 @@ from lmhdx.core3d import (
     trajectory_diagnostics,
     zero_velocity,
 )
-from lmhdx.grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
-from lmhdx.ops import divergence
+from hartmax.grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
+from hartmax.ops import divergence
 
 pytestmark = pytest.mark.unit
 
@@ -237,9 +237,9 @@ def test_the_ohmic_identity_is_exact_on_a_layer_mesh(hartmann, cells):
     """
     import dataclasses
 
-    from lmhdx.core3d import duct_problem, face_currents, project, velocity_offset
-    from lmhdx.grid import Field
-    from lmhdx.ops import cell_inner_product
+    from hartmax.core3d import duct_problem, face_currents, project, velocity_offset
+    from hartmax.grid import Field
+    from hartmax.ops import cell_inner_product
 
     problem = dataclasses.replace(duct_problem(hartmann=hartmann, cells=cells), dt=1.0e-2)
     marched = advance(problem, 10, viscous=problem.viscous_factorizations()).velocity
@@ -297,8 +297,8 @@ def test_the_ohmic_identity_holds_in_a_varying_field(conductance):
     """
     import dataclasses
 
-    from lmhdx.core3d import duct_problem, fringe_field, project, velocity_offset
-    from lmhdx.grid import Field
+    from hartmax.core3d import duct_problem, fringe_field, project, velocity_offset
+    from hartmax.grid import Field
 
     duct = duct_problem(hartmann=20.0, cells=24, wall_conductance=conductance)
     grid = Grid(uniform_faces(8, -6.0, 6.0), duct.grid.y_faces, duct.grid.z_faces)
@@ -334,7 +334,7 @@ def test_the_budget_is_the_rate_of_change_of_kinetic_energy():
 
 def test_a_mixed_precision_trajectory_follows_the_float64_one(true_float32_matmuls):
     """Float32 solves with float64 corrections, twenty implicit steps on a layer-resolving duct."""
-    from lmhdx.grid import wall_resolving_faces
+    from hartmax.grid import wall_resolving_faces
 
     hartmann = 20.0
     transverse, spanwise = (
@@ -378,7 +378,7 @@ def test_a_run_can_be_taken_in_chunks():
 
 def _thermal_of(problem: ChannelProblem):
     """The flow with insulated thermal walls, for its Joule heat; plan step 5.1d."""
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     insulated = thermal_boundary("heat_flux", conductivity=1.0)
     conditions = tuple(PERIODIC_AXIS if c.is_periodic else insulated for c in problem.conditions)
@@ -402,7 +402,7 @@ def _solid_duct() -> ChannelProblem:
     """``_layered_duct``'s walls as solid walls, on the extended grid's PCG (plan step 5.4b, part 3)."""
     import dataclasses
 
-    from lmhdx.core3d import SolidWall
+    from hartmax.core3d import SolidWall
 
     wall = SolidWall(0.2, 2, 1.0, 1.0, 2.0)
     return dataclasses.replace(
@@ -419,10 +419,10 @@ def test_the_deposited_joule_heat_integrates_to_the_budget_joule_power(walls):
     Interior faces share their dissipation between two half cells, a wall face
     gives the fluid only its own, and a conducting wall's dissipation stays out.
     """
-    from lmhdx.core3d import duct_problem, face_currents, project, velocity_offset
-    from lmhdx.grid import CENTER, Field
-    from lmhdx.ops import cell_inner_product
-    from lmhdx.thermal import _joule_heating
+    from hartmax.core3d import duct_problem, face_currents, project, velocity_offset
+    from hartmax.grid import CENTER, Field
+    from hartmax.ops import cell_inner_product
+    from hartmax.thermal import _joule_heating
 
     problem = {
         "insulating-uniform": lambda: _uniform_duct(12),
@@ -452,8 +452,8 @@ def test_the_deposited_joule_heat_integrates_to_the_budget_joule_power(walls):
 
 
 def test_no_field_or_a_field_along_the_flow_deposits_no_heat():
-    from lmhdx.core3d import face_currents
-    from lmhdx.thermal import _joule_heating
+    from hartmax.core3d import face_currents
+    from hartmax.thermal import _joule_heating
 
     for field in ((0.0, 0.0, 0.0), (3.0, 0.0, 0.0)):
         problem = _uniform_duct(8, magnetic_field=field)
@@ -467,7 +467,7 @@ def test_no_field_or_a_field_along_the_flow_deposits_no_heat():
 
 
 def _heated(flow: ChannelProblem, conditions=None, **settings):
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     insulated = thermal_boundary("heat_flux", conductivity=0.5)
     conditions = conditions or tuple(PERIODIC_AXIS if c.is_periodic else insulated for c in flow.conditions)
@@ -475,7 +475,7 @@ def _heated(flow: ChannelProblem, conditions=None, **settings):
 
 
 def _cells(thermal, values):
-    from lmhdx.grid import CENTER, Field
+    from hartmax.grid import CENTER, Field
 
     grid = thermal.thermal_grid
     return Field(jnp.broadcast_to(jnp.asarray(values, dtype=jnp.float64), grid.shape), (CENTER,) * 3, grid)
@@ -484,7 +484,7 @@ def _cells(thermal, values):
 @pytest.mark.parametrize("gravity", [(0.0, 0.0, 0.0), (1.0, 0.0, -1.0)])
 def test_a_passive_thermal_step_moves_the_flow_exactly_as_step_does(monkeypatch, gravity):
     """With one potential solve: the Lorentz force and the Joule heat share it. A stored ``g`` with ``beta = 0`` is passive."""
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state
+    from hartmax.thermal import build_thermal_step, initial_thermal_state
 
     flow = _uniform_duct(8, conductance=0.05)
     viscous = flow.viscous_factorizations()
@@ -502,7 +502,7 @@ def test_a_passive_thermal_step_moves_the_flow_exactly_as_step_does(monkeypatch,
 @pytest.mark.parametrize("case", ["heated", "fluxes", "walls", "flowing"])
 def test_the_heat_ledger_closes_at_its_rounding_floor(case):
     """Storage plus conduction out is Joule plus external heat, measured at ``max(1e-10 P, 64 eps C V T / dt)``."""
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
 
     flow = _uniform_duct(8, hartmann=10.0 if case == "flowing" else 0.0)
     insulated = thermal_boundary("heat_flux", conductivity=0.5)
@@ -537,7 +537,7 @@ def test_the_thermal_step_keeps_its_structure_and_compute_dtype():
     import subprocess
     import sys
 
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state
+    from hartmax.thermal import build_thermal_step, initial_thermal_state
 
     thermal = _heated(_uniform_duct(6, hartmann=4.0), expansion_coefficient=1.0e-3, gravity=(0.0, 0.0, -1.0))
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64)
@@ -553,9 +553,9 @@ def test_the_thermal_step_keeps_its_structure_and_compute_dtype():
         build_thermal_step(thermal, dtype=jnp.float32)
     code = """
 import jax.numpy as jnp
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
-from lmhdx.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
+from hartmax.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
 walls = BoundaryCondition(NEUMANN)
 grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0))
 flow = ChannelProblem(grid, (BoundaryCondition(PERIODIC), walls, walls), magnetic_field=(0.0, 4.0, 0.0))
@@ -573,7 +573,7 @@ print(new.temperature.dtype, record.sensible_energy.dtype, bool(record.finite))
 
 
 def test_thermal_inputs_are_checked_before_a_run():
-    from lmhdx.thermal import initial_thermal_state, validate_thermal_inputs
+    from hartmax.thermal import initial_thermal_state, validate_thermal_inputs
 
     thermal = _heated(_uniform_duct(6))
     state, source = initial_thermal_state(thermal, 300.0), _cells(thermal, 0.0)
@@ -612,7 +612,7 @@ def test_thermal_inputs_are_checked_before_a_run():
 
 
 def _buoyant_duct():
-    from lmhdx.thermal import thermal_boundary
+    from hartmax.thermal import thermal_boundary
 
     insulated = thermal_boundary("heat_flux", conductivity=0.5)
     walls = (PERIODIC_AXIS, insulated, thermal_boundary("temperature", 301.0, 299.0))
@@ -626,7 +626,7 @@ def _pattern(thermal, seed: int) -> np.ndarray:
 
 
 def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal = _buoyant_duct()
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64)
@@ -665,7 +665,7 @@ def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
     import dataclasses
 
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal = _buoyant_duct()
     thermal_step, traces = build_thermal_step(thermal, dtype=jnp.float64), []
@@ -687,7 +687,7 @@ def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
 
 
 def _objective(thermal, target: str):
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64)
     base, direction = 300.0 + 0.5 * _pattern(thermal, 20), _pattern(thermal, 21)
@@ -746,7 +746,7 @@ def test_the_thermal_page_workflow_runs_as_written():
 
 def _plug_duct(cells: int, inlet: float = 0.0, conductivity: float = 0.2):
     """A duct open along x on [0, 1], one periodic cell across, and the held unit plug flow it carries."""
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     grid = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
     opening = BoundaryCondition(DIRICHLET, lower=np.ones((1, 1)), upper_kind=NEUMANN)
@@ -765,7 +765,7 @@ def test_an_open_duct_carries_its_heat_out_at_first_order():
     ``C u T' = k T'' + q`` with ``T(0) = 0`` and ``T'(1) = 0`` gives
     ``T = (q / C u) [x - (exp(lambda (x - 1)) - exp(-lambda)) / lambda]``, ``lambda = C u / k = 5``.
     """
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     errors = []
     for cells in (16, 32, 64):
@@ -788,7 +788,7 @@ def test_van_leer_carries_an_open_duct_s_heat_at_second_order():
     profile is monotone, so the limiter never clips, and at steady state the time step drops out."""
     import dataclasses
 
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         advance_thermal,
         build_thermal_step,
         initial_thermal_state,
@@ -823,7 +823,7 @@ def test_van_leer_carries_an_open_duct_s_heat_at_second_order():
 
 def test_an_inflow_at_the_duct_temperature_leaves_it_unchanged():
     """No source and an inlet at the duct's own 300: nothing changes, and what flows in flows out."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, plug = _plug_duct(16, inlet=300.0)
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
@@ -837,7 +837,7 @@ def test_an_inflow_at_the_duct_temperature_leaves_it_unchanged():
 def test_an_open_duct_holds_its_flow_and_takes_an_inlet_temperature():
     import dataclasses
 
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         build_thermal_step,
         initial_thermal_state,
         thermal_boundary,
@@ -875,7 +875,7 @@ def _returning_duct(
     a band returns through the outlet while the net flow is 2) or ``s = sin(pi x / 2)`` (``"inside"``: it
     returns inside only). ``psi`` is constant on each wall, so no flow crosses one.
     """
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     x, y = uniform_faces(8, 0.0, 2.0), uniform_faces(6, -1.0, 1.0)
     ramp = (x / 2.0) ** 2 if shape == "outlet" else np.sin(np.pi * x / 2.0)
@@ -888,7 +888,7 @@ def _returning_duct(
     opening = BoundaryCondition(DIRICHLET, lower=along[0], upper_kind=NEUMANN)
     rest = zero_velocity(ChannelProblem(grid, (opening, WALL, PERIODIC_AXIS)))
     velocity = (rest[0].replace_data(jnp.asarray(along)), rest[1].replace_data(jnp.asarray(across)), rest[2])
-    from lmhdx.ops import outgoing_rate
+    from hartmax.ops import outgoing_rate
 
     dt = 0.5 / float(jnp.max(outgoing_rate(velocity)))
     flow = ChannelProblem(
@@ -915,8 +915,14 @@ def test_the_outlet_face_brings_in_the_reservoir_temperature_where_the_flow_retu
     """
     import dataclasses
 
-    from lmhdx.grid import CENTER, Field
-    from lmhdx.thermal import ThermalProblem, _carried_out, _outlet_exchange, _upwind_fluxes, thermal_boundary
+    from hartmax.grid import CENTER, Field
+    from hartmax.thermal import (
+        ThermalProblem,
+        _carried_out,
+        _outlet_exchange,
+        _upwind_fluxes,
+        thermal_boundary,
+    )
 
     grid = Grid(uniform_faces(1, 0.0, 1.0), np.array([0.0, 2.0, 5.0]), uniform_faces(1, 0.0, 1.0))
     opening = BoundaryCondition(DIRICHLET, lower=np.zeros((2, 1)), upper_kind=NEUMANN)
@@ -951,7 +957,7 @@ def test_a_returning_outlet_balances_its_heat_and_stays_bounded(case, scheme):
     """
     import dataclasses
 
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, velocity = _returning_duct(**(dict(field=3.0, conductance=0.05) if case == "joule" else {}))
     thermal = dataclasses.replace(thermal, advection=scheme)
@@ -994,7 +1000,7 @@ def test_the_outlet_condition_is_the_total_flux_one_and_converges_at_first_order
     Feeding the boundary value ``T(1) = 2`` as the datum solves a different problem: its error stays at least five
     times larger.
     """
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -1028,7 +1034,7 @@ def test_the_outlet_condition_is_the_total_flux_one_and_converges_at_first_order
 def test_an_outlet_needs_its_returning_temperature_and_refuses_an_unknown_one():
     import dataclasses
 
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
 
     thermal, velocity = _returning_duct()
     state, heat = initial_thermal_state(thermal, 300.0, velocity), _cells(thermal, 0.0)
@@ -1083,7 +1089,7 @@ def test_a_run_past_its_courant_limit_is_refused_before_it_starts():
     import contextlib
     import dataclasses
 
-    from lmhdx.thermal import initial_thermal_state, validate_thermal_inputs
+    from hartmax.thermal import initial_thermal_state, validate_thermal_inputs
 
     thermal, plug = _plug_duct(8)
     state, heat = initial_thermal_state(thermal, 0.0, plug), _cells(thermal, 0.0)
@@ -1136,7 +1142,7 @@ def test_a_reservoir_run_compiles_whole_and_takes_new_values_without_retracing()
     The jitted step and scan match the eager steps to 1e-12 relative, keep the state's leaves, grids and offsets, stack
     only scalars, and hold no host callback; the scan's text grows by under 1% from 4 to 128 steps.
     """
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, velocity = _returning_duct()
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
@@ -1205,7 +1211,7 @@ def test_the_reservoir_derivative_lives_on_the_returning_faces_only(scheme):
     """
     import dataclasses
 
-    from lmhdx.thermal import _upwind_fluxes, advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import _upwind_fluxes, advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, velocity = _returning_duct()
     thermal = dataclasses.replace(thermal, advection=scheme)
@@ -1255,7 +1261,7 @@ def test_a_heat_flux_wall_keeps_its_flux_only_when_rebuilt_with_a_new_conductivi
     kept from ``k = 0.5`` under ``k = 2`` it lets out four times as much (#232)."""
     import dataclasses
 
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
 
     flow, insulated = _uniform_duct(8, hartmann=0.0), thermal_boundary("heat_flux", conductivity=0.5)
     outs = []
@@ -1276,9 +1282,9 @@ def test_resolved_electrical_walls_leave_the_temperature_on_the_fluid_cells():
     step deposits the fluid's budget Joule power to 1e-11 while the walls dissipate their own."""
     import dataclasses
 
-    from lmhdx.core3d import project, velocity_offset
-    from lmhdx.grid import Field
-    from lmhdx.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.core3d import project, velocity_offset
+    from hartmax.grid import Field
+    from hartmax.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
 
     layered = _layered_duct()
     insulated, heated = (thermal_boundary("heat_flux", q, 0.0, conductivity=1.0) for q in (0.0, -3.0))
@@ -1316,7 +1322,7 @@ def test_resolved_electrical_walls_leave_the_temperature_on_the_fluid_cells():
 
 
 def test_a_held_flow_prepares_no_viscous_inverse(monkeypatch):
-    from lmhdx.thermal import build_thermal_step
+    from hartmax.thermal import build_thermal_step
 
     built, prepare = [], ChannelProblem.viscous_factorizations
     monkeypatch.setattr(
@@ -1335,7 +1341,7 @@ def test_every_outlet_diagnostic_counts_in_finite_and_conduction_alone_needs_no_
     so ``finite`` is false; a returning band in a duct that only conducts carries no heat and is accepted."""
     import dataclasses
 
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
 
     thermal, plug = _plug_duct(8)
     reservoir = dataclasses.replace(thermal, outlet_backflow="reservoir_flux")
@@ -1358,7 +1364,7 @@ def test_the_buoyancy_courant_number_is_the_step_over_the_buoyancy_time():
     above it (#237, #246)."""
     import dataclasses
 
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, validate_thermal_inputs
 
     thermal = _buoyant_duct()  # walls at 301 below and 299 above, z in [-1, 1]
     z = np.asarray(thermal.flow.grid.centers[2])
@@ -1382,8 +1388,8 @@ def _walled_duct(material=(0.18, 2.3), cells: int = 6, axial: int = 8, inlet: fl
     """A held plug flow along x on [0, 1] through [-1, 1]^2, in walls 0.1 thick on four sides, heated at 3 through
     the outer bottom for 0.25 < x < 0.75, entering at ``inlet``; the walls' ``k`` and ``rho c_p`` are about the
     benchmark's steel over its PbLi. ``settings`` go to the thermal problem, ``walls`` among them."""
-    from lmhdx.core3d import SolidWall
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.core3d import SolidWall
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     fluid = Grid(
         uniform_faces(axial, 0.0, 1.0), uniform_faces(cells, -1.0, 1.0), uniform_faces(cells, -1.0, 1.0)
@@ -1422,7 +1428,7 @@ def test_solid_walls_close_the_ledger_of_fluid_and_walls():
     """The walled duct, in kelvin, to its steady state: every step's ledger over the fluid and the walls closes to
     PCG's tolerance, relative to the change, and the sensible heat grows by the storage the cells' own ``rho c_p``
     weigh. The hottest cell is in the heated bottom wall."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, plug = _walled_duct(inlet=300.0)
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
@@ -1449,8 +1455,8 @@ def test_the_fluid_and_its_walls_exchange_one_interface_flux():
     conductive face fluxes bring in, to PCG's tolerance. The fluid's inflow is the interface flux its walls hand it
     plus what crosses its own ends; the walls' is the heated face's less that same interface flux, equal and
     opposite. In the sum the interface cancels, and the duct stores what crosses its outer boundary."""
-    from lmhdx.core3d import conjugate_grid
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state
+    from hartmax.core3d import conjugate_grid
+    from hartmax.thermal import build_thermal_step, initial_thermal_state
 
     thermal, _ = _walled_duct()
     grid, dt, conduction = thermal.thermal_grid, float(thermal.flow.dt), thermal.conduction()
@@ -1488,7 +1494,7 @@ def test_the_walled_step_is_first_order_in_time():
     temperature at t = 0.25 against a run at a 64th of the coarsest step falls at first order as the step halves."""
     import dataclasses
 
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, plug = _walled_duct()
 
@@ -1512,8 +1518,8 @@ def test_walls_of_the_fluids_own_material_reproduce_the_step_without_walls(advec
     ledger on that grid, its plug placed there by hand."""
     import dataclasses
 
-    from lmhdx.core3d import SolidWall
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.core3d import SolidWall
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     ends = (SolidWall(0.1, 1, 0.2, 1.0), SolidWall(0.2, 3, 0.2, 1.0), SolidWall(0.1, 2, 0.2, 1.0))
     walls = ((None, None), ends[:2], (ends[2], ends[2]))
@@ -1552,8 +1558,8 @@ def test_a_moving_walled_flow_steps_as_the_flow_does_and_feels_only_the_fluids_b
     Boussinesq measure nor the buoyancy Courant number, which are the fluid's, while the extremes span every cell."""
     import dataclasses
 
-    from lmhdx.core3d import SolidWall
-    from lmhdx.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.core3d import SolidWall
+    from hartmax.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
 
     flow = _uniform_duct(6, hartmann=4.0)
     viscous = flow.viscous_factorizations()
@@ -1599,7 +1605,7 @@ def test_a_moving_walled_flow_steps_as_the_flow_does_and_feels_only_the_fluids_b
 def test_a_walled_run_differentiates_in_its_heat_source_and_its_start():
     """Forward and reverse derivatives of a walled run in a heat-source amplitude and in a perturbation of its start
     match central differences: the PCG conduction differentiates through its symmetric ``custom_linear_solve``."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal, plug = _walled_duct()
     thermal_step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
@@ -1622,9 +1628,9 @@ def test_a_walled_run_differentiates_in_its_heat_source_and_its_start():
 def test_solid_walls_are_refused_where_they_cannot_be_and_kept_in_records(tmp_path):
     import dataclasses
 
-    from lmhdx.core3d import SolidWall
-    from lmhdx.output import digest, read_record, write_record
-    from lmhdx.thermal import (
+    from hartmax.core3d import SolidWall
+    from hartmax.output import digest, read_record, write_record
+    from hartmax.thermal import (
         ThermalProblem,
         developed_heat,
         initial_thermal_state,
@@ -1677,8 +1683,8 @@ def test_solid_walls_are_refused_where_they_cannot_be_and_kept_in_records(tmp_pa
 
 def test_statistics_integrate_inside_the_scan_and_give_friction_and_nusselt():
     """H5: plane means and covariances of a known field, slug-flow Nu 12, Poiseuille c_f, chunks equal to one run."""
-    from lmhdx.core3d import friction_coefficient, nusselt_number, plane_averages, turbulence_statistics
-    from lmhdx.grid import CENTER, Field, tanh_faces
+    from hartmax.core3d import friction_coefficient, nusselt_number, plane_averages, turbulence_statistics
+    from hartmax.grid import CENTER, Field, tanh_faces
 
     grid = Grid(uniform_faces(8, 0.0, 2 * np.pi), uniform_faces(2, 0.0, 1.0), tanh_faces(12, -1.0, 1.0, 1.5))
     problem = ChannelProblem(grid, (PERIODIC_AXIS, PERIODIC_AXIS, WALL), viscosity=0.01, dt=0.05)
@@ -1714,8 +1720,8 @@ def test_the_rk3_heat_step_is_second_order_closes_its_ledger_and_holds_central_t
     """H2.2 for heat: temperature through the IMEX stages, against Euler's first order; Euler refuses central."""
     import dataclasses
 
-    from lmhdx.core3d import EULER, RK3, plane_averages, turbulence_statistics
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.core3d import EULER, RK3, plane_averages, turbulence_statistics
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
 
     insulated = thermal_boundary("heat_flux", conductivity=0.5)
     walls = (PERIODIC_AXIS, insulated, thermal_boundary("temperature", 301.0, 299.0))
@@ -1760,9 +1766,9 @@ def test_the_rk3_heat_step_is_second_order_closes_its_ledger_and_holds_central_t
 
 def test_statistics_equal_the_step_weighted_sum_of_plane_averages():
     """The in-scan integral is sum(dt * plane_averages(state_k)); a duct needs its diameter."""
-    from lmhdx.core3d import nusselt_number, plane_averages
-    from lmhdx.problem import duct
-    from lmhdx.solver import Solver, solve
+    from hartmax.core3d import nusselt_number, plane_averages
+    from hartmax.problem import duct
+    from hartmax.solver import Solver, solve
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(6, -1.0, 1.0))
     problem = ChannelProblem(
@@ -1785,7 +1791,7 @@ def test_statistics_equal_the_step_weighted_sum_of_plane_averages():
 
 
 def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_diagnostics():
-    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal = _heated(_uniform_duct(4))
     step = build_thermal_step(thermal, dtype=jnp.float64)

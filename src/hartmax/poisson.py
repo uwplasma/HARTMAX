@@ -1,6 +1,6 @@
 r"""Direct Poisson solves by fast diagonalization on a tensor-product grid.
 
-The finite-volume Laplacian of :mod:`lmhdx.ops` separates: on a tensor-product
+The finite-volume Laplacian of :mod:`hartmax.ops` separates: on a tensor-product
 grid it is the Kronecker sum of three one-dimensional operators. Each of those is
 symmetric once the cell widths are folded in, so diagonalizing them on the host
 turns a Poisson solve into three tensor contractions and one elementwise divide.
@@ -8,7 +8,7 @@ The cost is a handful of matrix multiplies rather than an iteration whose count
 depends on the Hartmann number, the result is exact to round-off rather than to a
 tolerance, and the solve is a linear map, so it differentiates for free.
 
-The one-dimensional operators are read out of :mod:`lmhdx.ops` itself, by applying
+The one-dimensional operators are read out of :mod:`hartmax.ops` itself, by applying
 the assembled Laplacian to unit vectors on a grid that is one cell wide across
 the other two axes. The factorization therefore cannot drift away from the
 stencil the rest of the code uses.
@@ -33,7 +33,7 @@ matmuls; on Ampere GPUs pin ``jax_default_matmul_precision`` to ``"float32"``,
 because TensorFloat-32 stalls the correction near 1e-4. Float32 states are
 solved in float32 as before.
 
-The fully developed pipe built on the polar solver lives in :mod:`lmhdx.pipe`;
+The fully developed pipe built on the polar solver lives in :mod:`hartmax.pipe`;
 its public names stay importable from here.
 """
 
@@ -115,7 +115,7 @@ def _refined(factorization, direct, matvec, data: jnp.ndarray, volumes: tuple | 
     directly in its own precision. ``volumes`` marks a singular operator: the
     incompatible mean is removed from the right-hand side, from every residual
     and from the result in float64, where the float32 solve would lose it:
-    ``(owner, build)``, the host builder of the volumes (:func:`lmhdx._programs.host_array`).
+    ``(owner, build)``, the host builder of the volumes (:func:`hartmax._programs.host_array`).
     """
     if factorization.precision != "mixed" or data.dtype != jnp.float64:
         return direct(data)
@@ -325,7 +325,7 @@ def _probe(
 
 
 def assemble_axis_laplacian(grid: Grid, axis: int, condition: BoundaryCondition) -> np.ndarray:
-    """Return the dense one-dimensional Laplacian :mod:`lmhdx.ops` applies along ``axis``.
+    """Return the dense one-dimensional Laplacian :mod:`hartmax.ops` applies along ``axis``.
 
     The other two axes are collapsed to a single cell with a homogeneous
     Neumann condition, which contributes nothing, so the result is exactly the
@@ -450,7 +450,7 @@ class FastDiagonalPolarPoisson:
     def solve_with_wall(self, rhs: Field) -> tuple[Field, Field]:
         """Return the cell potential and, on the radial faces, the outer thin wall's potential.
 
-        As :func:`lmhdx.ops.thin_wall_current` reads it: the outer entry is the sheet,
+        As :func:`hartmax.ops.thin_wall_current` reads it: the outer entry is the sheet,
         the inner entry repeats the adjacent cell so it carries no current.
         """
         if not self.wall_conductance or rhs.grid != self.grid or rhs.offset != (CENTER, CENTER, CENTER):
@@ -885,7 +885,7 @@ def assemble_thick_wall_operator(
     half cells in series. Also returned, per end, is the fraction of the
     potential difference across the fluid's half cell, which
     :meth:`FastDiagonalThinWallPoisson.solve_with_walls` uses to report the
-    interface potential :func:`lmhdx.ops.thin_wall_current` reads. Ratios and
+    interface potential :func:`hartmax.ops.thin_wall_current` reads. Ratios and
     widths may be traced: the links are added to the operator one by one, in the
     order the host path always used.
     """
@@ -965,7 +965,7 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         """Return the cell potential, with zero volume mean, and each conducting axis's sheet potentials.
 
         Sheet potentials come back on the faces normal to their axis, as
-        :func:`lmhdx.ops.thin_wall_current` reads them: wall entries set, interior zero.
+        :func:`hartmax.ops.thin_wall_current` reads them: wall entries set, interior zero.
         """
         if rhs.grid != self.grid or rhs.offset != (CENTER, CENTER, CENTER):
             raise ValueError("right-hand side must be cell centred on the factorized grid")
@@ -1362,7 +1362,7 @@ def free_slice(grid: Grid, axis: int, offset_value: float, condition: BoundaryCo
 def assemble_staggered_axis_operator(
     grid: Grid, axis: int, offset: tuple[float, float, float], condition: BoundaryCondition
 ) -> np.ndarray:
-    """Return the dense one-dimensional operator :mod:`lmhdx.ops` applies along ``axis``.
+    """Return the dense one-dimensional operator :mod:`hartmax.ops` applies along ``axis``.
 
     As with :func:`assemble_axis_laplacian`, the other axes are collapsed to a
     single cell under a homogeneous Neumann condition so they contribute
@@ -1531,10 +1531,10 @@ class VariableHelmholtz:
     """``V (shift x - coefficient div(G grad x))`` on cell-wise coefficients, solved by SOLVAX (plan D5).
 
     SOLVAX 0.34.0's ``separable.flux_form_operator`` is the same operator; this one stays until SOLVAX takes an axis
-    with mixed ends (uwplasma/SOLVAX#172, ADR 0009 D36). LMhdX keeps the materials and ``conjugate_grid``.
+    with mixed ends (uwplasma/SOLVAX#172, ADR 0009 D36). HARTMAX keeps the materials and ``conjugate_grid``.
 
     The face-conductance contract, stated once. ``G`` is each face's conductance per unit area, the harmonic mean of
-    its two half cells (:func:`lmhdx.ops.face_conductivity`), so ``G`` times the gradient over the centre distance is
+    its two half cells (:func:`hartmax.ops.face_conductivity`), so ``G`` times the gradient over the centre distance is
     the series resistance of the two half cells: what leaves one cell enters the next, and a material interface is
     a series resistance. The face area and the cell volume enter once, in the divergence. A boundary face takes its
     cell's conductivity, which a Neumann datum, a gradient, is multiplied by. With a positive ``shift`` the operator

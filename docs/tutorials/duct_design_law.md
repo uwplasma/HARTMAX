@@ -21,7 +21,7 @@ the square duct of the same area at $Ha^* = 14$, 61 % at 1,229 and 73 % at 6,109
 The optimum itself is not new. Nishio et al. (2025) computed the same interior
 minimum (fixed area and flow, insulating walls, 10 T), and their numbers imply
 $s^* \approx 2.08$; Müller &
-Bühler's friction formula gives it in one line. LMhdX's study states the law
+Bühler's friction formula gives it in one line. HARTMAX's study states the law
 with its finite-$Ha$ values, checks it against an independent solver and
 three-dimensional solves, and extends it to a tilted field.
 
@@ -177,16 +177,16 @@ derivative through the geometry is claimed.
 import jax.numpy as jnp
 import numpy as np
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, zero_velocity
-from lmhdx.steady import channel_flow_rate
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid
-from lmhdx.grid import uniform_faces, wall_resolving_faces
-from lmhdx.steady import solve_compiled
-from lmhdx.thermal import ThermalProblem, build_thermal_step, developed_heat, initial_thermal_state
-from lmhdx.thermal import load_attribution, thermal_boundary, validate_developed_inputs, validate_thermal_inputs
+import hartmax
+from hartmax.core3d import ChannelProblem, zero_velocity
+from hartmax.steady import channel_flow_rate
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid
+from hartmax.grid import uniform_faces, wall_resolving_faces
+from hartmax.steady import solve_compiled
+from hartmax.thermal import ThermalProblem, build_thermal_step, developed_heat, initial_thermal_state
+from hartmax.thermal import load_attribution, thermal_boundary, validate_developed_inputs, validate_thermal_inputs
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 
 # Pb-17Li at 573 K, held constant: Martelli et al. (2019), Table 1.
 RHO, CP, K, MU, SIGMA = 9838.0, 189.8, 20.40, 2.153e-3, 8.835e5  # kg/m^3, J/(kg K), W/(m K), Pa s, S/m
@@ -602,7 +602,7 @@ by its velocity bound, `MIN_VELOCITY`.
   scaling and the Hartmann-number dependence, so its derivative is legitimate.
   The aspect ratio is optimized by derivative-free bracketing on rebuilt
   meshes. The study scans its design variables; gradients with respect to them
-  come with LMhdX 2.0.
+  come with HARTMAX 2.0.
 - **Next, for a blanket design:** the objective's heated fluid width becomes the
   gross channel pitch with its walls and ribs, and the total heat removal and
   the coverage become constraints.

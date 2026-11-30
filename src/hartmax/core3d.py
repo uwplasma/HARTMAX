@@ -1,7 +1,7 @@
 """One projection step for inductionless duct flow on the staggered grid.
 
 The step is the classical fractional one, assembled from the pieces earlier plan
-steps settled: the potential is solved first, the face currents of :mod:`lmhdx.ops`
+steps settled: the potential is solved first, the face currents of :mod:`hartmax.ops`
 supply the Lorentz force, the momentum is advanced, and a pressure Poisson solve
 projects the velocity back onto the discretely divergence-free space.
 
@@ -27,7 +27,7 @@ is built on, never from a separately differenced potential. In the core the
 balance is :math:`-\\nabla p + \\mathbf J\\times\\mathbf B = 0` to
 :math:`O(Ha^{-2})`, so any inconsistency between the two is amplified by
 :math:`Ha^2`. The insulating wall is part of that consistency: the motional term
-is dropped on wall faces by :func:`lmhdx.ops.wall_insulated` before its divergence
+is dropped on wall faces by :func:`hartmax.ops.wall_insulated` before its divergence
 is taken, because the operator that receives it has no wall flux either. Leaving
 it in makes the potential absorb a boundary current the wall cannot carry, and a
 square duct at :math:`Ha=20` then runs at less than half its correct flow rate.
@@ -60,10 +60,10 @@ mesh is refined.
 *Convective transport.* ``advection`` selects it: ``"off"`` is the Stokes limit,
 appropriate at the large interaction parameters of a blanket channel and the
 default so that no run acquires a convective step limit by accident;
-``"central"`` is the conservative flux form of :mod:`lmhdx.ops`, second order on
+``"central"`` is the conservative flux form of :mod:`hartmax.ops`, second order on
 a stretched mesh; ``"limited"`` adds the van Leer blend that keeps the thin side
 layers bounded. Transport is explicit, so switching it on bounds the step by
-:func:`lmhdx.ops.advective_step_limit`.
+:func:`hartmax.ops.advective_step_limit`.
 
 *Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, the low-storage
 IMEX scheme of Spalart, Moser and Rogers with Crank-Nicolson viscous and damping terms:
@@ -75,7 +75,7 @@ for the implicit terms, which is what the manufactured and linear-growth tests m
 
 Run the projection step as one compiled trajectory.
 
-A Python loop around :func:`lmhdx.core3d.step` dispatches every operation from the
+A Python loop around :func:`hartmax.core3d.step` dispatches every operation from the
 host. On an accelerator that is the difference between a kernel queue the device
 can run ahead on and a round trip per step, and it is the reason the audit that
 opened this plan found one GPU slower than a laptop CPU on a small duct. The
@@ -224,7 +224,7 @@ def velocity_condition(
     the tangential ones by no slip, the normal one because it sits on the wall
     and is prescribed there by :func:`enforce_face_constraints`. An
     inflow-outflow axis keeps its kinds with the inlet data removed: the solve
-    carries the inlet as a lift (:mod:`lmhdx.axial`), so every component is zero
+    carries the inlet as a lift (:mod:`hartmax.axial`), so every component is zero
     at the inlet and has zero axial gradient at the outlet.
     """
     condition = conditions[axis]
@@ -240,7 +240,7 @@ class ImposedField:
     ``components`` are ``(B_x, B_y, B_z)`` of ``grid.shape``; the optional ``faces``
     are the face-normal components whose discrete divergence :func:`fringe_field`
     controls. The arrays are copied read-only and compared by value, as
-    :class:`lmhdx.grid.Grid` is, so a problem carrying the field stays static. Both
+    :class:`hartmax.grid.Grid` is, so a problem carrying the field stays static. Both
     the electromotive force and the Lorentz force multiply a component at the
     current face, so the force stays exactly minus the adjoint of the other.
     """
@@ -318,7 +318,7 @@ class ConjugateGrid(NamedTuple):
         result is a ``jnp`` array and which cell is which stays static, so a wall's conductivity or heat capacity can
         be a leaf of a solve and a new value does not recompile. A corner cell lies in a wall of both transverse axes
         and takes the nearer wall's value, the first axis's when they are equally near, as the corner cells of
-        resolved walls do (:func:`lmhdx.poisson.fast_diagonal_thin_wall_poisson`).
+        resolved walls do (:func:`hartmax.poisson.fast_diagonal_thin_wall_poisson`).
         """
         slots = [(axis, side) for axis in (1, 2) for side in (0, 1)]
         own = [
@@ -399,7 +399,7 @@ class ChannelProblem:
 
     One axis may be an inflow-outflow axis (plan D26): a condition of kind
     ``dirichlet`` with ``upper_kind="neumann"``, whose ``lower`` is the inlet
-    profile of the velocity normal to it. :mod:`lmhdx.axial` builds and solves
+    profile of the velocity normal to it. :mod:`hartmax.axial` builds and solves
     such a duct, in the Stokes limit or, with advection, by Newton's method.
 
     ``wall_conductance`` closes an axis with thin conducting walls, the same on
@@ -409,14 +409,14 @@ class ChannelProblem:
     the fluid outwards, insulated outside; stored per cell. A wall carries
     potential and current only and spans the fluid's tangential extent. Two axes
     may have them when the third has one cell; a corner cell then takes the
-    nearer wall's layer (:func:`lmhdx.poisson.fast_diagonal_thin_wall_poisson`).
+    nearer wall's layer (:func:`hartmax.poisson.fast_diagonal_thin_wall_poisson`).
 
     ``solid_walls`` adds walls as cells of an extended grid instead
     (:func:`conjugate_grid`; plan step 5.4b, ADR 0009 D36): per axis
     ``(lower, upper)``, each ``None`` or a :class:`SolidWall` with its
     ``electrical_conductivity``, on the wall-bounded axes 1 and 2, insulated
     outside. The charge balance is then solved through fluid and walls by PCG
-    (:func:`lmhdx.poisson.variable_helmholtz`), on any number of cells along
+    (:func:`hartmax.poisson.variable_helmholtz`), on any number of cells along
     axis 0, an inflow-outflow axis among them; velocity and pressure stay on
     ``grid``. They take no thin or resolved wall beside them.
 
@@ -478,7 +478,7 @@ class ChannelProblem:
             raise NotImplementedError(
                 "a Hartmann channel takes insulating walls: a wall would carry current along it"
             )
-        # True float32 contractions unless the user chose a precision; see lmhdx.enable_x64.
+        # True float32 contractions unless the user chose a precision; see hartmax.enable_x64.
         _pin_matmul_precision()
 
     def _freeze_wall_layers(self) -> None:
@@ -638,7 +638,7 @@ class ChannelProblem:
         Build these once on the host and pass them to :func:`step` to take
         diffusion implicitly. The shift carries the magnetic damping, so one
         solve removes both stiff terms. :attr:`precision` selects the float32
-        solve with float64 correction of :mod:`lmhdx.poisson` for float64 states.
+        solve with float64 correction of :mod:`hartmax.poisson` for float64 states.
         A multi-stage ``scheme`` gets one tuple of components per stage, each at its implicit weight.
         """
         conditions = tuple(velocity_condition(self.conditions, axis) for axis in range(3))
@@ -676,7 +676,7 @@ class ChannelProblem:
         """Factorize the charge operator, with a sheet of potential unknowns on each conducting wall.
 
         :meth:`factorization` when no wall conducts; otherwise
-        :func:`lmhdx.poisson.fast_diagonal_thin_wall_poisson`, built once per grid,
+        :func:`hartmax.poisson.fast_diagonal_thin_wall_poisson`, built once per grid,
         conditions, conductances and precision, and reused under tracing.
         """
         if self.potential_walls is not None:
@@ -698,7 +698,7 @@ class ChannelProblem:
         """Return this problem with its potential factorization built, in the trace, from traced wall values.
 
         ``conductance`` is one thin-wall ratio per axis and ``layers`` the ``(lower, upper)`` per-cell
-        ``(ratios, widths)`` of resolved walls, as :func:`lmhdx.poisson.fast_diagonal_thin_wall_poisson`
+        ``(ratios, widths)`` of resolved walls, as :func:`hartmax.poisson.fast_diagonal_thin_wall_poisson`
         takes them. Which ends conduct, and the cell counts, are the problem's own static pattern: an
         argument that crossed a ``jit`` boundary has lost the difference between a number and a tracer.
         """
@@ -851,8 +851,8 @@ def face_lorentz_force(
 ) -> tuple[Field, Field, Field]:
     """Carry the cell-centred Lorentz force onto the velocity faces.
 
-    :func:`lmhdx.ops.face_average` is the transpose of the cell average that
-    :func:`lmhdx.ops.face_electromotive_force` applies to the velocity, so the work
+    :func:`hartmax.ops.face_average` is the transpose of the cell average that
+    :func:`hartmax.ops.face_electromotive_force` applies to the velocity, so the work
     this force does on any impermeable velocity is exactly minus the face
     current dotted with that velocity's electromotive force. The step, the
     steady residual and the energy budget all take the force from here.
@@ -1042,7 +1042,7 @@ def _step(velocity, problem, factorization, viscous, scheme, force, time, pressu
     """:func:`step` with ``dynamic = (dt, field_scale, lift)``, any of which may be traced, for a marched duct."""
     if (dynamic is None or dynamic[2] is None) and problem.open_axis is not None:
         raise NotImplementedError(
-            "an inflow-outflow axis is marched by lmhdx.axial: it needs the lifted inlet"
+            "an inflow-outflow axis is marched by hartmax.axial: it needs the lifted inlet"
         )
     factorization = problem.factorization() if factorization is None else factorization
     stages = (viscous,) if len(scheme.explicit) == 1 else viscous
@@ -1302,7 +1302,7 @@ def _neumann_factorization(
 ) -> FastDiagonalPoisson:
     """The potential's factorization where it differs from the pressure's: an inflow-outflow duct.
 
-    It keeps one float64 defect correction, as the pressure's does (:mod:`lmhdx.poisson`).
+    It keeps one float64 defect correction, as the pressure's does (:mod:`hartmax.poisson`).
     """
     with jax.ensure_compile_time_eval():
         return dataclasses.replace(
@@ -1351,7 +1351,7 @@ def fringe_field(
     Both come from ``A = -B0 [s/2 + cos(ks) cosh(ky) / (2k)]`` (``cosh`` replaced
     by one when not solenoidal), with ``B_x = dA/dy``, ``B_y = -dA/dx``: each face
     holds the mean of its normal component, a difference of ``A``, so
-    :func:`lmhdx.ops.divergence` of the faces is round-off, and the cells average
+    :func:`hartmax.ops.divergence` of the faces is round-off, and the cells average
     their two faces. ``y`` is measured from the magnet midplane.
     """
     if grid.is_polar:
@@ -1656,7 +1656,7 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     """Return the excess Joule weight on conducting wall faces and the power the sheets dissipate.
 
     A current into a thin wall crosses only the half cell against it, so its
-    Joule term is weighted by ``h/2`` where :func:`lmhdx.ops.face_inner_product`
+    Joule term is weighted by ``h/2`` where :func:`hartmax.ops.face_inner_product`
     weights the whole cell; the sheets take the outward current at their own
     potential, ``phi_w = phi_P - J h / (2 sigma)``. With both, the Lorentz work
     is exactly minus the dissipation. Outward is negative on the lower wall. A
@@ -1720,7 +1720,7 @@ def advance(
     is ``min(dt, courant_step(velocity, scheme, cfl))``: ``cfl`` is the fraction of the scheme's
     central-transport limit the step is held at, measured as :func:`courant_step` does, by the sum of
     the per-axis maxima of ``|u_j| / dx_j``, so the controlled step never exceeds :func:`courant_step`'s.
-    An open (inflow-outflow) axis is refused: it is marched by :mod:`lmhdx.axial`. With ``dt`` or ``cfl`` a step
+    An open (inflow-outflow) axis is refused: it is marched by :mod:`hartmax.axial`. With ``dt`` or ``cfl`` a step
     that ends non-finite is not taken, and the run holds the last finite state.
     ``statistics=True`` integrates :func:`plane_averages` over the run inside the scan; a previous
     run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are

@@ -10,8 +10,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.core3d import ChannelProblem, duct_problem, step, zero_velocity
-from lmhdx.grid import (
+from hartmax.core3d import ChannelProblem, duct_problem, step, zero_velocity
+from hartmax.grid import (
     CENTER,
     DIRICHLET,
     NEUMANN,
@@ -22,8 +22,8 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.ops import face_gradient
-from lmhdx.steady import momentum_terms, solve_steady_state, steady_residual
+from hartmax.ops import face_gradient
+from hartmax.steady import momentum_terms, solve_steady_state, steady_residual
 from validation.shercliff import flow_rate, hartmann_wall_current, quadrant_flow_rate
 from validation.thermal import h1_series, plate_nusselt
 
@@ -129,11 +129,11 @@ def test_the_steady_solve_reproduces_the_marched_state_far_faster(monkeypatch):
     ``jax.debug.callback`` fires once per execution, inside compiled loops too, so
     the counts are applications and not traces.
     """
-    import lmhdx.core3d
-    import lmhdx.steady
+    import hartmax.core3d
+    import hartmax.steady
 
     projections = [0]
-    project = lmhdx.core3d.project
+    project = hartmax.core3d.project
 
     def bump():
         projections[0] += 1
@@ -142,15 +142,15 @@ def test_the_steady_solve_reproduces_the_marched_state_far_faster(monkeypatch):
         jax.debug.callback(bump)
         return project(*args, **kwargs)
 
-    stage = lmhdx.core3d._advance_momentum
+    stage = hartmax.core3d._advance_momentum
 
     def counted_stage(*args, **kwargs):
         jax.debug.callback(bump)  # one constrained stage, one pressure solve, per marched step
         return stage(*args, **kwargs)
 
-    monkeypatch.setattr(lmhdx.core3d, "project", counted_project)
-    monkeypatch.setattr(lmhdx.core3d, "_advance_momentum", counted_stage)
-    monkeypatch.setattr(lmhdx.steady, "project", counted_project)
+    monkeypatch.setattr(hartmax.core3d, "project", counted_project)
+    monkeypatch.setattr(hartmax.core3d, "_advance_momentum", counted_stage)
+    monkeypatch.setattr(hartmax.steady, "project", counted_project)
 
     problem = _duct(12, 5.0, dt=0.02)
     factorization = problem.factorization()
@@ -252,7 +252,7 @@ def test_the_adjoint_matches_finite_differences(cells, hartmann, conductance):
 @pytest.mark.parametrize("conductance", [0.0, 0.027])
 def test_the_reused_primal_is_the_general_adjoint(monkeypatch, conductance):
     """2b.2: a drive-weighted objective reuses the primal CG solve; the gradients are the general adjoint's."""
-    import lmhdx.steady as steady
+    import hartmax.steady as steady
 
     problem = _duct(24, 100.0, conductance=conductance)
     areas = np.diff(problem.grid.y_faces)[:, None] * np.diff(problem.grid.z_faces)[None, :]
@@ -351,7 +351,7 @@ def test_a_varying_field_certifies_at_the_default_tolerance(hartmann, conductanc
     measured 122 / 794 / 2886 iterations here, with the certificate at 0.90 / 0.60 / 0.81 of its bound;
     the varying-field damping rate of 2b.4 takes them to 83 / 346 / 977.
     """
-    from lmhdx.steady import _norm
+    from hartmax.steady import _norm
 
     problem = _varying_duct(hartmann, conductance)
     solution = solve_steady_state(problem, pseudo_step=1.0e3)
@@ -375,7 +375,7 @@ def test_the_fringe_certifies_at_the_tolerance_rule(hartmann, tolerance):
     iterations, so the budget above Ha 300 keeps 1.9 times headroom. With the varying-field damping rate
     of 2b.4 they take 1361 / 2508 / 3822 iterations.
     """
-    from lmhdx.core3d import fringe_field
+    from hartmax.core3d import fringe_field
 
     duct = duct_problem(hartmann=hartmann, cells=24)
     grid = Grid(uniform_faces(16, -8.0, 8.0), duct.grid.y_faces, duct.grid.z_faces)
@@ -391,14 +391,14 @@ def test_the_fringe_certifies_at_the_tolerance_rule(hartmann, tolerance):
 def test_a_varying_field_takes_the_damped_preconditioner_and_still_converges():
     """The field-line solve is exact only for a uniform axis-aligned field, so a varying one falls back.
 
-    Every component then takes one damped inverse, at the rate of :func:`lmhdx.steady._varying_field_rate`:
+    Every component then takes one damped inverse, at the rate of :func:`hartmax.steady._varying_field_rate`:
     well below the peak ``|B|^2`` (2b.4), and the same for all three, since a damping that differs by
     component reopens the Schur-complement deficit. The operator stays symmetric to the round-off of this
     layer mesh (8e-12 for a uniform field) and CG certifies the solve at the default tolerance, which took
     1e-8 before #145.
     """
-    from lmhdx.poisson import FastDiagonalHelmholtz
-    from lmhdx.steady import _projection_solves, _varying_field_rate
+    from hartmax.poisson import FastDiagonalHelmholtz
+    from hartmax.steady import _projection_solves, _varying_field_rate
 
     problem = _varying_duct()
     solves = _projection_solves(problem, 1.0e3)
@@ -447,8 +447,8 @@ def test_the_adjoint_matches_finite_differences_in_a_varying_field(hartmann):
 
 def _random_velocity(problem: ChannelProblem, seed: int):
     """A random velocity with no constraint imposed: wall faces and periodic copies are free."""
-    from lmhdx.core3d import velocity_offset
-    from lmhdx.grid import Field
+    from hartmax.core3d import velocity_offset
+    from hartmax.grid import Field
 
     keys = jax.random.split(jax.random.PRNGKey(seed), 3)
     return tuple(
@@ -464,8 +464,8 @@ def _random_velocity(problem: ChannelProblem, seed: int):
 
 
 def _face_volume_inner(problem: ChannelProblem, left, right) -> float:
-    from lmhdx.core3d import velocity_condition
-    from lmhdx.ops import face_inner_product
+    from hartmax.core3d import velocity_condition
+    from hartmax.ops import face_inner_product
 
     return sum(
         float(face_inner_product(a, b, axis, velocity_condition(problem.conditions, axis)))
@@ -475,7 +475,7 @@ def _face_volume_inner(problem: ChannelProblem, left, right) -> float:
 
 def _stokes_operator_samples(problem: ChannelProblem):
     """Return <v, A u>, <u, A v> and <u, A u> for two random divergence-free velocities."""
-    from lmhdx.core3d import project
+    from hartmax.core3d import project
 
     factorization = problem.factorization()
     rest = steady_residual(zero_velocity(problem), problem, factorization)
@@ -511,8 +511,8 @@ def test_the_conjugate_gradient_preconditioner_is_symmetric_positive_definite():
     inverse asymmetric by 2.7e-2 on a 24-cube Ha 20 duct, and CG took 320
     iterations instead of 119.
     """
-    from lmhdx.core3d import project
-    from lmhdx.steady import _orthogonal_projection, _preconditioner, _projection_solves
+    from hartmax.core3d import project
+    from hartmax.steady import _orthogonal_projection, _preconditioner, _projection_solves
 
     problem = _extruded(duct_problem(hartmann=100.0, cells=24), 4, 100.0, 24)
     factorization = problem.factorization()
@@ -535,7 +535,7 @@ def test_the_conjugate_gradient_preconditioner_is_symmetric_positive_definite():
 
 def _conjugate_gradient_iterations(problem: ChannelProblem, solves) -> int:
     """CG iterations of the insulating steady solve from rest, with the given projection-step solves."""
-    from lmhdx.steady import _orthogonal_projection, _preconditioner, _stokes_limit_root
+    from hartmax.steady import _orthogonal_projection, _preconditioner, _stokes_limit_root
 
     factorization = problem.factorization()
     precond = _preconditioner(problem, factorization, solves(problem, 1.0e3), 1.0e3)
@@ -556,7 +556,7 @@ def test_field_lines_cut_the_iterations_where_the_layers_are_thin(hartmann, cell
     Round-off in the secondary components seeds part of the count, hence ~60 % headroom; the
     1.10b parity gate is 300 at Ha 1000.
     """
-    from lmhdx.steady import _isotropic_viscous, _projection_solves
+    from hartmax.steady import _isotropic_viscous, _projection_solves
 
     problem = duct_problem(hartmann=hartmann, cells=cells)
     lines = _conjugate_gradient_iterations(problem, _projection_solves)
@@ -567,14 +567,14 @@ def test_field_lines_cut_the_iterations_where_the_layers_are_thin(hartmann, cell
 
 def test_field_lines_invert_the_fully_developed_operator_on_a_uniform_mesh():
     """On a uniform mesh the induction form is the discrete operator: 3 iterations at Ha 300, 218 damped."""
-    from lmhdx.steady import _projection_solves
+    from hartmax.steady import _projection_solves
 
     assert _conjugate_gradient_iterations(_duct(24, 300.0), _projection_solves) <= 5
 
 
 def test_field_line_inverses_match_the_banded_solve(monkeypatch):
     """The GPU applies each line's velocity-block inverse; the banded substitutions agree, as do the pullbacks."""
-    from lmhdx import steady
+    from hartmax import steady
 
     problem = _extruded(duct_problem(hartmann=10.0, cells=16), 3, 10.0, 16)
     monkeypatch.setattr(steady, "_LINE_INVERSE_BACKENDS", (jax.default_backend(),))
@@ -650,10 +650,10 @@ def test_the_stokes_operator_is_symmetric_on_a_layer_mesh(conductance):
 def test_the_stokes_operator_stays_symmetric_in_a_varying_field(conductance):
     """Plan step 1.9a: the ANL fringe and its solenoidal pair on a layer mesh, so conjugate gradients still apply.
 
-    Without the wall-face closure of :func:`lmhdx.core3d.electric_state` a thin wall's half-cell current
+    Without the wall-face closure of :func:`hartmax.core3d.electric_state` a thin wall's half-cell current
     pushed on the fringe's ``B_x`` with no electromotive force to match: 1.0e-6 asymmetric at Ha 20.
     """
-    from lmhdx.core3d import fringe_field
+    from hartmax.core3d import fringe_field
 
     duct = duct_problem(hartmann=100.0, cells=32, wall_conductance=conductance)
     grid = Grid(uniform_faces(8, -6.0, 6.0), duct.grid.y_faces, duct.grid.z_faces)
@@ -687,7 +687,7 @@ def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
 
 
 def test_a_failed_tangent_solve_is_rejected_eagerly_and_under_jit():
-    from lmhdx.steady import _krylov, _tangent_solve
+    from hartmax.steady import _krylov, _tangent_solve
 
     def solve(rhs):
         return _krylov(jnp.zeros_like, rhs)
@@ -807,7 +807,7 @@ def test_the_steady_state_closes_its_mechanical_power_balance():
     is the residual of the steady solve projected onto the velocity itself: an
     independent reading of the same claim, in energy rather than in momentum.
     """
-    from lmhdx.core3d import energy_budget
+    from hartmax.core3d import energy_budget
 
     for conductance in (0.0, 0.027):
         problem = _duct(32, 20.0, ratio=1.35, conductance=conductance)
@@ -819,8 +819,8 @@ def test_the_steady_state_closes_its_mechanical_power_balance():
 
 def test_a_new_field_on_the_same_mesh_reuses_the_compiled_solve(monkeypatch):
     """2b.1: the arrays a solve closes over are arguments, so one executable serves every field."""
-    import lmhdx._programs as _programs
-    import lmhdx.steady as steady
+    import hartmax._programs as _programs
+    import hartmax.steady as steady
 
     # In-process sharing only: what earlier processes stored in the cache directory is not read.
     monkeypatch.setattr(_programs, "_store_path", lambda key, suffix: None)
@@ -852,8 +852,8 @@ def test_a_new_mesh_of_a_known_shape_is_solved_without_a_trace(monkeypatch, cond
     Each Hartmann number clusters its own mesh, so the grid metric, the field and every
     factorization differ; they are built on the host and passed to the shape's program.
     """
-    import lmhdx._programs as _programs
-    import lmhdx.steady as steady
+    import hartmax._programs as _programs
+    import hartmax.steady as steady
 
     # In-process sharing only: what earlier processes stored in the cache directory is not read.
     monkeypatch.setattr(_programs, "_store_path", lambda key, suffix: None)
@@ -883,11 +883,11 @@ def test_a_new_mesh_of_a_known_shape_is_solved_without_a_trace(monkeypatch, cond
 _PROCESS = """
 import json, sys
 import jax, jax.numpy as jnp
-import lmhdx
-lmhdx.enable_x64()
+import hartmax
+hartmax.enable_x64()
 jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
-from lmhdx import _programs, steady
-from lmhdx.core3d import duct_problem
+from hartmax import _programs, steady
+from hartmax.core3d import duct_problem
 traces = []
 original = steady.solve_steady_state
 steady.solve_steady_state = lambda *a, **k: traces.append(1) or original(*a, **k)
@@ -915,7 +915,7 @@ def test_a_known_shape_is_solved_in_a_new_process_without_a_trace(tmp_path):
     environment = {**os.environ, "JAX_PLATFORMS": "cpu"}
     # Either variable may name the cache; a runner that sets JAX's own would otherwise win.
     environment.update(
-        LMHDX_COMPILATION_CACHE=str(tmp_path),
+        HARTMAX_COMPILATION_CACHE=str(tmp_path),
         JAX_COMPILATION_CACHE_DIR=str(tmp_path),
         JAX_ENABLE_COMPILATION_CACHE="true",
     )
@@ -931,7 +931,7 @@ def test_a_known_shape_is_solved_in_a_new_process_without_a_trace(tmp_path):
         return json.loads(completed.stdout.strip().splitlines()[-1])
 
     first = process(20.0, 30.0)
-    shutil.rmtree(tmp_path / "lmhdx_shapes")
+    shutil.rmtree(tmp_path / "hartmax_shapes")
     process(20.0, 30.0)
     third = process(30.0)
     assert third["traces"] == 0
@@ -949,8 +949,8 @@ def test_a_program_stored_on_another_cpu_is_never_loaded(monkeypatch, tmp_path):
     """
     import pickle
 
-    import lmhdx._programs as _programs
-    import lmhdx.steady as steady
+    import hartmax._programs as _programs
+    import hartmax.steady as steady
 
     previous = jax.config.jax_compilation_cache_dir
     jax.config.update("jax_compilation_cache_dir", str(tmp_path))
@@ -961,7 +961,7 @@ def test_a_program_stored_on_another_cpu_is_never_loaded(monkeypatch, tmp_path):
         steady._program.cache_clear()
         for problem in problems[:2]:
             steady.solve_compiled(problem)
-        programs = sorted((tmp_path / "lmhdx_shapes").glob("*.program"))
+        programs = sorted((tmp_path / "hartmax_shapes").glob("*.program"))
         assert programs
         for path in programs:
             _, *payload = pickle.loads(path.read_bytes())
@@ -1017,10 +1017,10 @@ def test_the_shared_program_holds_no_value_of_the_problem(family):
 
     A number or an array of one problem left in the trace would change the lowered text
     and give every later problem that problem's value; the fingerprint is that text.
-    The program is that of :func:`lmhdx.steady.solve_compiled`.
+    The program is that of :func:`hartmax.steady.solve_compiled`.
     """
-    import lmhdx._programs as _programs
-    import lmhdx.steady as steady
+    import hartmax._programs as _programs
+    import hartmax.steady as steady
 
     build, arguments, values = steady._solve_program, (), ()
     first, *problems = (_FAMILIES[family](hartmann) for hartmann in (20.0, 30.0, 45.0))
@@ -1049,7 +1049,7 @@ def test_the_shared_program_holds_no_value_of_the_problem(family):
 @pytest.mark.parametrize("conductance", [0.0, 0.027])
 def test_the_residual_at_rest_is_the_projected_drive_exactly(conductance):
     """The solve's starting residual skips the operator; it must be the full residual bit for bit."""
-    from lmhdx.steady import _rest_residual
+    from hartmax.steady import _rest_residual
 
     problem = _duct(24, 20.0, conductance=conductance)
     factorization = problem.factorization()
@@ -1062,7 +1062,7 @@ def test_the_residual_at_rest_is_the_projected_drive_exactly(conductance):
 
 def test_a_solve_from_rest_traces_the_operator_twice(monkeypatch):
     """Once in the CG iteration and once to certify the root: not at rest, nor on CG's zero start."""
-    import lmhdx.steady as steady
+    import hartmax.steady as steady
 
     calls = []
     original = steady.steady_residual
@@ -1085,7 +1085,7 @@ _WRAP, _WALL = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
 def _developed_duct(
     cells: int, aspect: float = 1.0, hartmann: float = 0.0, walls: str = "temperature", **extra
 ):
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     faces = (uniform_faces(cells, -1.0, 1.0), uniform_faces(round(cells * aspect), -aspect, aspect))
     flow = ChannelProblem(
@@ -1103,7 +1103,7 @@ def _developed_duct(
 
 
 def _developed(thermal, velocity=None, source: float = 0.0, **options):
-    from lmhdx.thermal import developed_heat
+    from hartmax.thermal import developed_heat
 
     flow = thermal.flow
     velocity = solve_steady_state(flow).velocity if velocity is None else velocity
@@ -1178,7 +1178,7 @@ def test_the_developed_heat_balance_closes(walls):
 
 def test_the_developed_nusselt_number_differentiates_through_the_flow():
     """d Nu / d(field scale) through the steady solve's implicit derivative, against central differences."""
-    from lmhdx.thermal import developed_heat
+    from hartmax.thermal import developed_heat
 
     thermal = _developed_duct(16, hartmann=10.0, joule_heating=False)
     heat = Field(jnp.zeros(thermal.flow.grid.shape), (CENTER,) * 3, thermal.flow.grid)
@@ -1198,8 +1198,8 @@ def test_the_developed_nusselt_number_differentiates_through_the_flow():
 def test_the_developed_duct_compiles_whole_and_forms_no_current_without_joule_heat(monkeypatch):
     """One jit over the whole result, new source and velocity values reusing it, within 1e-12 of the eager result;
     with Joule heat off no current is formed, and the result is exactly a field-free flow's with it on."""
-    import lmhdx.thermal
-    from lmhdx.thermal import developed_heat
+    import hartmax.thermal
+    from hartmax.thermal import developed_heat
 
     thermal = _developed_duct(8, hartmann=10.0, walls="heat_flux")
     grid, velocity = thermal.flow.grid, solve_steady_state(thermal.flow).velocity
@@ -1220,8 +1220,8 @@ def test_the_developed_duct_compiles_whole_and_forms_no_current_without_joule_he
                 1.0, float(jnp.max(jnp.abs(expected)))
             )
     assert len(traces) == 1
-    calls, currents = [], lmhdx.thermal.face_currents
-    monkeypatch.setattr(lmhdx.thermal, "face_currents", lambda *args: calls.append(1) or currents(*args))
+    calls, currents = [], hartmax.thermal.face_currents
+    monkeypatch.setattr(hartmax.thermal, "face_currents", lambda *args: calls.append(1) or currents(*args))
     off = developed_heat(dataclasses.replace(thermal, joule_heating=False), velocity, heat)
     assert not calls
     fieldless = dataclasses.replace(
@@ -1235,7 +1235,7 @@ def test_the_developed_duct_compiles_whole_and_forms_no_current_without_joule_he
 
 
 def test_developed_heat_refuses_an_ill_posed_duct():
-    from lmhdx.thermal import ThermalProblem, developed_heat
+    from hartmax.thermal import ThermalProblem, developed_heat
 
     flux = _developed_duct(8, walls="heat_flux")
     heat = Field(jnp.zeros(flux.flow.grid.shape), (CENTER,) * 3, flux.flow.grid)
@@ -1305,7 +1305,7 @@ def test_the_figure_references_meet_their_tables_and_limits():
 def _plates(cells: int, hartmann: float):
     """Plates at ``y = +-1`` each taking in a unit heat flux, insulated ``z`` ends one cell apart, carrying the
     analytical Hartmann velocity as each cell's mean of ``f_H`` (from ``F_H``): no MHD solve."""
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     y = uniform_faces(cells, -1.0, 1.0)
     flow = ChannelProblem(
@@ -1373,7 +1373,7 @@ def test_the_uniform_wall_temperature_nusselt_number_meets_its_exact_and_spectra
     converges at second order to the Chebyshev value 2.97753; its Richardson value is within 1e-4 of it, and
     within 0.1 % of Shah & London's 2.976. Compiled whole, it equals the eager result.
     """
-    from lmhdx.thermal import developed_wall_temperature
+    from hartmax.thermal import developed_wall_temperature
 
     square = []
     for cells in (16, 32, 64):
@@ -1408,7 +1408,7 @@ def test_the_uniform_wall_temperature_nusselt_number_meets_its_exact_and_spectra
 def test_plates_at_one_wall_temperature_reach_the_spectral_nusselt_number(hartmann):
     """Plates held at one temperature, insulated ends one cell apart, carrying the cell means of the analytical
     Hartmann velocity: ``4 Lambda`` converges at second order to the Chebyshev value (7.54070 at Ha 0)."""
-    from lmhdx.thermal import developed_wall_temperature, thermal_boundary
+    from hartmax.thermal import developed_wall_temperature, thermal_boundary
 
     errors = []
     for cells in (32, 64, 128):
@@ -1432,7 +1432,7 @@ def test_the_uniform_wall_temperature_nusselt_number_differentiates_through_the_
     converged solve. It meets central differences at two steps; its Taylor remainder falls at second order; a
     tighter tolerance gives the same gradient, and a finer mesh its own central difference. In the velocity, the
     JVP equals the VJP's dot product. The profile is returned without a gradient."""
-    from lmhdx.thermal import developed_wall_temperature
+    from hartmax.thermal import developed_wall_temperature
 
     def result(scale, cells=16, **options):
         thermal = _developed_duct(cells, hartmann=10.0)
@@ -1473,7 +1473,7 @@ def test_the_inverse_iteration_stops_on_its_tolerance_and_reports_where_it_stopp
     converged and its eigenvalue and Nusselt number are NaN. So is it for a flow that is not the reduction's
     forward throughflow, certified on the raw velocity: one cell backward, the whole flow reversed (its speeds
     over its mean are positive too), no flow, a transverse velocity, or two axial faces that differ."""
-    from lmhdx.thermal import developed_wall_temperature
+    from hartmax.thermal import developed_wall_temperature
 
     for cells, aspect, most in ((16, 1.0, 20), (64, 0.125, 200)):
         thermal = _developed_duct(cells, aspect)
@@ -1522,14 +1522,14 @@ def test_the_spectral_nusselt_reference_meets_the_exact_series():
 
 
 def test_the_mhd_nusselt_numbers_meet_the_spectral_solve_at_one_point():
-    """docs/validation/mhd_nusselt.md at one point: LMhdX on 48 cells at Ha 10 against
+    """docs/validation/mhd_nusselt.md at one point: HARTMAX on 48 cells at Ha 10 against
     ``validation.shercliff.developed_nusselt``, within 0.3 % in H1, H2 and T (0.06 % on the page's 128 cells). The
     record's stored spectral values are the function's, to their six digits, and provenance holds its SHA-256."""
     import hashlib
     import json
     from pathlib import Path
 
-    from validation.mhd_nusselt import READINGS, lmhdx_nusselt
+    from validation.mhd_nusselt import READINGS, hartmax_nusselt
     from validation.shercliff import developed_nusselt
 
     stored = json.loads(READINGS.read_text())["spectral"]
@@ -1538,7 +1538,7 @@ def test_the_mhd_nusselt_numbers_meet_the_spectral_solve_at_one_point():
     assert entry["sha256"] == hashlib.sha256(READINGS.read_bytes()).hexdigest(), (
         "the record changed; provenance not"
     )
-    for heating, value in lmhdx_nusselt(10.0, cells=48).items():
+    for heating, value in hartmax_nusselt(10.0, cells=48).items():
         reference = developed_nusselt(10.0, 48, heating=heating)
         assert stored[heating][stored["hartmann"].index(10.0)] == pytest.approx(reference, rel=2e-6), heating
         assert value == pytest.approx(reference, rel=3e-3), heating
@@ -1547,7 +1547,7 @@ def test_the_mhd_nusselt_numbers_meet_the_spectral_solve_at_one_point():
 def test_the_uniform_wall_temperature_refuses_an_ill_posed_duct():
     """No wall at a temperature, walls at different temperatures, or a wall taking in heat: not the T condition.
     Nor a tolerance that is not positive and finite, or an iteration bound that is not a positive integer."""
-    from lmhdx.thermal import developed_wall_temperature, thermal_boundary
+    from hartmax.thermal import developed_wall_temperature, thermal_boundary
 
     thermal = _developed_duct(8)
     velocity, held = _uniform_flow(thermal), thermal_boundary("temperature")
@@ -1573,8 +1573,8 @@ def test_the_uniform_wall_temperature_refuses_an_ill_posed_duct():
 def _pipe(radial: int, *, slug: bool = False, wall: str = "heat_flux"):
     """A pipe of unit radius carrying the package's Poiseuille flow (or a uniform one), its wall taking in a
     unit heat flux or held at one temperature; no Joule heat."""
-    from lmhdx.pipe import pipe_problem, solve_pipe
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.pipe import pipe_problem, solve_pipe
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     problem = pipe_problem(hartmann=0.0, radial=radial, azimuthal=16)
     flow = ChannelProblem(problem.grid, (_WALL, _WRAP, _WRAP))
@@ -1609,7 +1609,7 @@ def test_the_developed_pipe_meets_its_exact_nusselt_numbers():
     on slug flow. Each converges at second order, within 0.1 % on 64 radial cells."""
     from scipy.special import jn_zeros
 
-    from lmhdx.thermal import developed_heat, developed_wall_temperature
+    from hartmax.thermal import developed_heat, developed_wall_temperature
 
     cases = {
         ("heat_flux", False): 48.0 / 11.0,
@@ -1646,9 +1646,9 @@ def test_the_pipe_snippet_runs_as_written():
 
 def test_a_pipe_steps_no_time_and_forms_no_current_of_its_own():
     """A polar grid serves the developed solves only: the time step, its validation and its state
-    refuse it, and Joule heat is refused there, since a pipe's currents come from lmhdx.pipe. Compiled whole, the
+    refuse it, and Joule heat is refused there, since a pipe's currents come from hartmax.pipe. Compiled whole, the
     pipe equals the eager result."""
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalState,
         build_thermal_step,
         developed_heat,
@@ -1678,7 +1678,7 @@ def test_a_pipe_steps_no_time_and_forms_no_current_of_its_own():
 def test_developed_inputs_are_checked_against_the_reduction():
     """D03: one axial cell; a single throughflow above a volume-rate tolerance; no transverse or reversed velocity
     beyond a speed; and a flow that stops gives NaN rather than a division by zero."""
-    from lmhdx.thermal import ThermalProblem, developed_heat, validate_developed_inputs
+    from hartmax.thermal import ThermalProblem, developed_heat, validate_developed_inputs
 
     thermal = _developed_duct(8, walls="heat_flux")
     grid, velocity = thermal.flow.grid, _uniform_flow(thermal)  # flow rate 4 through the 2 x 2 section
@@ -1726,7 +1726,7 @@ def test_developed_inputs_are_checked_against_the_reduction():
 
 
 def _insulated(thermal):
-    from lmhdx.thermal import thermal_boundary
+    from hartmax.thermal import thermal_boundary
 
     insulated = thermal_boundary("heat_flux", conductivity=1.0)
     return dataclasses.replace(thermal, thermal_conditions=(_WRAP, insulated, insulated))
@@ -1735,7 +1735,7 @@ def _insulated(thermal):
 def test_a_fine_section_does_not_resolve_its_own_rounding():
     """Heat crossing a 200-cell section leaves a wall-to-bulk difference of rounding, about 1e-13: still NaN, since
     the threshold grows with the solve's conditioning, ``(L/h)^2``; a fixed ``64 eps`` called it resolved."""
-    from lmhdx.thermal import thermal_boundary
+    from hartmax.thermal import thermal_boundary
 
     thermal = _insulated(_developed_duct(200, walls="heat_flux", joule_heating=False))  # no field: no current
     crossing = thermal_boundary("heat_flux", -1.0, 1.0, conductivity=1.0)
@@ -1750,7 +1750,7 @@ def test_the_nusselt_number_is_defined_only_where_its_temperature_difference_is_
     """D05: a zero wall flux gives 0; a difference cancelled to rounding is NaN with the temperature and balance valid,
     whether nothing heats the walls or heat crosses the duct from wall to wall (``theta = -y``); reversing every heat
     flow keeps Nu; with a source too it is an apparent, different, finite number."""
-    from lmhdx.thermal import thermal_boundary
+    from hartmax.thermal import thermal_boundary
 
     thermal = _developed_duct(16, walls="heat_flux")  # a unit flux in through every wall
     adiabatic, poiseuille = _insulated(thermal), solve_steady_state(thermal.flow).velocity
@@ -1782,8 +1782,8 @@ def test_the_nusselt_number_is_defined_only_where_its_temperature_difference_is_
 def test_the_anchored_peaks_are_physical_temperatures_whatever_the_gauge():
     """D04: ``T_in + gamma x + theta - theta_b`` at the end ``gamma`` rises toward; ``theta + 7``, as valid a solution,
     gives the same peaks to 1e-12, and a cooled duct peaks at its inlet."""
-    from lmhdx.ops import laplacian
-    from lmhdx.thermal import thermal_boundary
+    from hartmax.ops import laplacian
+    from hartmax.thermal import thermal_boundary
 
     thermal = _developed_duct(16, walls="heat_flux")
     velocity = solve_steady_state(thermal.flow).velocity
@@ -1855,8 +1855,8 @@ def test_the_developed_temperature_scales_with_its_source_and_with_the_flow():
 
 def _heated_hunt_duct():
     """Plan step 5.3's heated Hunt duct, its start on the steady open-duct flow and no heat source."""
-    from lmhdx.axial import open_duct, solve_open_duct
-    from lmhdx.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
+    from hartmax.axial import open_duct, solve_open_duct
+    from hartmax.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
 
     grid = Grid(uniform_faces(16, 0.0, 8.0), uniform_faces(12, -1.0, 1.0), uniform_faces(12, -1.0, 1.0))
     base = ChannelProblem(
@@ -1881,7 +1881,7 @@ def test_a_heated_hunt_duct_balances_its_enthalpy():
     unit heat flux, and the Joule heat of the current. The outlet takes out what the flow carries; by the
     end the duct is steady and the enthalpy leaving is the Joule heat plus the net wall heat.
     """
-    from lmhdx.thermal import advance_thermal, build_thermal_step, validate_thermal_inputs
+    from hartmax.thermal import advance_thermal, build_thermal_step, validate_thermal_inputs
 
     thermal, state, heat = _heated_hunt_duct()
     validate_thermal_inputs(thermal, state, heat, divergence_tolerance=1e-6)
@@ -1910,7 +1910,7 @@ def test_an_evolving_heated_hunt_duct_carries_the_held_flows_heat_without_buoyan
     """5.4d: the same heated duct with its flow evolving rather than held, from the steady state and with no
     buoyancy. The flow keeps the steady solve's state, so the heat is the held flow's to 1e-9, with the inlet
     profile held, mass conserved and the ledger closed every step."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, state, heat = _heated_hunt_duct()
     held, held_history = advance_thermal(
@@ -1937,12 +1937,12 @@ def test_an_evolving_heated_hunt_duct_carries_the_held_flows_heat_without_buoyan
 
 
 def test_solve_runs_a_heated_open_duct_with_its_flow_evolving():
-    """5.4d through lmhdx.solve: a ThermalProblem on an open duct starts on solve_open_duct's flow ("steady") and
+    """5.4d through hartmax.solve: a ThermalProblem on an open duct starts on solve_open_duct's flow ("steady") and
     evolves it as the thermal step does; from rest it starts on the inlet profile carried along the duct, which
     is divergence free, so the run is accepted."""
-    from lmhdx import Solver, solve
-    from lmhdx.axial import station_flow_rates
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax import Solver, solve
+    from hartmax.axial import station_flow_rates
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, state, heat = _heated_hunt_duct()
     direct, _ = advance_thermal(build_thermal_step(thermal, dtype=jnp.float64), state, heat, 20)
@@ -1963,8 +1963,8 @@ def test_a_stratified_open_duct_at_rest_stays_at_rest_under_its_hydrostatic_outl
     walls held at 0.5 and 1.5 and gravity down. Its outlet holds the hydrostatic pressure of its last layer, so the
     fluid stays at rest to round-off and the temperature with it; held at p = 0 instead, the same outlet starts a
     flow in one step."""
-    from lmhdx.core3d import _advance_momentum
-    from lmhdx.thermal import (
+    from hartmax.core3d import _advance_momentum
+    from hartmax.thermal import (
         ThermalProblem,
         _buoyancy,
         _outlet_hydrostatic,
@@ -2012,7 +2012,7 @@ def _disturbed_stratification(length: float, axis: str, dt: float = 0.02):
     the periodic y (one cell), and a warm Gaussian blob at mid-length; along x either open, with no inflow and the
     background at the inlet, or periodic. Returns the thermal problem, its start, the heat source and the
     background temperature."""
-    from lmhdx.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
 
     nu = kappa = 0.02
     grid = Grid(
@@ -2051,8 +2051,8 @@ def test_a_buoyant_disturbance_in_an_open_duct_decays_to_rest():
     """5.4d decay: a warm blob in a stably stratified open duct with no inflow raises internal waves that viscosity,
     the field and conduction damp. The disturbance's energy, kinetic plus available potential
     (beta g / 2 dT/dz) int (T - T_b)^2, falls at every one of 1000 steps, 100-fold by t = 20."""
-    from lmhdx.core3d import kinetic_energy
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.core3d import kinetic_energy
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, state, heat, background = _disturbed_stratification(4.0, "open")
     volumes = np.prod(
@@ -2073,7 +2073,7 @@ def test_far_from_its_ends_an_open_duct_decays_a_buoyant_disturbance_as_a_period
     """5.4d decay: the same blob in the middle of a duct open along x and of the same duct periodic along x. At
     t = 4 their temperatures within 2 of the middle differ by the ends' effect alone, which falls from 1.6e-3 of
     the disturbance at a length of 8 to 8e-9 at 16: the inlet and the hydrostatic outlet act only near the ends."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     gaps = []
     for length in (8.0, 16.0):
@@ -2092,8 +2092,8 @@ def test_a_buoyant_heated_hunt_duct_evolves_and_balances_its_heat():
     """5.4d: the heated duct of 5.3, heated from below with gravity down, its flow free to move: buoyancy moves
     it off the steady solve's state while the inlet profile, the throughflow at every station, mass and the
     heat ledger hold every step."""
-    from lmhdx.axial import station_flow_rates
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.axial import station_flow_rates
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, state, heat = _heated_hunt_duct()
     buoyant = dataclasses.replace(thermal, expansion_coefficient=0.05, gravity=(0.0, 0.0, -1.0))
@@ -2125,8 +2125,8 @@ def test_a_buoyant_heated_hunt_duct_evolves_and_balances_its_heat():
 def _heated_with_buffer(buffer: float):
     """Step 5.3's Hunt duct (Ha 20, c 0.05), heated from below over x < 8 with gravity down (beta 0.05), then an
     unheated outlet buffer of ``buffer``; its start on the steady open-duct flow, no heat source."""
-    from lmhdx.axial import open_duct, solve_open_duct
-    from lmhdx.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
+    from hartmax.axial import open_duct, solve_open_duct
+    from hartmax.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
 
     length = 8.0 + buffer
     grid = Grid(
@@ -2152,7 +2152,7 @@ def _heated_with_buffer(buffer: float):
 
 
 def _marched_with_buffer(buffer: float, dt: float, time: float):
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, start, heat = _heated_with_buffer(buffer)
     thermal = dataclasses.replace(thermal, flow=dataclasses.replace(thermal.flow, dt=dt))
@@ -2195,7 +2195,7 @@ def _convecting_layer(ratio: float, axis: str, length: float, outlet_backflow: s
     at ``ratio`` times Chandrasekhar's critical Rayleigh number 1707.76 (gap 2), along x open with no inflow and the
     conduction profile at the inlet, or periodic; started on the conduction profile and a roll of the critical
     wavenumber of ``amplitude``."""
-    from lmhdx.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
 
     nu = kappa = 0.1
     grid = Grid(
@@ -2231,8 +2231,8 @@ def _convecting_layer(ratio: float, axis: str, length: float, outlet_backflow: s
 
 def _growth_rate(ratio: float, axis: str, length: float) -> float:
     """The disturbance's amplitude growth rate from its kinetic energy over 30 <= t <= 200, still linear."""
-    from lmhdx.core3d import kinetic_energy
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.core3d import kinetic_energy
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     thermal, state, heat, _ = _convecting_layer(ratio, axis, length)
     step = build_thermal_step(thermal, dtype=jnp.float64)
@@ -2269,9 +2269,9 @@ def test_buoyant_onset_in_an_open_duct_is_where_the_periodic_duct_has_it():
 def test_flow_returning_through_an_evolving_outlet_is_flagged_or_brought_in_from_the_reservoir():
     """5.4d recirculation: convection rolls at 1.5 Ra_c in an open duct with no inflow cross its outlet, half of
     its area returning. Under outlet_backflow="error" the step marks the boundary invalid exactly where the flow
-    returns (lmhdx.solve's Output rejects such a chunk); under "reservoir_flux" the returning faces bring in the
+    returns (hartmax.solve's Output rejects such a chunk); under "reservoir_flux" the returning faces bring in the
     reservoir, here the conduction profile, the boundary stays valid, and the ledger closes every step."""
-    from lmhdx.thermal import advance_thermal, build_thermal_step
+    from hartmax.thermal import advance_thermal, build_thermal_step
 
     for policy in ("error", "reservoir_flux"):
         thermal, start, heat, conduction = _convecting_layer(1.5, "open", 8.0, policy, amplitude=1e-2)
@@ -2310,8 +2310,8 @@ def _manufactured_open_duct_errors(cells: int, momentum: str, heat: str) -> tupl
     then zero, as p = (2 - x)(1 + 0.3 z) is. The momentum force (through ``force``) and the heat source are the
     residuals of the steady equations, from automatic differentiation; the run marches to its steady state.
     """
-    from lmhdx.core3d import zero_velocity
-    from lmhdx.thermal import (
+    from hartmax.core3d import zero_velocity
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -2552,7 +2552,7 @@ def test_case_1_takes_the_specified_heat_and_flow_and_gives_every_figure():
     with its flux."""
     import json
 
-    from lmhdx.thermal import build_thermal_step
+    from hartmax.thermal import build_thermal_step
     from validation import mistrangelo
     from validation import mistrangelo_duct as duct
 
@@ -2730,7 +2730,7 @@ def test_case_2_s_reported_figures_follow_the_record():
 def test_the_edge_study_s_faces_refine_both_ends_of_the_heated_zone():
     """``edge_faces`` puts faces on the heated zone's ends with cells of ``fine`` either side, grows them by at most
     the ratio up to the core's spacing, and keeps the buffers; ``case1(edge_spacing=)`` builds on them."""
-    from lmhdx.axial import axial_faces
+    from hartmax.axial import axial_faces
     from validation import mistrangelo_duct as duct
 
     plain = axial_faces(-1.5, 1.5, (-1.0, 1.0), 0.004)

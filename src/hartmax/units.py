@@ -1,6 +1,6 @@
 """Material and nondimensional relations: Hartmann, Reynolds and interaction numbers, wall conductance ratios and wall stacks.
 
-:class:`WallLayer` is one solid layer of a wall stack; ``Wall(layers=...)`` of :mod:`lmhdx.problem` resolves a
+:class:`WallLayer` is one solid layer of a wall stack; ``Wall(layers=...)`` of :mod:`hartmax.problem` resolves a
 stack in cells, and the ratios here reduce it to a thin-wall conductance for ``duct(..., wall_conductance=c)``.
 """
 

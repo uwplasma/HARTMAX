@@ -83,10 +83,10 @@ def table_i_flow_rate(
     """
     import numpy as np
 
-    from lmhdx import enable_x64
-    from lmhdx.core3d import ChannelProblem
-    from lmhdx.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-    from lmhdx.steady import solve_steady_state
+    from hartmax import enable_x64
+    from hartmax.core3d import ChannelProblem
+    from hartmax.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+    from hartmax.steady import solve_steady_state
 
     enable_x64()
     wall = BoundaryCondition("neumann")
@@ -120,11 +120,13 @@ def _campaign():
 
     import numpy as np
 
-    from lmhdx.pipe import PipeProblem, flow_rate, pipe_grid, solve_pipe
+    from hartmax.pipe import PipeProblem, flow_rate, pipe_grid, solve_pipe
     from validation.coreflow import CoreFlow
 
     table = tomllib.loads(
-        files("lmhdx").joinpath("data/benchmarks/references/samper-table-i.toml").read_text(encoding="utf-8")
+        files("hartmax")
+        .joinpath("data/benchmarks/references/samper-table-i.toml")
+        .read_text(encoding="utf-8")
     )
     for case in sorted(table["cases"], key=lambda c: (c["hartmann_number"], c["hartmann_wall_conductance"])):
         hartmann, conductance = case["hartmann_number"], case["hartmann_wall_conductance"]

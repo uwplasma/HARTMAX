@@ -12,15 +12,15 @@ import jax
 import numpy as np
 import pytest
 
-import lmhdx
-from lmhdx import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
-from lmhdx.cli import main
-from lmhdx.config import dumps, load, upgrade
-from lmhdx.fields import Fringe, Func, Table
-from lmhdx.grid import Grid, axis
-from lmhdx.output import Output, Start
-from lmhdx.problem import channel, channel_kernel, fringe_duct, pipe, q2d
-from lmhdx.units import WallLayer
+import hartmax
+from hartmax import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from hartmax.cli import main
+from hartmax.config import dumps, load, upgrade
+from hartmax.fields import Fringe, Func, Table
+from hartmax.grid import Grid, axis
+from hartmax.output import Output, Start
+from hartmax.problem import channel, channel_kernel, fringe_duct, pipe, q2d
+from hartmax.units import WallLayer
 from validation.shercliff import flow_rate
 
 pytestmark = pytest.mark.numerical  # the api shard runs in the regression tier
@@ -163,7 +163,7 @@ def test_the_heated_duct_example_is_the_python_problem_and_solves_bit_for_bit():
         and case.solver == Solver(dt=2.0e-3, steps=40)
         and case.name == "heated_duct"
     )
-    found, expected = lmhdx.solve(case), lmhdx.solve(_heated(), Solver(dt=2.0e-3, steps=40))
+    found, expected = hartmax.solve(case), hartmax.solve(_heated(), Solver(dt=2.0e-3, steps=40))
     assert _same(
         (found.temperature, found.velocity, found.history),
         (expected.temperature, expected.velocity, expected.history),
@@ -172,7 +172,7 @@ def test_the_heated_duct_example_is_the_python_problem_and_solves_bit_for_bit():
 
 def test_a_file_solves_as_the_python_problem_does(tmp_path):
     case = load(_write(tmp_path, '[problem]\npreset = "duct"\nha = 20\ncells = 24\n'))
-    found, expected = lmhdx.solve(case), lmhdx.solve(duct(20, 24))
+    found, expected = hartmax.solve(case), hartmax.solve(duct(20, 24))
     assert _same(
         (found.velocity, found.pressure, found.potential),
         (expected.velocity, expected.pressure, expected.potential),
@@ -395,7 +395,7 @@ def test_a_schema_2_file_upgrades_to_the_kernel_the_old_loader_built(
 def test_the_upgraded_hartmann_example_solves_to_the_spectral_reference(tmp_path):
     """Forcing 2, sigma 2, B 20 along z: Ha 20 sqrt 2 on 24 cells, 2.2 % above the spectral mean velocity (the cells' error)."""
     case = load(_write(tmp_path, upgrade(_write(tmp_path, _case(), "old.toml"))))
-    velocity = np.asarray(lmhdx.solve(case).velocity[0].data[0])
+    velocity = np.asarray(hartmax.solve(case).velocity[0].data[0])
     weights = np.asarray(case.problem.grid.cell_volumes())[0]
     mean = float((weights * velocity).sum() / weights.sum())
     assert mean == pytest.approx(2.0 * flow_rate(20.0 * np.sqrt(2.0), 48), rel=0.03)
@@ -567,7 +567,7 @@ def test_the_command_line_upgrades_and_runs_a_file(tmp_path, capsys):
     path = _write(tmp_path, _BASE + "[solver]\ntol = 1e-7\n")
     assert main([str(path), "solver.tol=1e-8"]) == 0
     summary = json.loads(capsys.readouterr().out)
-    expected = lmhdx.solve(duct(20, 24), Solver(tol=1e-8))
+    expected = hartmax.solve(duct(20, 24), Solver(tol=1e-8))
     assert summary["pressure_gradient"] == 1.0 and summary["flow_rate"] == float(expected.flow_rate)
     assert summary["residual"] == float(expected.residual)
     with pytest.raises(ValueError, match="needs a \\[problem\\] table"):

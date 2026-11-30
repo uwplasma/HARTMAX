@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-_DATA = Path(__file__).resolve().parents[1] / "src/lmhdx/data/benchmarks/references"
+_DATA = Path(__file__).resolve().parents[1] / "src/hartmax/data/benchmarks/references"
 REFERENCES, REFERENCES_CASE2 = _DATA / "mistrangelo2025-case1.json", _DATA / "mistrangelo2025-case2.json"
 
 # The reference curves (plan step 5.4a). The paper's figures are xmgrace plots embedded as raster images, extracted

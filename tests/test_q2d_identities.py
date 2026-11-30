@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.q2d import evolve_q2d
+from hartmax.q2d import evolve_q2d
 from validation.q2d_campaigns import TITHOF_PUBLISHED, tithof_formula, tithof_neutral
 
 pytestmark = pytest.mark.numerical
@@ -159,7 +159,7 @@ def test_the_neutral_reynolds_number_at_the_critical_wavenumber_is_within_2_perc
     """Section 4.2 of J. Fluid Mech. 828, 837: Re_c 7.60 at q_c 0.465 for beta 1, alpha/(nu kappa^2) 0.3208.
 
     The published value is the minimum of their three-mode eq. (4.1), 7.646 here at q_c (7.60 as printed);
-    the periodic-box growth rates of ``lmhdx.q2d`` give 7.694 at q_c, +1.2 % from 7.60 and +0.6 % from
+    the periodic-box growth rates of ``hartmax.q2d`` give 7.694 at q_c, +1.2 % from 7.60 and +0.6 % from
     the formula, whose truncation to three modes is the expected sign of the difference.
     """
     published, q_c = TITHOF_PUBLISHED

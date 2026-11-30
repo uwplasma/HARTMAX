@@ -35,10 +35,10 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-from lmhdx.steady import channel_flow_rate, channel_flow_response, solve_compiled
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.steady import channel_flow_rate, channel_flow_response, solve_compiled
 
 # Inputs: the design-law sweep, the duct and its field, and the mesh.
 OUTPUT_DIR = Path("artifacts/examples/duct_design_law")

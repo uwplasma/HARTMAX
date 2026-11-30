@@ -5,8 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import lmhdx
-from lmhdx.axial import (
+import hartmax
+from hartmax.axial import (
     CONVERGED,
     STAGNATED,
     UNSTEADY,
@@ -23,10 +23,10 @@ from lmhdx.axial import (
     station_flow_rates,
     station_pressure,
 )
-from lmhdx.core3d import EULER, RK3, ChannelProblem, _step, advance, step, velocity_offset, zero_velocity
-from lmhdx.grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, pad, uniform_faces
-from lmhdx.poisson import fast_diagonal_helmholtz, fast_diagonal_poisson
-from lmhdx.steady import _face_weights, _orthogonal_projection, steady_residual, with_inflow
+from hartmax.core3d import EULER, RK3, ChannelProblem, _step, advance, step, velocity_offset, zero_velocity
+from hartmax.grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, pad, uniform_faces
+from hartmax.poisson import fast_diagonal_helmholtz, fast_diagonal_poisson
+from hartmax.steady import _face_weights, _orthogonal_projection, steady_residual, with_inflow
 
 pytestmark = pytest.mark.numerical
 
@@ -79,8 +79,8 @@ def test_the_mixed_factorizations_invert_their_operators():
     pressure = fast_diagonal_poisson(grid, (BoundaryCondition(NEUMANN, upper_kind=DIRICHLET), _WALL, _WALL))
     assert not pressure.singular
     rhs = zero_velocity(ChannelProblem(grid=grid, conditions=(_OPEN, _WALL, _WALL)))
-    from lmhdx.grid import CENTER, Field
-    from lmhdx.ops import laplacian
+    from hartmax.grid import CENTER, Field
+    from hartmax.ops import laplacian
 
     source = Field(jnp.asarray(rng.standard_normal(grid.shape)), (CENTER,) * 3, grid)
     solved = pressure.solve(source)
@@ -91,7 +91,7 @@ def test_the_mixed_factorizations_invert_their_operators():
     )
     assert helmholtz.slices[0] == slice(1, grid.shape[0] + 1)
     axial = rhs[0].replace_data(jnp.asarray(rng.standard_normal(rhs[0].shape)))
-    from lmhdx.ops import staggered_laplacian
+    from hartmax.ops import staggered_laplacian
 
     result = helmholtz.solve(axial)
     applied = result.data - 0.3 * staggered_laplacian(result, (_OPEN, wall, wall)).data
@@ -130,8 +130,8 @@ def test_a_uniform_field_duct_is_its_fully_developed_flow_to_round_off(walls):
     dropped."""
     import dataclasses
 
-    from lmhdx.core3d import SolidWall
-    from lmhdx.steady import solve_steady_state
+    from hartmax.core3d import SolidWall
+    from hartmax.steady import solve_steady_state
 
     base = _small_fringe(spacing=1.0, upstream=2.0, downstream=2.0)
     layer = ((0.2, 0.2), (0.05, 0.05))  # c = 0.02, as the thin walls
@@ -184,9 +184,9 @@ def test_the_fringe_duct_balances_mass_charge_and_flow_and_develops_upstream():
     upstream = (centres > -8.0) & (centres < -5.0)
     slope = np.polyfit(centres[upstream], np.asarray(means)[upstream], 1)[0]
     assert slope == pytest.approx(gradient, rel=5e-3)
-    # lmhdx.solve routes an open duct here rather than solving it with no inflow (#226).
+    # hartmax.solve routes an open duct here rather than solving it with no inflow (#226).
     np.testing.assert_array_equal(
-        np.asarray(lmhdx.solve(problem).pressure.data), np.asarray(solution.pressure.data)
+        np.asarray(hartmax.solve(problem).pressure.data), np.asarray(solution.pressure.data)
     )
 
 
@@ -241,7 +241,7 @@ def test_invalid_open_axes_are_refused():
         ChannelProblem(grid=grid, conditions=(_OPEN, _WALL, _WALL), wall_conductance=(0.1, 0.0, 0.0))
     with pytest.raises(ValueError, match="first axis"):
         solve_open_duct(ChannelProblem(grid=grid, conditions=(_WALL, _OPEN, _WALL)))
-    from lmhdx.core3d import fringe_field
+    from hartmax.core3d import fringe_field
 
     varying = ChannelProblem(
         grid=grid,

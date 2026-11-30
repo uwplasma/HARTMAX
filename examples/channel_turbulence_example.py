@@ -18,10 +18,10 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-import lmhdx
-from lmhdx import Solver, channel, solve
-from lmhdx.core3d import RK3, courant_step, project, zero_velocity
-from lmhdx.problem import channel_kernel
+import hartmax
+from hartmax import Solver, channel, solve
+from hartmax.core3d import RK3, courant_step, project, zero_velocity
+from hartmax.problem import channel_kernel
 
 # Inputs: the case, the numerics, and the statistics window (all times in half-width / bulk velocity).
 OUTPUT_DIR = Path("artifacts/examples/channel_turbulence")
@@ -38,7 +38,7 @@ REFERENCE = dict(re_tau=306.69, ucl=1.2542)  # KZB 2011 Table 1, spectral DNS on
 CHECKPOINT_EVERY = 40  # chunks
 
 # Set up the problem: constant bulk velocity is held by the correction, so the drive is a plain force.
-lmhdx.configure(dtype="float64")
+hartmax.configure(dtype="float64")
 problem = channel(re=REYNOLDS, ha=HARTMANN, field="spanwise", cells=CELLS, stretch=WALL_STRETCH)
 problem = problem.replace(flow_rate=None, forcing=(DRIVE, 0.0, 0.0), advection="central")
 grid, viscosity = problem.grid, problem.viscosity
@@ -140,12 +140,12 @@ left.plot(times, trace, lw=0.8)
 left.axhline(REFERENCE["re_tau"], color="k", ls="--", lw=0.8)
 left.axvspan(BURN_IN, BURN_IN + WINDOW, color="C1", alpha=0.15)
 left.set(xlabel="time", ylabel=r"$Re_\tau$ (instantaneous)", title="Stationarity")
-middle.plot(zc, mean, label="LMhdX 64$^3$")
+middle.plot(zc, mean, label="HARTMAX 64$^3$")
 middle.axhline(REFERENCE["ucl"], color="k", ls="--", lw=0.8, label="spectral Ucl")
 middle.set(xlabel="z", ylabel=r"$\langle u\rangle$", title="Mean velocity")
 middle.legend(frameon=False)
 yplus = (1.0 + zc[: CELLS[2] // 2]) * re_tau
-right.semilogx(yplus, mean[: CELLS[2] // 2] / (re_tau * viscosity), label="LMhdX")
+right.semilogx(yplus, mean[: CELLS[2] // 2] / (re_tau * viscosity), label="HARTMAX")
 right.semilogx(yplus[yplus > 8], 2.5 * np.log(yplus[yplus > 8]) + 5.5, "k:", lw=0.8, label="log law")
 right.set(xlabel="$y^+$", ylabel="$u^+$", title="Wall units")
 right.legend(frameon=False)

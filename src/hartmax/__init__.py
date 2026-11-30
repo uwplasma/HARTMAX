@@ -1,7 +1,7 @@
-"""Small, lazy convenience API for LMhdX.
+"""Small, lazy convenience API for HARTMAX.
 
 Research and advanced APIs live in their named modules, for example
-``lmhdx.axial`` and ``lmhdx.units``. Keeping the package root deliberately
+``hartmax.axial`` and ``hartmax.units``. Keeping the package root deliberately
 small makes supported concepts discoverable and avoids importing JAX-heavy
 solver modules until a symbol is used.
 """
@@ -73,13 +73,13 @@ def enable_x64() -> None:
 
 
 def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
-    """Set the process-wide choices that importing the package leaves alone, each announced once on ``lmhdx``.
+    """Set the process-wide choices that importing the package leaves alone, each announced once on ``hartmax``.
 
     ``dtype="float64"`` enables float64 and pins the matmul precision (:func:`enable_x64`); ``"float32"``
     keeps JAX as it is. ``gpu_gemm=True`` adds ``--xla_gpu_enable_triton_gemm=false`` to ``XLA_FLAGS`` (cuBLAS
     instead of Triton GEMMs halves the GPU compile of a steady solve, 9.4 s to 4.2 s on an RTX A4000, at about
     10 % warm cost); XLA reads the flag when the GPU backend starts, so call it before the first array is
-    made, and a flag the user already set is kept. :func:`lmhdx.solve` calls ``configure(dtype=solver.dtype)``.
+    made, and a flag the user already set is kept. :func:`hartmax.solve` calls ``configure(dtype=solver.dtype)``.
     """
     from jax import config
 
@@ -87,12 +87,12 @@ def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
         raise ValueError("dtype is 'float32' or 'float64'")
     if dtype == "float64" and not config.jax_enable_x64:
         enable_x64()
-        logging.getLogger("lmhdx").info("float64 enabled")
+        logging.getLogger("hartmax").info("float64 enabled")
     if gpu_gemm and "xla_gpu_enable_triton_gemm" not in os.environ.get("XLA_FLAGS", ""):
         os.environ["XLA_FLAGS"] = (
             os.environ.get("XLA_FLAGS", "") + " --xla_gpu_enable_triton_gemm=false"
         ).strip()
-        logging.getLogger("lmhdx").info("XLA_FLAGS gained --xla_gpu_enable_triton_gemm=false")
+        logging.getLogger("hartmax").info("XLA_FLAGS gained --xla_gpu_enable_triton_gemm=false")
 
 
 def _pin_matmul_precision() -> str:
@@ -114,11 +114,11 @@ def _enable_default_cache(config) -> None:
 
     Programs are shared across field values, so a new Hartmann number on the same
     mesh reuses them (compile 4.4 s to 0.45 s on an A4000) at a 35-60 % warm cost.
-    Only compiles over one second are kept, in at most 2 GiB. ``LMHDX_COMPILATION_CACHE=0``
+    Only compiles over one second are kept, in at most 2 GiB. ``HARTMAX_COMPILATION_CACHE=0``
     disables it; a path in it sets the directory. It stays off on macOS with jaxlib
     older than 0.10, which can crash reading back a large cached CPU program.
     """
-    choice = os.environ.get("LMHDX_COMPILATION_CACHE", "")
+    choice = os.environ.get("HARTMAX_COMPILATION_CACHE", "")
     if choice == "0" or config.jax_compilation_cache_dir or _cache_read_unsafe():
         return
     from ._programs import enable_compilation_cache
@@ -137,40 +137,40 @@ def _cache_read_unsafe() -> bool:
 
 
 _EXPORTS = {
-    "enable_compilation_cache": ("lmhdx._programs", "enable_compilation_cache"),
-    "make_q2d_case": ("lmhdx.q2d", "make_q2d_case"),
-    "evolve_q2d": ("lmhdx.q2d", "evolve_q2d"),
-    "ChannelProblem": ("lmhdx.core3d", "ChannelProblem"),
-    "duct_problem": ("lmhdx.core3d", "duct_problem"),
-    "solve_steady_state": ("lmhdx.steady", "solve_steady_state"),
-    "advance": ("lmhdx.core3d", "advance"),
-    "Q2DProblem": ("lmhdx.q2d", "Q2DProblem"),
-    "solve": ("lmhdx.solver", "solve"),
-    "Problem": ("lmhdx.problem", "Problem"),
-    "Wall": ("lmhdx.problem", "Wall"),
-    "Sides": ("lmhdx.problem", "Sides"),
-    "Open": ("lmhdx.problem", "Open"),
-    "Thermal": ("lmhdx.problem", "Thermal"),
-    "channel": ("lmhdx.problem", "channel"),
-    "duct": ("lmhdx.problem", "duct"),
-    "fringe_duct": ("lmhdx.problem", "fringe_duct"),
-    "Uniform": ("lmhdx.fields", "Uniform"),
-    "Solver": ("lmhdx.solver", "Solver"),
-    "Output": ("lmhdx.output", "Output"),
-    "WallLayer": ("lmhdx.units", "WallLayer"),
-    "dynamic_to_kinematic_viscosity": ("lmhdx.units", "dynamic_to_kinematic_viscosity"),
-    "kinematic_to_dynamic_viscosity": ("lmhdx.units", "kinematic_to_dynamic_viscosity"),
-    "hartmann_number": ("lmhdx.units", "hartmann_number"),
-    "reynolds_number": ("lmhdx.units", "reynolds_number"),
-    "interaction_parameter": ("lmhdx.units", "interaction_parameter"),
-    "magnetic_reynolds_number": ("lmhdx.units", "magnetic_reynolds_number"),
-    "magnetic_field_from_hartmann": ("lmhdx.units", "magnetic_field_from_hartmann"),
-    "wall_conductance_ratio": ("lmhdx.units", "wall_conductance_ratio"),
-    "effective_pinhole_conductance_ratio": ("lmhdx.units", "effective_pinhole_conductance_ratio"),
-    "tangential_stack_conductance_ratio": ("lmhdx.units", "tangential_stack_conductance_ratio"),
-    "normal_stack_leakage_ratio": ("lmhdx.units", "normal_stack_leakage_ratio"),
-    "equivalent_single_layer": ("lmhdx.units", "equivalent_single_layer"),
-    "nested_wall_layer_resolution_summary": ("lmhdx.units", "nested_wall_layer_resolution_summary"),
+    "enable_compilation_cache": ("hartmax._programs", "enable_compilation_cache"),
+    "make_q2d_case": ("hartmax.q2d", "make_q2d_case"),
+    "evolve_q2d": ("hartmax.q2d", "evolve_q2d"),
+    "ChannelProblem": ("hartmax.core3d", "ChannelProblem"),
+    "duct_problem": ("hartmax.core3d", "duct_problem"),
+    "solve_steady_state": ("hartmax.steady", "solve_steady_state"),
+    "advance": ("hartmax.core3d", "advance"),
+    "Q2DProblem": ("hartmax.q2d", "Q2DProblem"),
+    "solve": ("hartmax.solver", "solve"),
+    "Problem": ("hartmax.problem", "Problem"),
+    "Wall": ("hartmax.problem", "Wall"),
+    "Sides": ("hartmax.problem", "Sides"),
+    "Open": ("hartmax.problem", "Open"),
+    "Thermal": ("hartmax.problem", "Thermal"),
+    "channel": ("hartmax.problem", "channel"),
+    "duct": ("hartmax.problem", "duct"),
+    "fringe_duct": ("hartmax.problem", "fringe_duct"),
+    "Uniform": ("hartmax.fields", "Uniform"),
+    "Solver": ("hartmax.solver", "Solver"),
+    "Output": ("hartmax.output", "Output"),
+    "WallLayer": ("hartmax.units", "WallLayer"),
+    "dynamic_to_kinematic_viscosity": ("hartmax.units", "dynamic_to_kinematic_viscosity"),
+    "kinematic_to_dynamic_viscosity": ("hartmax.units", "kinematic_to_dynamic_viscosity"),
+    "hartmann_number": ("hartmax.units", "hartmann_number"),
+    "reynolds_number": ("hartmax.units", "reynolds_number"),
+    "interaction_parameter": ("hartmax.units", "interaction_parameter"),
+    "magnetic_reynolds_number": ("hartmax.units", "magnetic_reynolds_number"),
+    "magnetic_field_from_hartmann": ("hartmax.units", "magnetic_field_from_hartmann"),
+    "wall_conductance_ratio": ("hartmax.units", "wall_conductance_ratio"),
+    "effective_pinhole_conductance_ratio": ("hartmax.units", "effective_pinhole_conductance_ratio"),
+    "tangential_stack_conductance_ratio": ("hartmax.units", "tangential_stack_conductance_ratio"),
+    "normal_stack_leakage_ratio": ("hartmax.units", "normal_stack_leakage_ratio"),
+    "equivalent_single_layer": ("hartmax.units", "equivalent_single_layer"),
+    "nested_wall_layer_resolution_summary": ("hartmax.units", "nested_wall_layer_resolution_summary"),
 }
 
 
@@ -180,7 +180,7 @@ def __getattr__(name: str):
     try:
         module_name, attr_name = _EXPORTS[name]
     except KeyError as exc:
-        raise AttributeError(f"module 'lmhdx' has no attribute {name!r}") from exc
+        raise AttributeError(f"module 'hartmax' has no attribute {name!r}") from exc
     value = getattr(import_module(module_name), attr_name)
     globals()[name] = value
     return value

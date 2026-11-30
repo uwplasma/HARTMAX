@@ -15,7 +15,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from lmhdx import (
+from hartmax import (
     ChannelProblem,
     WallLayer,
     dynamic_to_kinematic_viscosity,
@@ -29,8 +29,8 @@ from lmhdx import (
     solve_steady_state,
     tangential_stack_conductance_ratio,
 )
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-from lmhdx.ops import divergence
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.ops import divergence
 
 # Inputs: edit material, geometry, wall, numerics, and output choices here.
 OUTPUT_DIR = Path("artifacts/examples/li_aln_wall_stack")

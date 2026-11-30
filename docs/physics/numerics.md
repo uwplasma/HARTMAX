@@ -1,7 +1,7 @@
 # Numerical methods
 
-LMhdX has one discretization for ducts. The staggered core (`lmhdx.grid`,
-`lmhdx.ops`, `lmhdx.core3d`, `lmhdx.steady`, `lmhdx.axial`) places velocity on
+HARTMAX has one discretization for ducts. The staggered core (`hartmax.grid`,
+`hartmax.ops`, `hartmax.core3d`, `hartmax.steady`, `hartmax.axial`) places velocity on
 faces and pressure and potential at cell centres; it solves periodic and open
 ducts, the pipe, and every fully developed `Problem`:
 thin or resolved conducting walls, wall stacks, varying and axial fields, odd
@@ -12,7 +12,7 @@ solver that served those cases until 1.7 was removed in step 4.6.
 
 At fixed field, materials and geometry the fully developed inductionless problem
 is linear in the drive, so the volumetric flow rate is $Q=Gf$ for a single
-response $G$ that one solve measures. `lmhdx.steady.channel_flow_response` uses that directly: the drive
+response $G$ that one solve measures. `hartmax.steady.channel_flow_response` uses that directly: the drive
 delivering a requested throughput is $f=Q_{\rm target}/G$ exactly, and its
 derivative is $df/dQ=1/G$.
 
@@ -30,7 +30,7 @@ effects, so it is not a blanket pumping budget.
 
 ## Staggered grid and wall-resolving coordinates
 
-`lmhdx.grid` supplies the geometry the plan's conservative 3-D core is being built
+`hartmax.grid` supplies the geometry the plan's conservative 3-D core is being built
 on. A `Grid` stores strictly increasing face coordinates per axis as host-side
 metadata: it is hashable and never traced, so stencil bookkeeping and any
 eigendecomposition happen once at trace time. A `Field` pairs a traced array with
@@ -48,8 +48,8 @@ requirement directly: given a layer thickness it places a requested number of
 cells inside the layer while bounding the growth ratio, and raises when the cell
 count cannot meet the request rather than returning an unresolved mesh.
 
-`lmhdx.grid` expresses a wall condition once, as the ghost value that reproduces it,
-and `lmhdx.ops` differences every face with the same expression. A cell-centred
+`hartmax.grid` expresses a wall condition once, as the ghost value that reproduces it,
+and `hartmax.ops` differences every face with the same expression. A cell-centred
 value sits half a cell from the wall, so a prescribed value $g$ needs
 $p_{\rm ghost}=2g-p_0$ and a prescribed normal derivative $q$ needs
 $p_{\rm ghost}=p_0\mp q\,\Delta x_0$.
@@ -75,11 +75,11 @@ two-point gradient is centred between cell centres rather than on the face, so
 its truncation error is first order in the spacing change; solution order there
 is a manufactured-solution question and is verified in the step that owns it.
 
-`lmhdx.poisson` inverts that Laplacian directly. On a tensor-product grid the
+`hartmax.poisson` inverts that Laplacian directly. On a tensor-product grid the
 operator is the Kronecker sum of three one-dimensional operators, each symmetric
 once the cell widths are folded in, so diagonalizing them on the host reduces a
 solve to three tensor contractions and one elementwise divide. The one-dimensional
-operators are read out of `lmhdx.ops` by applying the assembled Laplacian to unit
+operators are read out of `hartmax.ops` by applying the assembled Laplacian to unit
 vectors, so the factorization cannot drift away from the stencil the rest of the
 code uses.
 
@@ -94,7 +94,7 @@ carrying a value is refused instead of silently linearized. A guard rejects any
 axis operator that is not symmetric under the cell widths, which is the tripwire
 that a future three-point wall stencil would trip.
 
-`lmhdx.ops` builds the electric coupling on those operators, following Ni et al.
+`hartmax.ops` builds the electric coupling on those operators, following Ni et al.
 Its rule is that one face-normal current
 
 $$
@@ -126,10 +126,10 @@ The electromotive force and the Lorentz force travel the same interpolation path
 in opposite directions. A velocity component is averaged from its faces to the
 cell centres and carried to the current faces; the force is averaged from the
 current faces to the cell centres, which is Ni's face form above, and carried to
-the velocity faces. Every cell-to-face step is `lmhdx.ops.face_average`, the
+the velocity faces. Every cell-to-face step is `hartmax.ops.face_average`, the
 average of the piecewise-constant cell field over the control volume straddling
 the face, $(h_L c_L+h_R c_R)/(h_L+h_R)$, and every face-to-cell step is its
-transpose `lmhdx.ops.face_average_adjoint` under the cell volumes and the face
+transpose `hartmax.ops.face_average_adjoint` under the cell volumes and the face
 weights $A_f d_f$, including the polar metric. The force map is then exactly
 minus the adjoint of the electromotive map, the discrete form of
 $\int\mathbf u\cdot(\mathbf J\times\mathbf B)=-\int\mathbf J\cdot(\mathbf u\times\mathbf B)$,
@@ -141,7 +141,7 @@ stretched mesh: with it the steady operator was asymmetric by 1e-2 on a Ha 100
 layer mesh and the ohmic identity was off by up to 3e-3. The two interpolations
 coincide on uniform cells. On the layer meshes of the validation ladder the face
 average moves each insulating duct flow rate towards the spectral reference, by
-at most 0.3 % of it. The pipe solver of `lmhdx.pipe` uses the same pair, with the
+at most 0.3 % of it. The pipe solver of `hartmax.pipe` uses the same pair, with the
 polar rotation of the field taken at the cell centres.
 
 A thin conducting wall of conductance ratio $c=\sigma_w t_w/(\sigma a)$ is a
@@ -153,7 +153,7 @@ Laplacian in the metric of the wall. On the wall-normal axis the sheet is one
 more node, weighted by $c$ times the wall area where a cell is weighted by its
 volume, so the tangential operators act on it as on a cell and the potential
 operator stays a Kronecker sum. The solve is therefore the same three
-contractions as for an insulating wall (`lmhdx.poisson.fast_diagonal_thin_wall_poisson`
+contractions as for an insulating wall (`hartmax.poisson.fast_diagonal_thin_wall_poisson`
 and the `wall_conductance` option of the polar factorization), with no inner
 Krylov iteration, and it is symmetric in the cell volumes. Taking the adjacent
 cell value as the wall potential, as before, was first order: a manufactured
@@ -164,18 +164,18 @@ joins the sheets in series, so one delivers what the other receives, and a
 rank-four Woodbury correction per mode of the third axis removes the conduction
 the Kronecker sum would otherwise give the corner edge. The half-cell current
 into a sheet carries no electromotive force, so it exerts no Lorentz force
-either: `lmhdx.core3d.electric_state` closes the wall faces before forming the
+either: `hartmax.core3d.electric_state` closes the wall faces before forming the
 force. Its product with a field tangential to the wall would be work the Joule
 dissipation never sees; with conducting side walls in a uniform field that left
 the steady operator asymmetric by 1.1e-3 at Ha 20, and closing the faces moves
 the flow rate by at most 2.2e-4 of itself on 24 and 48 cells.
 
 The imposed field may vary in space. `ChannelProblem.magnetic_field` takes
-three numbers, or an `lmhdx.core3d.ImposedField` of cell-centred arrays (three
+three numbers, or an `hartmax.core3d.ImposedField` of cell-centred arrays (three
 arrays become one); both paths carry each component to the current face with the
 same interpolation and multiply it there, so the adjoint pairing above holds for
 any field, and a constant field given as arrays reproduces the three numbers bit
-for bit. `lmhdx.core3d.fringe_field` builds the fringe of the ANL benchmark (square
+for bit. `hartmax.core3d.fringe_field` builds the fringe of the ANL benchmark (square
 duct, $x_0=3$): with $s=x-x_c$ and $k=\pi/(2x_0)$, the midplane profile
 $B_y=\tfrac12 B_0[1-\sin(ks)]$ over $|s|\le x_0$, and, as Votyakov et al. (2009)
 ask of a fringe model, the companion that makes it divergence and curl free,
@@ -200,8 +200,8 @@ coupling. A fully developed `Problem` runs on the same core.
 
 ## The projection step and its two stiffnesses
 
-`lmhdx.core3d` assembles one fractional step: the potential is solved, the face
-currents of `lmhdx.ops` give the Lorentz force, momentum advances, and a pressure
+`hartmax.core3d` assembles one fractional step: the potential is solved, the face
+currents of `hartmax.ops` give the Lorentz force, momentum advances, and a pressure
 Poisson solve returns the velocity to the discretely divergence-free space.
 
 The two stiffnesses are handled differently, on purpose. The velocity part of the
@@ -227,7 +227,7 @@ component, so a varying field takes the largest rate over the cells; in the
 diagonal model a cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$,
 inside $(0,1]$ wherever $r\le\lambda$, where a smaller shift such as the volume
 mean would overshoot past $-1$ once $\Delta t\,r>2(1+\Delta t\,\lambda)$. The
-steady preconditioner of `lmhdx.steady` took the peak $|\mathbf B|^2$ for the same
+steady preconditioner of `hartmax.steady` took the peak $|\mathbf B|^2$ for the same
 reason; since plan step 2b.4 a varying field's steady preconditioner takes one
 much smaller rate instead (see "The varying-field preconditioner" below). Viscosity is left explicit and its
 limit is reported by `ChannelProblem.diffusive_step_limit` rather than enforced,
@@ -262,7 +262,7 @@ over 8, 16 and 32 cells across the channel. Convective transport is omitted;
 that is the Stokes limit, appropriate at blanket interaction parameters and
 stated rather than implied.
 
-The steady residual of `lmhdx.steady` projects twice. One projection's pressure
+The steady residual of `hartmax.steady` projects twice. One projection's pressure
 comes from the fast diagonal solve, exact only to round-off, and on a stretched
 mesh that round-off leaves about $10^{-13}$ of the removed gradient outside the
 divergence-free fields. The conjugate-gradient preconditioner ends in a
@@ -315,7 +315,7 @@ identity to $6\times10^{-15}$ and a Taylor remainder of slope 2.0.
 A Python loop around the projection step dispatches every operation from the
 host. On an accelerator that is the difference between a queue the device can run
 ahead on and a round trip per step, and it is why the audit that opened this plan
-found one GPU slower than a laptop CPU on a small duct. `lmhdx.core3d` compiles
+found one GPU slower than a laptop CPU on a small duct. `hartmax.core3d` compiles
 the whole run with `jax.lax.scan` instead. Measured on this laptop's CPU, 200
 steps of a 4x16x16 duct take 3.58 s through the host loop and 0.44 s through the
 scan, an **8x speedup before any accelerator is involved**; the 32-cell case gives
@@ -329,9 +329,9 @@ kinetic-energy history without synchronising mid-trajectory. A test greps the
 step and loop sources for `float(`, `bool(`, `device_get` and `.item()`: one of
 those inside the loop would serialise the queue and undo the change.
 
-## LMhdX and SOLVAX
+## HARTMAX and SOLVAX
 
-LMhdX owns:
+HARTMAX owns:
 
 - geometry metrics and material coefficients;
 - boundary and interface equations;
@@ -347,7 +347,7 @@ SOLVAX owns:
 - solver state, termination metadata, implicit linear differentiation, and
   checkpointed exact reverse mode for long recurrences.
 
-LMhdX calls these algorithms with MHD-specific operator actions and then certifies
+HARTMAX calls these algorithms with MHD-specific operator actions and then certifies
 the returned state in physical units. This keeps solver policy reusable without
 moving geometry or physics into SOLVAX.
 
@@ -358,7 +358,7 @@ dealiasing rule for the vorticity-advection product, and fourth-order
 integrating-factor Runge--Kutta time stepping. Viscous and Hartmann-friction
 terms are integrated exactly within each step. SOLVAX supplies the reusable
 periodic Poisson symbol and zero-mean spectral inversion for the streamfunction;
-LMhdX owns vorticity dynamics, velocity reconstruction, the energy identity, and
+HARTMAX owns vorticity dynamics, velocity reconstruction, the energy identity, and
 physical acceptance.
 
 The largest stable integration segment is JIT compiled. A positive
@@ -404,7 +404,7 @@ $$
 +\iint\tfrac{c_s}2|\nabla\varphi_s|^2\,\mathrm dx\,\mathrm dy-\int p(x,-1)\,q\,\mathrm dx,
 $$
 
-with $q=aK\partial_zp(x,-1)$ the flux into the side layer. LMhdX discretizes
+with $q=aK\partial_zp(x,-1)$ the flux into the side layer. HARTMAX discretizes
 $\mathcal L$ itself, so the coupled operator is symmetric by construction and
 indefinite. As in TM-228 section 3 the grid is staggered in $z$: $\varphi_t$ on
 nodes from the corner to $z=0$, $p$ at the centres between them, $\varphi_s$ on
@@ -428,7 +428,7 @@ adjoint reuses the factorization.
 On the ANL fringe ($x_0=3$, $c_t=c_s=0.02$, $a=1$, a domain running past the
 fringe into the capped zero field) the gated quantity is the three-dimensional
 excess of the drop between $x=-6$ and $x=2$ over the locally fully developed
-drop, both computed by LMhdX on the same mesh: 0.01791, 0.01783 and 0.01781 on
+drop, both computed by HARTMAX on the same mesh: 0.01791, 0.01783 and 0.01781 on
 stations 0.2, 0.1 and 0.05 apart with 10, 20 and 40 cells across each wall,
 against TM-228's $0.0932-0.0754=0.0178$ (1 %) and its Figure 10 value
 $0.126\,c^{1/2}=0.01782$. The absolute drop is reported and not gated: 0.0951
@@ -441,12 +441,12 @@ three-dimensional excess, which is why B2 keeps a 5--10 % tolerance.
 
 ## Inlet and outlet: the non-periodic axial direction
 
-`lmhdx.axial` gives the staggered core an inflow-outflow axis (the first),
+`hartmax.axial` gives the staggered core an inflow-outflow axis (the first),
 with the boundary conditions of HIMAG, FreeMHD, GridapMHD and the 2025
-six-code benchmark (plan D26). The inlet velocity is LMhdX's own fully
+six-code benchmark (plan D26). The inlet velocity is HARTMAX's own fully
 developed profile at the inlet field, solved on the same cross-section and
 scaled to the imposed flow rate; it is array-valued Dirichlet data on the inlet
-face (`lmhdx.grid.BoundaryCondition(kind, lower=profile, upper_kind=...)`). The
+face (`hartmax.grid.BoundaryCondition(kind, lower=profile, upper_kind=...)`). The
 outlet has zero axial gradient of every velocity component and $p=0$. Neither
 end carries normal current, $\partial\varphi/\partial n=(\mathbf u\times\mathbf B)\cdot\mathbf n$,
 and the potential's gauge is fixed by removing its mean. The flow rate is exact
@@ -506,11 +506,11 @@ damping rate cuts it 1.9–3.2× (below).
 
 ### The ANL fringe on the three-dimensional core (1.9d)
 
-`lmhdx.axial.fringe_duct` solved in the Stokes limit reproduces the geometry of
+`hartmax.axial.fringe_duct` solved in the Stokes limit reproduces the geometry of
 the core-flow gate above at finite Hartmann number: $x_0=3$, $c=0.02$ on all
 four walls, $B_y$ alone, buffers of 15 and 10 half-widths. The excess is
 $\Delta p-\Delta p_{FD}$ over $[-6,2]$ in units of $\sigma U_0B_0^2a$, with
-$\Delta p_{FD}$ LMhdX's own two-dimensional fully developed gradient at the
+$\Delta p_{FD}$ HARTMAX's own two-dimensional fully developed gradient at the
 local field and the same Hartmann number, cross-section mesh and walls,
 integrated with 24 Gauss points over the ramp. Office host, one A4000:
 
@@ -541,7 +541,7 @@ range, against TM-228's 0.0932.
 `solve_open_duct` solves an advective open duct (`advection="central"` or
 `"limited"`) from the Stokes-limit solution to its steady state by Newton's method
 or by marching (H3, from 2026-10-26). `method="auto"` marches while the Courant
-step is at most four damping steps (below) and takes Newton otherwise. The stepper is the RK3 scheme of `lmhdx.core3d`: the exact
+step is at most four damping steps (below) and takes Newton otherwise. The stepper is the RK3 scheme of `hartmax.core3d`: the exact
 constrained stage at each of three substeps, Crank-Nicolson damping and
 viscosity, central transport, the lift carrying the inlet. A step is the smaller
 of 0.9 of the Courant limit $\sqrt3/\sum_a\max|u_a|/\Delta x_a$ and
@@ -737,7 +737,7 @@ Ha $2\times10^4$ on $70\times192^2$ takes 25,000–26,000 CG iterations, about 1
 minutes on one A4000. The balances hold to round-off: flow rate 2e-16, mass
 2e-16, charge 1–2e-13.
 
-**The layers act as extra wall conductance.** LMhdX's own fully developed
+**The layers act as extra wall conductance.** HARTMAX's own fully developed
 gradient lies above Walker's thin-wall value $1/(1+1/c_t+1/(3c_s))$ at every
 finite Ha. Count the Hartmann layers as conductance $1/Ha$ added to $c_t$, and
 invert Walker's formula for the side walls. The result is
@@ -843,14 +843,14 @@ result = CoreFlow(x, nz=20, ny=20).solve(field, c_t=c_t, c_s=c_s)
 
 ### The ALEX pipe on an open polar axis (row 6)
 
-Row 6 needs a measured or code-to-code reference that LMhdX's equations can
+Row 6 needs a measured or code-to-code reference that HARTMAX's equations can
 reach. Two were on the table. Mistrangelo et al. 2025 is a magneto-convection
 benchmark: its observables are driven by buoyancy, which would need an energy
 equation and a Boussinesq force before any comparison, and its reference values
 are not packaged. The ALEX B1 pipe (Ha 6600, N 10700, $c=0.027$, a thin
 conducting wall, the measured field table and the digitized excess pressure
 gradient with an uncertainty of 0.002) is packaged with the benchmark data
-(`lmhdx/data/benchmarks/references/alex-b1-pipe.csv`). Its equations are LMhdX's: the
+(`hartmax/data/benchmarks/references/alex-b1-pipe.csv`). Its equations are HARTMAX's: the
 open pipe below solves them in the Stokes limit, which is where the
 interaction parameter is large ($N=10700$ under the magnet; the duct's
 inertial share at $N=1000$ is 0.4 %, see above). So row 6 is run on the ALEX pipe.
@@ -869,7 +869,7 @@ the polar fast-diagonal factorization (a sheet node per azimuthal mode, which
 also conducts axially). The Stokes operator is therefore symmetric and negative
 definite in the face-volume inner product by construction, and the solve is one
 preconditioned CG, as in the duct, with the fully developed pipe of
-`lmhdx.pipe.solve_pipe` as the lift and component Helmholtz solves (one
+`hartmax.pipe.solve_pipe` as the lift and component Helmholtz solves (one
 radial eigendecomposition per azimuthal mode) as the preconditioner. The polar
 factorization now treats Neumann at both axial ends as singular, as it does a
 periodic axis.
@@ -902,7 +902,7 @@ Model against measurement at the stations $x=-15,-12.5,-10,-7.5,-5,-3,-2,-1,0,1,
 0.0085, 0.0050, 0.0025, 0.0010, 0, 0.
 
 The cross-section is converged (doubling the azimuth or going to 64 radial
-cells moves no station by more than 3e-5). Upstream LMhdX gives 0.0266 against
+cells moves no station by more than 3e-5). Upstream HARTMAX gives 0.0266 against
 0.0250 measured (inside the 0.002 uncertainty); the integrated excess is within
 3.3 % (the frozen gate is 10 %). Station by station the model is outside the
 data: weighted RMS 2.4 against the frozen 1, $L_\infty$ 5.1 against 2. Two
@@ -990,7 +990,7 @@ up (from 34 to 2,124 with the local rate). One global rate does not; at that rat
 the anisotropic symbol is no better than the isotropic damping (511 against 455). The iteration count is flat within 10 % over a wide band of rates, from
 $3\times10^{-4}$ to $3\times10^{-2}$ of the peak Joule rate at Ha 100 and from
 $2\times10^{-6}$ to $10^{-3}$ at Ha 1600, and rises outside it. The rate chosen,
-`lmhdx.steady._varying_field_rate`, is
+`hartmax.steady._varying_field_rate`, is
 
 $$
 r = (\nu\lambda_1)^{3/4}\,(\sigma|\mathbf B|^2_{\max}/\rho)^{1/4},

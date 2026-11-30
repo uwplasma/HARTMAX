@@ -15,18 +15,18 @@ Viscous heating is omitted.
 *Boundary conditions.* An axis is periodic, or each end prescribes a temperature
 or an outward conductive heat flux, independently of the electrical and
 mechanical conditions: an electrically insulating wall need not be adiabatic. A
-flux enters :class:`lmhdx.grid.BoundaryCondition` as the derivative along the
-axis that :func:`lmhdx.grid.pad` applies, ``q/k`` at the lower end and ``-q/k``
+flux enters :class:`hartmax.grid.BoundaryCondition` as the derivative along the
+axis that :func:`hartmax.grid.pad` applies, ``q/k`` at the lower end and ``-q/k``
 at the upper, so a positive outward flux cools through both;
 :func:`thermal_boundary` makes that conversion.
 
 *Conduction.* Implicit, through one cell-centred factorization of
 ``I - dt alpha L_0``, ``alpha = k/(rho_0 c_p)``, under the homogeneous
 conditions. The boundary data enter as the fixed lift ``b = L(0)``, since
-:func:`lmhdx.grid.pad` is affine and ``L(T) = L_0(T) + b``. The unit shift keeps
+:func:`hartmax.grid.pad` is affine and ``L(T) = L_0(T) + b``. The unit shift keeps
 the operator nonsingular under insulated and periodic walls, so the solve keeps
 the mean: stored heat is never removed as a gauge. With solid walls, the step
-solves for its increment by PCG instead (:func:`lmhdx.poisson.variable_helmholtz`).
+solves for its increment by PCG instead (:func:`hartmax.poisson.variable_helmholtz`).
 
 *Transport.* Conservative and first-order upwind: each velocity face carries
 ``u_f T_up``, the temperature of the cell the flow comes from, and the transport
@@ -189,7 +189,7 @@ class ThermalProblem:
 
     ``flow`` is unchanged: its grid, time step, mechanics and electrics carry
     over, and ``flow.density`` is the ``rho_0`` of the heat capacity.
-    ``thermal_conditions`` holds one :class:`lmhdx.grid.BoundaryCondition` per
+    ``thermal_conditions`` holds one :class:`hartmax.grid.BoundaryCondition` per
     axis, best built with :func:`thermal_boundary`; an axis is periodic exactly
     where the flow's is. A polar flow serves the developed pipe of
     :func:`developed_heat` and :func:`developed_wall_temperature` only; its time
@@ -215,7 +215,7 @@ class ThermalProblem:
     as ``backflow_temperature``, a prescribed total heat flux ``C u T_res``.
 
     ``walls`` adds solid walls that conduct and store heat (ADR 0009 D36): per axis ``(lower, upper)``, each
-    ``None`` or a :class:`lmhdx.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
+    ``None`` or a :class:`hartmax.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
     :attr:`thermal_grid`, ``thermal_conditions`` hold on its outer surface, and the flow stays on its own grid
     (``docs/physics/thermal.md``, "Conduction through solid walls"). A flow with ``solid_walls`` gives them as
     the thermal walls, which ``walls`` may repeat but not change: the charge and the heat share one grid.
@@ -235,7 +235,7 @@ class ThermalProblem:
 
     def __post_init__(self) -> None:
         if not isinstance(self.flow, ChannelProblem):
-            raise TypeError("flow must be a lmhdx.core3d.ChannelProblem")
+            raise TypeError("flow must be a hartmax.core3d.ChannelProblem")
         for name in ("specific_heat", "thermal_conductivity"):
             if not (np.isfinite(getattr(self, name)) and float(getattr(self, name)) > 0.0):
                 raise ValueError(f"{name} must be positive and finite")
@@ -267,7 +267,7 @@ class ThermalProblem:
         shape = self.thermal_grid.shape
         for axis, (condition, flow) in enumerate(zip(self.thermal_conditions, self.flow.conditions)):
             if not isinstance(condition, BoundaryCondition):
-                raise TypeError(f"axis {axis} needs a lmhdx.grid.BoundaryCondition")
+                raise TypeError(f"axis {axis} needs a hartmax.grid.BoundaryCondition")
             if condition.is_periodic != flow.is_periodic:
                 raise ValueError(f"axis {axis} must be periodic for heat exactly where it is for the flow")
             if flow.is_mixed and (condition.kinds != (DIRICHLET, NEUMANN) or np.any(condition.upper)):
@@ -375,7 +375,7 @@ class ThermalProblem:
     def diffusion_factorization(self) -> FastDiagonalHelmholtz:
         """Factorize ``I - dt alpha L_0`` at the cell centres under the homogeneous conditions.
 
-        Build it once on the host, as :meth:`lmhdx.core3d.ChannelProblem.viscous_factorizations`;
+        Build it once on the host, as :meth:`hartmax.core3d.ChannelProblem.viscous_factorizations`;
         the flow's ``precision`` selects the mixed-precision solve. With solid walls, use :meth:`conduction`.
         """
         if self._conjugate is not None:
@@ -478,10 +478,10 @@ def _joule_heating(currents: tuple[Field, Field, Field], problem: ThermalProblem
     """Return the fluid's Joule heat per unit volume, ``|J|^2 / sigma``, from the full face currents.
 
     Each face's ``J_f^2 / sigma`` is shared between the half cells on either side
-    by :func:`lmhdx.ops.face_average_adjoint`, squared before it is shared so no
+    by :func:`hartmax.ops.face_average_adjoint`, squared before it is shared so no
     sub-cell dissipation is lost. A wall face heats only the fluid's half cell;
     what the current dissipates beyond it, in a conducting wall, is the wall's.
-    The volume integral is the ``joule`` of :func:`lmhdx.core3d.energy_budget`.
+    The volume integral is the ``joule`` of :func:`hartmax.core3d.energy_budget`.
     Without conductivity, or with ``joule_heating`` off, nothing is deposited and
     nothing is divided.
     """
@@ -500,7 +500,7 @@ def _buoyancy(temperature: Field, problem: ThermalProblem) -> tuple[Field, Field
     """Return the Boussinesq force density on the velocity faces, or ``None`` without buoyancy.
 
     The cell force ``-rho_0 beta (T - T_r) g`` is averaged onto each velocity
-    face as :func:`lmhdx.core3d.face_lorentz_force` carries the Lorentz force,
+    face as :func:`hartmax.core3d.face_lorentz_force` carries the Lorentz force,
     wrapping a periodic axis and copying at a wall, then zeroed on wall faces,
     where the velocity is not an unknown. ``None`` when ``beta`` or ``g`` is zero.
     """
@@ -538,7 +538,7 @@ def _outlet_hydrostatic(buoyancy: tuple[Field, Field, Field], problem: ThermalPr
 class ThermalState(NamedTuple):
     """What a thermal step advances: the staggered velocity, the cell temperature, the time and the pressure.
 
-    ``pressure`` is the momentum stage's, on the flow's cells, as :func:`lmhdx.core3d.step` returns it, and it
+    ``pressure`` is the momentum stage's, on the flow's cells, as :func:`hartmax.core3d.step` returns it, and it
     starts the next step's pressure solve as there; zero at rest, and kept as it is by a held flow. A state built
     without one starts from zero.
     ``statistics``, when supplied, are the time integrals of the plane averages, including temperature.
@@ -684,7 +684,7 @@ def validate_thermal_inputs(
     A held flow keeps its Courant number for the whole run. An evolving flow is
     checked at its start only, which a start from rest passes trivially; compare
     the ``advective_cfl`` each step of :func:`advance_thermal` reports with the
-    limit, as :func:`lmhdx.solver.solve` does at every step.
+    limit, as :func:`hartmax.solver.solve` does at every step.
     """
     _cartesian(problem)
     if not (np.isfinite(divergence_tolerance) and divergence_tolerance >= 0.0):
@@ -785,23 +785,23 @@ def build_thermal_step(
 
     Under Euler, the default, everything is taken from the old state, a first-order partitioned step: one
     electric solve gives the Lorentz force and the Joule heat, buoyancy comes from
-    the old temperature, the momentum takes :func:`lmhdx.core3d.step`'s predictor
+    the old temperature, the momentum takes :func:`hartmax.core3d.step`'s predictor
     and projection with the flow's implicit viscous factorizations, and the
     temperature takes its transport by the old velocity, then implicit conduction. With ``scheme=RK3`` (no solid
     walls, held flow or open axis) the flow and the temperature advance together through the stages of
-    :data:`lmhdx.core3d.RK3`, each stage's heat carried by that stage's velocity, with its buoyancy and Joule heat,
+    :data:`hartmax.core3d.RK3`, each stage's heat carried by that stage's velocity, with its buoyancy and Joule heat,
     second order in time; ``cfl`` holds the step at that fraction of the scheme's limit.
     The projection starts from the state's pressure and carries the returned pressure forward.
 
     ``hold_flow`` keeps the state's velocity, a steady flow the heat is carried by,
     without buoyancy, and prepares no viscous inverses: for an inflow-outflow duct,
-    the physical velocity of :func:`lmhdx.axial.solve_open_duct`. Without it such a
+    the physical velocity of :func:`hartmax.axial.solve_open_duct`. Without it such a
     duct's flow evolves with the heat (plan step 5.4d, ADR 0009 D37) through the
-    stage :func:`lmhdx.axial.solve_open_duct` marches, its inlet profile carried as a
+    stage :func:`hartmax.axial.solve_open_duct` marches, its inlet profile carried as a
     lift. With buoyancy its outlet holds the hydrostatic pressure of its own last
     layer of cells (:func:`_outlet_hydrostatic`), not ``p = 0``, so a stratified
     outlet at rest stays at rest; gravity along the open axis is refused. ``force(t)`` is a further force
-    density on the velocity faces of the flow's grid, evaluated at the state's time, as :func:`lmhdx.core3d.step`
+    density on the velocity faces of the flow's grid, evaluated at the state's time, as :func:`hartmax.core3d.step`
     takes it: a manufactured solution's source, say; a held flow refuses it. The step is marked for
     :func:`load_attribution`: ``hold_flow``, and ``affine``, true for a held flow
     and ``"upwind"`` or ``"off"`` transport, where the temperature is affine in the heat source.
@@ -1354,7 +1354,7 @@ def developed_heat(
     sources = heat_source.data
     if problem.joule_heating and grid.is_polar:
         raise ValueError(
-            "a pipe's currents are its own (lmhdx.pipe): set joule_heating=False on a polar grid"
+            "a pipe's currents are its own (hartmax.pipe): set joule_heating=False on a polar grid"
         )
     if problem.joule_heating:  # otherwise no current is needed
         sources = _joule_heating(face_currents(velocity, flow)[1], problem).data + sources

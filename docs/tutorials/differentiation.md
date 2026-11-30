@@ -1,6 +1,6 @@
 # Differentiate physical solves
 
-LMhdX separates traced numerical fields from host-side validation, status, I/O,
+HARTMAX separates traced numerical fields from host-side validation, status, I/O,
 and plotting. An accepted field core must carry continuous physical parameters
 through the production discretization; mesh counts, iteration limits, and
 output policies remain static controls. The accepted field cores are the
@@ -13,7 +13,7 @@ steady-flow interface is documented as end-to-end differentiable only when its
 production field equations use that contract and pass independent gradient,
 residual, runtime, and memory gates.
 
-For `lmhdx.steady.solve_steady_state`, a rejected primal residual or linearized
+For `hartmax.steady.solve_steady_state`, a rejected primal residual or linearized
 solve raises eagerly. During autodiff tracing, failure instead produces
 nonfinite fields or derivatives without host callbacks: reject any nonfinite
 objective **or** gradient before accepting an optimizer step. Drive and field
@@ -38,15 +38,15 @@ periodic duct differentiates all of them, by `jax.grad`, `jax.jvp` and `jax.vmap
 
 ```python
 import jax
-import lmhdx
-from lmhdx import Wall, duct
+import hartmax
+from hartmax import Wall, duct
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 
 
 def drive(c):
     # A flow-rate duct: the response is the pressure gradient that carries it.
-    return lmhdx.solve(duct(20, 24, flow_rate=4.0, walls=dict(y=Wall(c)))).pressure_gradient
+    return hartmax.solve(duct(20, 24, flow_rate=4.0, walls=dict(y=Wall(c)))).pressure_gradient
 
 
 slope = jax.grad(drive)(0.05)  # dp/dx per unit c; central differences agree to 1e-8 on this mesh
@@ -67,13 +67,13 @@ walls on two axes with traced parameters raise `NotImplementedError`.
 import jax
 import jax.numpy as jnp
 
-import lmhdx
+import hartmax
 
-problem = lmhdx.duct(20, 48)
+problem = hartmax.duct(20, 48)
 
 
 def objective(problem):
-    return jnp.mean(lmhdx.solve(problem).velocity[0].data[0])
+    return jnp.mean(hartmax.solve(problem).velocity[0].data[0])
 
 
 value = objective(problem)
@@ -82,7 +82,7 @@ print(float(gradient.forcing[0]), float(gradient.B.strength))
 ```
 
 The steady state is one conjugate-gradient solve differentiated by one more
-(`lmhdx.steady.solve_steady_state`), so iteration histories are absent from the reverse tape. The
+(`hartmax.steady.solve_steady_state`), so iteration histories are absent from the reverse tape. The
 continuous inputs are the pressure forcing, the field amplitude and the wall numbers. Rectangular
 insulating and thin-wall Hunt ducts pass central-difference gates; a prescribed flow rate is met by
 scaling the unit-drive solution, which keeps it differentiable. The kernel-level call
@@ -91,14 +91,14 @@ field as arguments, so it can be wrapped in `jax.jit`.
 
 ## Three-dimensional fringe response
 
-`lmhdx.axial.solve_open_duct` solves a duct with an inlet and an outlet through
+`hartmax.axial.solve_open_duct` solves a duct with an inlet and an outlet through
 a field that varies along it, and is differentiable in the field scale. The
 derivative is one more conjugate-gradient solve with the same operator, as for
 a periodic duct:
 
 ```python
 import jax
-from lmhdx.axial import fringe_duct, pressure_drop, solve_open_duct
+from hartmax.axial import fringe_duct, pressure_drop, solve_open_duct
 
 problem = fringe_duct(hartmann=20.0, wall_conductance=0.02, upstream=6.0, downstream=3.0,
                       spacing=0.5, cells=12, cells_in_layer=3)
@@ -124,15 +124,15 @@ For a time-dependent field objective, call the field-only core:
 ```python
 import jax
 import jax.numpy as jnp
-import lmhdx
+import hartmax
 
 jax.config.update("jax_enable_x64", True)
-case = lmhdx.make_q2d_case(shape=(32, 32), steps=80)
+case = hartmax.make_q2d_case(shape=(32, 32), steps=80)
 
 
 def objective(parameters):
     viscosity, friction = parameters
-    vorticity, _, _ = lmhdx.evolve_q2d(
+    vorticity, _, _ = hartmax.evolve_q2d(
         case.initial_vorticity,
         viscosity=viscosity,
         hartmann_friction=friction,
@@ -159,6 +159,6 @@ the full tape. The analytical decay, JVP/VJP identity, and compiled reverse
 memory tests in `tests/test_q2d.py` are the executable acceptance contract.
 
 The explicit field-level optimization surfaces are
-`lmhdx.solve`, `lmhdx.axial.solve_open_duct`, and `evolve_q2d`.
+`hartmax.solve`, `hartmax.axial.solve_open_duct`, and `evolve_q2d`.
 Other result objects are host orchestration unless their API reference
 explicitly identifies a traced field core and derivative evidence.

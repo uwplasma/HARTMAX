@@ -199,14 +199,16 @@ def _file(
     output: Output | None = None,
 ):
     if schema_version != 3:
-        raise ValueError(f"schema_version {schema_version} is not 3: `lmhdx upgrade FILE` converts the file")
+        raise ValueError(
+            f"schema_version {schema_version} is not 3: `hartmax upgrade FILE` converts the file"
+        )
     if start is not None and not start.path:  # a start without a record is the plain "steady", or the default
         start = None if start.state == "rest" else start.state
     return solver, start, name, output
 
 
 def load(path: str | Path, *overrides: str) -> Case:
-    """Read a schema 3 file as a :class:`lmhdx.solver.Case`; ``overrides`` are TOML, ``"solver.steps=100"``.
+    """Read a schema 3 file as a :class:`hartmax.solver.Case`; ``overrides`` are TOML, ``"solver.steps=100"``.
 
     ``solve(load(path))`` runs it.
     """
@@ -215,7 +217,7 @@ def load(path: str | Path, *overrides: str) -> Case:
         _override(root, item)
     table = root.pop("problem", None)
     if table is None:
-        raise ValueError("a case needs a [problem] table (older files: `lmhdx upgrade FILE`)")
+        raise ValueError("a case needs a [problem] table (older files: `hartmax upgrade FILE`)")
     if not isinstance(table, dict):
         raise ValueError("problem must be a table")
     preset = table.pop("preset", None)
@@ -286,7 +288,7 @@ def _toml(tree, prefix=""):
 def dumps(problem, solver=None, start=None, name: str = "", output=None) -> str:
     """The TOML text of a problem with its solver, start and output, or of a :class:`Case`; :func:`load` reads it back.
 
-    ``start`` is ``"steady"`` or a :class:`~lmhdx.output.Start`. A lambda, a function defined in a script, a
+    ``start`` is ``"steady"`` or a :class:`~hartmax.output.Start`. A lambda, a function defined in a script, a
     traced value or a ``ThermalState`` start cannot be written.
     """
     if isinstance(problem, Case):
