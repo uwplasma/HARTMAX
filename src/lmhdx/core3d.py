@@ -644,7 +644,9 @@ class ChannelProblem:
     def _check_explicit_damping(self, dt) -> None:
         """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma B^2 / rho`` is 2 or more."""
         if self.magnetic_damping == "explicit" and (product := float(dt) * max(self.damping_rates)) >= 2:
-            raise ValueError(f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}")
+            raise ValueError(
+                f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
+            )
 
     @property
     def diffusive_step_limit(self) -> float:
