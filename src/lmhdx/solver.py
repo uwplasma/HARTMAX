@@ -556,6 +556,8 @@ def _heated(
             raise NotImplementedError("statistics are of the fluid: a run with solid walls takes none")
         zero = jax.tree.map(jnp.zeros_like, plane_averages(state.velocity, flow, state.temperature))
         state = state._replace(statistics=zero | {"time": jnp.zeros_like(state.time)})
+    elif not solver.statistics:  # sums carried in by the start are dropped, not continued
+        state = state._replace(statistics=None)
     envelope = _SCHEMES[heat_problem.advection]
     courant = solver.advective_cfl_limit if heat_problem.advection != "off" else None
     limits = {
@@ -691,6 +693,8 @@ def solve(
         raise ValueError(
             "Solver.cfl holds the step of an unsteady projection run only, a heated one under rk3"
         )
+    if solver.statistics and (isinstance(problem, Q2D) or method not in ("euler", "rk3")):
+        raise ValueError("Solver.statistics integrates an unsteady projection run only")
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):
