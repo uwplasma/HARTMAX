@@ -1552,11 +1552,13 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
     assert free == pytest.approx(reference, rel=2e-3)
     assert explicit == pytest.approx(free, rel=1e-5)  # round-off: the power iteration starts at 1e-7
     assert 0.80 < implicit / free < 0.90
+    grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(2, 0.0, 1.0), uniform_faces(4, -1.0, 1.0))
+    layer = (PERIODIC_X, PERIODIC_X, WALL)
     with pytest.raises(ValueError, match="under 2"):
-        ChannelProblem(
-            Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(2, 0.0, 1.0), uniform_faces(4, -1.0, 1.0)),
-            (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 2.0, 0.0), dt=0.5, magnetic_damping="explicit",
-        )  # fmt: skip
+        ChannelProblem(grid, layer, magnetic_field=(0.0, 2.0, 0.0), dt=0.5, magnetic_damping="explicit")
+    small = ChannelProblem(grid, layer, magnetic_field=(0.0, 2.0, 0.0), dt=0.1, magnetic_damping="explicit")
+    with pytest.raises(ValueError, match="under 2"):  # a step passed to the run is held to the same bound
+        advance(small, 1, dt=0.6)
 
 
 # The coupled thermal step's accuracy (plan step 5.1f).

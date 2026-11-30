@@ -200,7 +200,7 @@ The working precision:
 
 This derivative is exact for the finite dealiased IFRK4 evolution. Its default
 SOLVAX checkpoint schedule stores `O(sqrt(steps))` trajectory states instead of
-the full tape. `tests/test_physics.py` checks the analytical decay, the
+the full tape. `tests/test_q2d.py` checks the analytical decay, the
 JVP/VJP identity and the compiled reverse memory.
 
 The field-level entry points for optimization are `lmhdx.solve`,

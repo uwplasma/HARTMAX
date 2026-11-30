@@ -21,7 +21,7 @@ FreeMHD is an external validator, not an LMhdX runtime dependency. One module,
    `[free_mhd_discretization_reference]` of `alex-b2-square.toml`;
 3. it runs FreeMHD in Docker and reads the native log and probe tables;
 4. it solves the same duct with the core-flow model,
-   `lmhdx.coreflow.CoreFlow`, at aspect 1 with thin walls `c_t = c_s = 0.07`
+   `validation.coreflow.CoreFlow`, at aspect 1 with thin walls `c_t = c_s = 0.07`
    and unit mean velocity;
 5. it writes `record.json` with both observables and the SHA-256 of every input
    and output.

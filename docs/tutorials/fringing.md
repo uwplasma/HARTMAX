@@ -135,7 +135,7 @@ in {ref}`the open-duct evidence <validation-open-ducts-inertia>` gives the measu
 - Doubling the buffers moves the drop over TM-228's window `[-6, 2]` by
   3.5e-9 at Ha 100.
 - On the ANL case the excess drop over the locally fully developed drop agrees
-  within 1 % with the inertialess core-flow model (`lmhdx.coreflow`, TM-228
+  within 1 % with the inertialess core-flow model (`validation.coreflow`, TM-228
   eqs. 4a–4c) once the model includes the layers' conductance
   (`coreflow.layer_conductances`; c 0.1, Ha 2×10⁴), and within 4–5 % at
   c 0.02. Both models are LMhdX's, so this is a consistency check, not a
