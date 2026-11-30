@@ -31,7 +31,8 @@ print(f"RMS error {coarse:.2e} on 16 cells, {fine:.2e} on 32: order {np.log2(coa
 `validation/verification.py` holds every case (`TERMS`, `vortex_decay`, `hartmann_roll_growth`).
 `python scripts/make_showcase_figures.py --only verification` reruns them all, in about 40 minutes on a laptop GPU,
 and writes `docs/_static/data/verification.json` and the figure above. `tests/test_steady.py` runs the coupled case,
-three single terms and the vortex's decay at small size.
+three single terms and the vortex's decay at small size. The vortex between steel walls is held for now, so its test
+is a strict expected failure and its panel can't be redrawn (Braking by Hartmann walls, below).
 
 ## Each term on its own
 
@@ -109,6 +110,13 @@ cross-section, with 48 cells, 6 in each Hartmann layer and 6 in each wall:
 - At Case 2's $\Delta t\,\sigma B^2/\rho$ of 0.34 (M1) and 0.27 (M2), the shift weakens the braking by 27 and 23 %,
   the factor $1+\Delta t\,\lambda$. The explicit force is within 1.9 %. Insulating walls are within 2.7 % on 16 cells
   and 1.3 % on 32.
+
+These numbers were measured before #320 added the zero-mean-current condition for a Hartmann channel, one periodic
+across the field. That condition now refuses such a channel with conducting walls, because the walls' share of the
+net-zero current is not computed yet. This vortex has no velocity along $x$, so the condition would change nothing,
+but the refusal reads the setup, not the flow. Until conducting walls are supported there, `vortex_decay` with steel
+walls raises, its test is a strict expected failure, and the numbers above stand from the record in
+`docs/_static/data/verification.json`.
 
 Rolls between Hartmann walls, heated, are compared with Sommeria and Moreau's model on the
 [thermal](../physics/thermal.md) page ("Growth rates").
