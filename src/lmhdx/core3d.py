@@ -114,7 +114,7 @@ import numpy as np
 import solvax
 
 from . import _pin_matmul_precision
-from ._programs import attribute, bound, host_array, host_scalar
+from ._programs import attribute, bound, host_array, host_scalar, is_traced
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -427,7 +427,10 @@ class ChannelProblem:
 
     ``magnetic_damping`` is ``"implicit"`` (the shift, any step) or ``"explicit"`` (the
     whole Lorentz force from the old velocity: time-accurate, refused unless ``dt`` times
-    the largest damping rate is under 2). Steady solves keep the shift.
+    the largest damping rate is under 2). Steady solves keep the shift. The bound assumes
+    implicit diffusion, which :func:`advance` takes when given ``viscous`` and every
+    :func:`lmhdx.solve` run takes; with explicit diffusion as well a step needs
+    ``dt * lambda / 2 + dt / diffusive_step_limit < 1``.
 
     The wall fields are the static pattern and the values the host factorization is built from. A
     wall parameter under a derivative rides as an argument instead: :meth:`with_walls` attaches the
@@ -486,10 +489,7 @@ class ChannelProblem:
                 raise ValueError("the magnetic field must be finite")
         if isinstance(field, ImposedField) and field.grid != self.grid:
             raise ValueError("the imposed field is sampled on a different grid")
-        if self.magnetic_damping == "explicit" and (product := float(self.dt) * max(self.damping_rates)) >= 2:
-            raise ValueError(
-                f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
-            )
+        self._check_explicit_damping(self.dt)
         if self.open_circuit_axes and (self.conducting_walls or self.has_solid_walls):
             raise NotImplementedError(
                 "a Hartmann channel takes insulating walls: a wall would carry current along it"
@@ -641,6 +641,11 @@ class ChannelProblem:
         """Return the damping rates the stage takes implicitly: :attr:`damping_rates`, or zeros when explicit."""
         return (0.0, 0.0, 0.0) if self.magnetic_damping == "explicit" else self.damping_rates
 
+    def _check_explicit_damping(self, dt) -> None:
+        """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma B^2 / rho`` is 2 or more."""
+        if self.magnetic_damping == "explicit" and (product := float(dt) * max(self.damping_rates)) >= 2:
+            raise ValueError(f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}")
+
     @property
     def diffusive_step_limit(self) -> float:
         """Return the largest stable step for the explicit viscous term.
@@ -648,8 +653,9 @@ class ChannelProblem:
         The usual bound for an explicit centred Laplacian,
         ``dt <= 1 / (2 * nu * sum(1 / dx**2))``, evaluated on the finest cell of
         each axis. The magnetic damping imposes no such limit here when it is
-        treated implicitly, so this is normally the binding constraint;
-        ``magnetic_damping="explicit"`` adds ``dt < 2 / max(damping_rates)``.
+        treated implicitly, so this is normally the binding constraint. With
+        ``magnetic_damping="explicit"`` the two limits add: a step needs
+        ``dt * max(damping_rates) / 2 + dt / diffusive_step_limit < 1``.
         """
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
@@ -1743,7 +1749,8 @@ def advance(
     central-transport limit the step is held at, measured as :func:`courant_step` does, by the sum of
     the per-axis maxima of ``|u_j| / dx_j``, so the controlled step never exceeds :func:`courant_step`'s.
     An open (inflow-outflow) axis is refused: it is marched by :mod:`lmhdx.axial`. With ``dt`` or ``cfl`` a step
-    that ends non-finite is not taken, and the run holds the last finite state.
+    that ends non-finite is not taken, and the run holds the last finite state. Under an explicit Lorentz force a
+    concrete ``dt`` is checked as the problem's is; a traced one cannot be.
     ``statistics=True`` integrates :func:`plane_averages` over the run inside the scan; a previous
     run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are
     plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
@@ -1761,6 +1768,8 @@ def advance(
     velocity = zero_velocity(problem) if velocity is None else velocity
     dynamic = dt is not None or cfl is not None
     dt = problem.dt if dt is None and dynamic else dt
+    if dt is not None and not is_traced(dt):
+        problem._check_explicit_damping(dt)
     kept = force is None
     try:
         hash(problem)

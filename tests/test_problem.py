@@ -356,6 +356,11 @@ def test_the_unsteady_duct_is_the_older_projection_run_bit_for_bit(tmp_path):
     found = lmhdx.solve(problem, load(path).solver)
     expected = advance(explicit, 8, viscous=explicit.viscous_factorizations())
     assert _same(found.velocity, expected.velocity) and not _same(found.velocity, run.velocity)
+    # Under cfl the bound is checked at dt, the largest step, not at the kernel's placeholder step of 1.
+    held = lmhdx.solve(problem, Solver(dt=0.01, steps=2, cfl=0.5, magnetic_damping="explicit"))
+    assert bool(np.all(held.history["finite"]))
+    with pytest.raises(ValueError, match="under 2"):
+        lmhdx.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
     with pytest.raises(ValueError, match="heated run"):
         lmhdx.solve(_heated_duct()[0], Solver(method="rk3", dt=2.0e-3, steps=2))
 
