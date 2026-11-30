@@ -99,7 +99,9 @@ $Re_\tau$. The blocks are correlated, so it is optimistic if anything.
 | $128^3$ | 0.025 | 316.38 | +3.16 % | 316.26 | 1.2541 | −0.01 % | 1.52 | 15.5 | 7.8 | 0.37 | 1.547 |
 | $160^3$ | 0.0125 | 311.79 | +1.66 % | 311.70 | 1.2652 | +0.88 % | 0.89 | 12.2 | 6.1 | 0.29 | 3.03 |
 
-Wall units use each run's own $Re_\tau$, and the first $z^+$ is the first cell
+The $64^3$ row is a separate run from the CPU run above, on a GPU with the
+same settings: +9.0 % against +8.7 %, 1.3 block standard errors apart. Wall
+units use each run's own $Re_\tau$, and the first $z^+$ is the first cell
 centre. The timings for $64^3$ to $128^3$ are from clean 500-step runs on an
 idle card. The $160^3$ timing is the production run's, 26.9 h for 400 time
 units.
