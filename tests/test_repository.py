@@ -218,11 +218,13 @@ def test_every_test_file_reaches_the_combined_coverage():
     assert sharded - present == set(), "these shard entries no longer exist"
 
     workflow = Path(".github/workflows/ci.yml").read_text()
-    matrix = workflow.split("\n  compatibility:\n", 1)[1].split("shard: [", 1)[1].split("]", 1)[0]
+    matrix = workflow.split("\n  compatibility:\n", 1)[1].split("\n  coverage:\n", 1)[0]
+    shards = " ".join(re.findall(r'\n\s+shard: "([\w ]+)"', matrix)).split()
+    labels = re.findall(r"\n\s+- label: (\w+)", matrix)
     coverage = workflow.split("\n  coverage:\n", 1)[1].split("\n  pr-tests:\n", 1)[0]
     restored = re.findall(r"-(\w+)\n\s+fail-on-cache-miss: true", coverage)
-    assert {shard.strip() for shard in matrix.split(",")} == set(_TEST_SHARDS)
-    assert sorted(restored) == sorted(_TEST_SHARDS), "restore every shard's evidence before combining"
+    assert sorted(shards) == sorted(_TEST_SHARDS), "run every shard exactly once under coverage"
+    assert sorted(restored) == sorted(labels), "restore every job's evidence before combining"
 
 
 @pytest.mark.parametrize(
