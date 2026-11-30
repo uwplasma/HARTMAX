@@ -236,9 +236,9 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
         },
         "targets": {
             "package_module_count_max": 21,
-            "total_package_lines_max": 15475,
-            "largest_package_module_lines_max": 1703,
-            "maintained_core_lines_max": 14341,
+            "total_package_lines_max": 15900,
+            "largest_package_module_lines_max": 1817,
+            "maintained_core_lines_max": 14766,
             "test_file_count_max": 27,
             "test_lines_max": 18156,
             "external_validation_file_count_max": 11,

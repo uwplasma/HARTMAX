@@ -124,6 +124,7 @@ from .grid import (
 )
 from .ops import (
     advective_step_limit,
+    cell_average,
     cell_force_to_faces,
     divergence,
     face_conductivity,
@@ -160,6 +161,7 @@ __all__ = [
     "Tableau",
     "Trajectory",
     "advance",
+    "at_walls",
     "conjugate_grid",
     "courant_step",
     "duct_problem",
@@ -169,10 +171,14 @@ __all__ = [
     "face_currents",
     "face_lorentz_force",
     "fringe_field",
+    "friction_coefficient",
     "kinetic_energy",
+    "nusselt_number",
+    "plane_averages",
     "project",
     "step",
     "trajectory_diagnostics",
+    "turbulence_statistics",
     "velocity_condition",
     "velocity_offset",
     "zero_velocity",
@@ -468,6 +474,10 @@ class ChannelProblem:
                 raise ValueError("the magnetic field must be finite")
         if isinstance(field, ImposedField) and field.grid != self.grid:
             raise ValueError("the imposed field is sampled on a different grid")
+        if self.open_circuit_axes and (self.conducting_walls or self.has_solid_walls):
+            raise NotImplementedError(
+                "a Hartmann channel takes insulating walls: a wall would carry current along it"
+            )
         # True float32 contractions unless the user chose a precision; see lmhdx.enable_x64.
         _pin_matmul_precision()
 
@@ -524,6 +534,21 @@ class ChannelProblem:
             raise ValueError("solid walls take no thin or resolved wall beside them")
         if not float(self.conductivity):
             raise ValueError("solid walls carry current from a conducting fluid")
+
+    @property
+    def open_circuit_axes(self) -> tuple[int, ...]:
+        """The periodic cross-stream axes along which ``u_x`` times the field drives a current: a Hartmann channel's.
+
+        No circuit closes such an axis, so it carries no net current (plan H2.3): :func:`face_currents` removes
+        the face-volume mean of the current along it, which is a uniform electric field ``E = -<u x B>``. The
+        potential's gradient has zero mean on a periodic axis, so the potential is unchanged, and so is the charge.
+        An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on.
+        """
+        if self.open_axis is not None:
+            return ()
+        field = self.magnetic_field
+        peak = [np.max(np.abs(c)) for c in field.components] if isinstance(field, ImposedField) else field
+        return tuple(a for a in (1, 2) if self.conditions[a].is_periodic and float(peak[3 - a]))
 
     @property
     def has_solid_walls(self) -> bool:
@@ -710,11 +735,16 @@ def face_currents(
         return (*_solid_wall_currents(motional, problem), field)
     factorization = problem.factorization() if factorization is None else factorization
     potential, walls = _solve_potential(divergence(motional), problem, factorization)
-    currents = tuple(
+    currents = [
         _closed_current(potential, walls[axis], conductivities[axis], emfs[axis], axis, problem)
         for axis in range(3)
-    )
-    return potential, currents, field
+    ]
+    for axis in problem.open_circuit_axes:
+        current, condition = currents[axis], problem.scalar_conditions[axis]
+        ones = current.replace_data(jnp.ones_like(current.data))
+        net, measure = (face_inner_product(f, ones, axis, condition) for f in (current, ones))
+        currents[axis] = current.replace_data(current.data - net / measure)
+    return potential, tuple(currents), field
 
 
 def _motional(velocity, problem: ChannelProblem, field_scale=1.0):
@@ -1010,7 +1040,7 @@ def step(
 
 def _step(velocity, problem, factorization, viscous, scheme, force, time, pressure=None, dynamic=None):
     """:func:`step` with ``dynamic = (dt, field_scale, lift)``, any of which may be traced, for a marched duct."""
-    if dynamic is None and problem.open_axis is not None:
+    if (dynamic is None or dynamic[2] is None) and problem.open_axis is not None:
         raise NotImplementedError(
             "an inflow-outflow axis is marched by lmhdx.axial: it needs the lifted inlet"
         )
@@ -1176,12 +1206,18 @@ def _advance_momentum(
         if problem.advection == "off"
         else momentum_advection(velocity, velocity_conditions, limited=problem.advection == "limited")
     )
+    # The zero-mean-current field leaves the mean of u_x undamped: implicitly too.
+    if problem.open_circuit_axes:
+        undamped = _undamped_mean(inverse[0], implicit * dt * rates[0], velocity[0], velocity_conditions[0])
+        inverse = (undamped, *inverse[1:])
     predicted, rate = [], []
     for axis, field in enumerate(velocity):
         force = body[axis].data + problem.forcing[axis]
         if extra_force is not None:
             force = force + extra_force[axis].data
         damping = rates[axis] * field.data
+        if axis == 0 and problem.open_circuit_axes:
+            damping = damping - rates[0] * _face_mean(field.data, field, velocity_conditions[0])
         viscous_term = problem.viscosity * staggered_laplacian(field, velocity_conditions).data
         now = force / problem.density - (0.0 if transport is None else transport[axis].data) + damping
         now = now + (viscous_term if viscous is None else 0.0)
@@ -1233,6 +1269,31 @@ def _outlet_weight(problem: ChannelProblem, axis: int) -> np.ndarray:
     with jax.ensure_compile_time_eval():
         zero = Field(jnp.zeros(grid.shape), (CENTER,) * 3, grid)
         return np.asarray(face_gradient(zero, axis, unit).data)[(slice(None),) * axis + (-1,)]
+
+
+def _face_mean(data, like: Field, condition: BoundaryCondition):
+    """The mean of ``data`` on ``like``'s faces normal to x, under the measure of :func:`face_inner_product`.
+
+    A solve leaves the wrap face of a periodic x at zero, as a prescribed entry: it is the first face's copy.
+    """
+    data = data.at[-1].set(data[0]) if condition.is_periodic else data
+    ones = like.replace_data(jnp.ones_like(like.data))
+    return face_inner_product(like.replace_data(data), ones, 0, condition) / face_inner_product(
+        ones, ones, 0, condition
+    )
+
+
+def _undamped_mean(inverse, rate, like: Field, condition: BoundaryCondition):
+    """``H^-1`` of ``H = H_0 - rate P`` by Sherman-Morrison, ``P`` the x-face mean: a Hartmann channel's u_x stage.
+
+    The mean is not damped (the uniform field of the zero-mean-current condition returns it), so it is taken
+    out of the implicit damping as it is out of the explicit one; RK3 at ``dt sigma B^2`` of 40 grows without it.
+    ``D H^-1 G`` is unchanged: ``H_0^-1 1`` is uniform along x, where a gradient has zero mean.
+    """
+    unit = inverse(jnp.ones_like(like.data))
+    unit = unit.at[-1].set(unit[0]) if condition.is_periodic else unit
+    gain = rate / (1.0 - rate * _face_mean(unit, like, condition))
+    return lambda f: (w := inverse(f)) + gain * _face_mean(w, like, condition) * unit
 
 
 @functools.lru_cache(maxsize=16)
@@ -1356,7 +1417,12 @@ def _constant(problem: ChannelProblem, build, *static) -> Field:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class Trajectory:
-    """The end state of a run and the per-step history of its diagnostics."""
+    """The end state of a run and the per-step history of its diagnostics.
+
+    ``dt`` is each step's time step and ``finite`` whether it ended finite; a run given ``dt`` or
+    ``cfl`` keeps the last finite state after the first step that is not, so ``time`` is where it stopped.
+    ``statistics`` holds the time integrals of :func:`plane_averages`, and their span as ``"time"``.
+    """
 
     velocity: tuple[Field, Field, Field]
     pressure: Field
@@ -1365,6 +1431,10 @@ class Trajectory:
     kinetic_energy: jnp.ndarray
     stage_iterations: jnp.ndarray | None = None
     stage_residual: jnp.ndarray | None = None
+    dt: jnp.ndarray | None = None
+    finite: jnp.ndarray | None = None
+    time: jnp.ndarray | None = None
+    statistics: dict | None = None
 
     @property
     def steps(self) -> int:
@@ -1392,6 +1462,96 @@ def trajectory_diagnostics(
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Return the divergence residual and kinetic energy of one state."""
     return jnp.max(jnp.abs(divergence(velocity).data)), kinetic_energy(velocity, problem)
+
+
+def plane_averages(
+    velocity: tuple[Field, Field, Field], problem: ChannelProblem, temperature: Field | None = None
+) -> dict:
+    """Return the averages over the periodic axes of the cell-centred ``u, v, w`` (and ``T``) and their products.
+
+    ``"uv"`` is the plane mean of ``u v``; the remaining axes stay, so a channel walled in ``z`` gives profiles
+    in ``z`` and a duct periodic in ``x`` gives sections. :func:`turbulence_statistics` turns their time integrals
+    into means and covariances.
+    """
+    periodic = tuple(axis for axis, condition in enumerate(problem.conditions) if condition.is_periodic)
+    values = {name: cell_average(field, axis).data for axis, (name, field) in enumerate(zip("uvw", velocity))}
+    values |= {} if temperature is None else {"T": temperature.data}
+    factors = problem.grid.volume_factors()
+    weight = functools.reduce(np.multiply, (factors[axis] for axis in periodic), np.ones((1, 1, 1)))
+    weight = jnp.asarray(weight / np.sum(weight), velocity[0].dtype)
+    names = list(values)
+    products = {a + b: values[a] * values[b] for i, a in enumerate(names) for b in names[i:]}
+    return {name: jnp.sum(weight * value, axis=periodic) for name, value in (values | products).items()}
+
+
+def turbulence_statistics(sums: dict) -> dict:
+    """Return the means and covariances of a run's integrated :func:`plane_averages`: ``uv`` is ``<u'v'>``."""
+    span = sums["time"]
+    means = {name: value / span for name, value in sums.items() if name != "time"}
+    return (
+        means
+        | {name: means[name] - means[name[0]] * means[name[1]] for name in means if len(name) == 2}
+        | {"time": span}
+    )
+
+
+def at_walls(profile: jnp.ndarray, faces: np.ndarray, axis: int = -1) -> tuple:
+    """Return ``(value, derivative into the fluid)`` of ``profile`` at the lower and upper face of ``axis``.
+
+    Each is the quadratic through the three cells nearest that wall, second order on a stretched mesh.
+    """
+    centres, pairs = 0.5 * (faces[1:] + faces[:-1]), []
+    for cells, wall in (([0, 1, 2], faces[0]), ([-1, -2, -3], faces[-1])):
+        d = np.abs(centres[cells] - wall)
+        value = [np.prod([-d[j] / (d[i] - d[j]) for j in range(3) if j != i]) for i in range(3)]
+        slope = [sum(-d[3 - i - k] / np.prod([d[i] - d[j] for j in range(3) if j != i]) for k in range(3) if k != i)
+                 for i in range(3)]  # fmt: skip
+        taken = jnp.moveaxis(jnp.take(profile, np.array(cells), axis=axis), axis, -1)
+        pairs.append((taken @ np.array(value), taken @ np.array(slope)))
+    return tuple(pairs)
+
+
+def friction_coefficient(statistics: dict, problem: ChannelProblem, axis: int = 2) -> jnp.ndarray:
+    """Return ``c_f = 2 tau_w / (rho U_b^2)`` of the walls normal to ``axis``, from the mean streamwise velocity.
+
+    ``tau_w = mu dU/dn`` is averaged over both walls and, in a duct, along them by the cell widths.
+    """
+    walled = [a for a, condition in enumerate(problem.conditions) if not condition.is_periodic]
+    mean, weights = statistics["u"], _section_weights(problem, walled)
+    shear = sum(slope for _, slope in at_walls(mean, problem.grid.faces[axis], walled.index(axis))) / 2
+    shear = jnp.sum(shear * _section_weights(problem, [a for a in walled if a != axis]))
+    bulk = jnp.sum(mean * weights)
+    return 2.0 * float(problem.viscosity) * shear / bulk**2
+
+
+def nusselt_number(statistics: dict, problem: ChannelProblem, axis: int = 2, diameter: float | None = None):
+    """Return ``Nu = -D_h dT/dn / (T_w - T_b)`` at the walls normal to ``axis``, each wall's, from the mean ``T``.
+
+    ``T_b = <uT>/<u>`` is the bulk temperature and ``D_h`` the hydraulic diameter, by default a channel's, twice
+    the gap; a duct walled on both cross-stream axes needs ``diameter`` (``4A/P``, half of that for a square one).
+    """
+    walled = [a for a, condition in enumerate(problem.conditions) if not condition.is_periodic]
+    if diameter is None and len(walled) > 1:
+        raise ValueError("a duct walled on two axes needs its hydraulic diameter 4A/P as diameter=")
+    weights, along = (
+        _section_weights(problem, walled),
+        _section_weights(problem, [a for a in walled if a != axis]),
+    )
+    bulk = jnp.sum((statistics["uT"] + statistics["u"] * statistics["T"]) * weights) / jnp.sum(
+        statistics["u"] * weights
+    )
+    faces = problem.grid.faces[axis]
+    diameter = 2.0 * float(faces[-1] - faces[0]) if diameter is None else diameter
+    walls = at_walls(statistics["T"], faces, walled.index(axis))
+    return tuple(
+        -diameter * jnp.sum(slope * along) / (jnp.sum(value * along) - bulk) for value, slope in walls
+    )
+
+
+def _section_weights(problem: ChannelProblem, axes: list[int]) -> np.ndarray:
+    """The normalised cell widths of the walled ``axes``, as one array over them (a number when none)."""
+    weights = functools.reduce(np.multiply.outer, (problem.grid.widths[a] for a in axes), np.ones(()))
+    return weights / np.sum(weights)
 
 
 @dataclass(frozen=True)
@@ -1541,6 +1701,9 @@ def advance(
     time: float = 0.0,
     checkpoint: bool = True,
     pressure: Field | None = None,
+    dt: float | jnp.ndarray | None = None,
+    cfl: float | None = None,
+    statistics: dict | bool = False,
 ) -> Trajectory:
     """Run ``steps`` steps of ``scheme`` as one compiled scan, from ``time``.
 
@@ -1551,53 +1714,104 @@ def advance(
     ``viscous`` and ``force(t)`` are those of :func:`step`. ``pressure``, a run's last (zero if omitted),
     starts the first solve: with it a run in chunks is the run in one, bit for bit.
 
-    The compiled run is kept per problem, ``steps``, factorizations, ``scheme`` and
-    ``checkpoint``: a restart in chunks compiles once, and only the state and the time are
+    Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step. A passed
+    ``dt`` is an argument of the compiled run, so a new step does not compile again, and the factorizations
+    are reshifted to it in the trace. With ``cfl`` each step
+    is ``min(dt, courant_step(velocity, scheme, cfl))``: ``cfl`` is the fraction of the scheme's
+    central-transport limit the step is held at, measured as :func:`courant_step` does, by the sum of
+    the per-axis maxima of ``|u_j| / dx_j``, so the controlled step never exceeds :func:`courant_step`'s.
+    An open (inflow-outflow) axis is refused: it is marched by :mod:`lmhdx.axial`. With ``dt`` or ``cfl`` a step
+    that ends non-finite is not taken, and the run holds the last finite state.
+    ``statistics=True`` integrates :func:`plane_averages` over the run inside the scan; a previous
+    run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are
+    plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
+    a variance is far below its mean squared. The integral starts with the run, at its first step.
+
+    The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
+    ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
     arguments. A problem with a traced parameter, or a ``force``, is traced into the caller's
     program instead (a force may close over the caller's tracers, which a kept program must not).
     """
     if steps < 1:
         raise ValueError("steps must be positive")
+    if cfl is not None and problem.advection != "off" and not scheme.limit:
+        raise ValueError("central transport is unstable under this scheme at every step; use RK3")
     velocity = zero_velocity(problem) if velocity is None else velocity
+    dynamic = dt is not None or cfl is not None
+    dt = problem.dt if dt is None and dynamic else dt
+    kept = force is None
     try:
         hash(problem)
     except TypeError:
-        return _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint)(
-            velocity, time, pressure
-        )
-    if force is not None:
-        return _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint)(
-            velocity, time, pressure
-        )
-    return _compiled_trajectory(problem, steps, factorization, viscous, scheme, checkpoint)(
-        velocity, time, pressure
-    )
+        kept = False
+    if kept:
+        run = _compiled_trajectory(problem, steps, factorization, viscous, scheme, checkpoint, dynamic, cfl)
+    else:
+        run = _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic, cfl)
+    if statistics is True:
+        zero = jnp.zeros((), velocity[0].dtype)
+        statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
+    return run(velocity, time, pressure, dt, statistics or None)
 
 
-def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint):
-    """The run of ``steps`` steps as a function of the starting velocity and time."""
+def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic=False, cfl=None):
+    """The run of ``steps`` steps as a function of the starting velocity, time and, if ``dynamic``, step."""
     factorization = problem.factorization() if factorization is None else factorization
+    limit = None if cfl is None or problem.advection == "off" else cfl * scheme.limit
 
     def single(carry, _):
-        *state, now = carry
-        updated, pressure, potential, solves = _step(
-            state[0], problem, factorization, viscous, scheme, force, now, state[1]
-        )
-        history = (*trajectory_diagnostics(updated, problem), *solves)
-        return (updated, pressure, potential, now + problem.dt), history
+        velocity, pressure, potential, now, largest, good, sums = carry
+        if largest is None:
+            updated, pressure, potential, solves = _step(
+                velocity, problem, factorization, viscous, scheme, force, now, pressure
+            )
+            dt, finite = jnp.asarray(problem.dt, now.dtype), jnp.all(jnp.isfinite(updated[0].data))
+            now = now + problem.dt
+        else:  # a step that would end non-finite is not taken, nor is any after it: the run holds there
+            dt = largest
+            if limit is not None:  # the Courant number of :func:`courant_step`, held at ``limit``
+                dt = jnp.minimum(largest, limit * advective_step_limit(velocity))
 
-    def run(velocity, time, pressure=None):
+            def taken():
+                out = _step(
+                    velocity, problem, factorization, viscous, scheme, force, now, pressure, (dt, 1.0, None)
+                )
+                return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)))
+
+            held = (velocity, pressure, potential, (jnp.zeros((), jnp.int32), jnp.zeros((), now.dtype)))
+            out = jax.lax.cond(good, taken, lambda: held)
+            finite = good & jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in jax.tree.leaves(out[:3])]))
+            updated, pressure, potential, solves = jax.tree.map(
+                lambda a, b: jnp.where(finite, a, b), out, held
+            )
+            now, good = now + jnp.where(finite, dt, 0.0), finite
+        history = (*trajectory_diagnostics(updated, problem), *solves, dt, finite)
+        if sums is not None:  # each step's end state, weighed by its step
+            weight = jnp.where(finite, dt, 0.0)
+            sums = jax.tree.map(
+                lambda a, b: a + weight * b, sums, plane_averages(updated, problem) | {"time": 1.0}
+            )
+        return (updated, pressure, potential, now, largest, good, sums), history
+
+    def run(velocity, time, pressure=None, dt=None, sums=None):
         # The last pressure and potential ride in the carry: stacked as scan outputs they cost two
         # cell fields per step (3.1 GiB over 100 steps at 128^3 in float64) to return the last one.
-        cell = Field(jnp.zeros(problem.grid.shape, velocity[0].dtype), (CENTER,) * 3, problem.grid)
-        start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, velocity[0].dtype))
+        real = velocity[0].dtype
+        cell = Field(jnp.zeros(problem.grid.shape, real), (CENTER,) * 3, problem.grid)
+        largest = jnp.asarray(dt, real) if dynamic else None
+        start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, real), largest)
+        start = (*start, jnp.asarray(True), sums)
         body = jax.checkpoint(single) if checkpoint else single
-        (final, pressure, potential, _), history = jax.lax.scan(body, start, xs=None, length=steps)
-        return Trajectory(final, pressure, potential, *history)
+        (final, pressure, potential, now, *_, sums), history = jax.lax.scan(
+            body, start, xs=None, length=steps
+        )
+        return Trajectory(final, pressure, potential, *history, now, sums)
 
     return run
 
 
 @functools.lru_cache(maxsize=8)
-def _compiled_trajectory(problem, steps, factorization, viscous, scheme, checkpoint):
-    return jax.jit(_trajectory(problem, steps, factorization, viscous, scheme, None, checkpoint))
+def _compiled_trajectory(problem, steps, factorization, viscous, scheme, checkpoint, dynamic=False, cfl=None):
+    return jax.jit(
+        _trajectory(problem, steps, factorization, viscous, scheme, None, checkpoint, dynamic, cfl)
+    )
