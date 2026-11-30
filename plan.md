@@ -455,8 +455,8 @@ cite versions and Zenodo mints DOIs per release (#65's "release hold" becomes
 
 *Amended 2026-11-30 (#342):* a phase passes when each of its rows is met or explicitly deferred. Before 2.0:
 2.3 (the nightly run), 4.1 (#344) and 4.6, whose size target is restated after #329. Deferred past 2.0: 1.9c,
-2.1's CPU rows, 2.4a′, 2.4b, 2.5, 2b.1, 2b.3, 2b.5 to 2b.10, 3.1 to 3.5, 3b.3, 4.1′ and 4.2 to 4.5. 4.2′ is
-dropped. 2.0.0 follows #329, #341 and #344, under the name chosen in #343. The owner of each row is on #342;
+2.1's CPU rows, 2.4a′, 2.4b, 2.5, 2b.1, 2b.3, 2b.5 to 2b.10, 3.1 to 3.5, 3b.3, 4.1′ and 4.2 to 4.5, and H2.9 from
+Program H. 4.2′ is dropped. 2.0.0 follows #329, #341 and #344, under the name chosen in #343. The owner of each row is on #342;
 Phase 3 goes to an undergraduate research assistant, with the maintainer reviewing.
 
 **D14. Reconciliation record.**
@@ -878,6 +878,7 @@ which H7.2r needs.
 | H2.6 (A or B) | Lorentz off-diagonal damping for a tilted B: make it implicit or report the splitting error | measured error O(dt) for a B at 45° reported in the docs, or removed | one test | open (+20) |
 | H2.7 | Mechanical ledger: extend it with buoyancy work, open-boundary pressure and kinetic-energy flux, and convective numerical work, or state in the docs and in the result that it closes only for closed, unbuoyant flows (H.10.4) | a manufactured case closes with each term switched on, or the scope sentence is pinned by a test | T41 | open |
 | H2.8 | Time-accuracy evidence: no physical-time claim without temporal order on a manufactured transient (T28), amplification of a transported Fourier mode with central transport (Euler plus central detected as growing, abs(g) > 1; RK3 stable to the stage-map limit; limited transport bounded), shear-mode growth and decay against the reference (T29), the kinetic-energy budget, and the distinction between physical time (`rk3`, `euler`) and pseudo-time (`march`) in the docs. Euler with central transport on an inertial run is refused in `Solver` validation with a message naming `rk3` or limited transport (H.10.4) | T41; open-boundary variants are tested before open transient support is claimed | T41 | partly: amplification, T28, T24 and T34 pinned; the `Solver` refusal and open-boundary variants are absent |
+| H2.9 | Conducting walls in a Hartmann channel (periodic across the field): the zero-mean-current condition of #320 counts the walls' share of the spanwise current, so the mean flow is damped by the walls' fraction of the spanwise conductance, in the currents and in the momentum stage, for thin and resolved walls. Until then such a channel is refused | the closed-form Hartmann flow with thin conducting walls; the centre of a wide Hunt duct; the steel-wall vortex of #339 passes and loses its expected-failure mark | three tests | deferred past 2.0 (D13, #339): Tyler, Rogerio reviewing; next to a conducting-wall Q2D friction (Bühler 1996) in Phase 3 |
 
 #### Phase H3 — The march beside Newton (Lane A)
 
