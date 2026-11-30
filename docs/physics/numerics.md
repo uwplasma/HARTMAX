@@ -255,8 +255,8 @@ Poiseuille flow in a field along its axis at $\Delta t\,\lambda=0.34$, against t
 same 18 cells a wavelength, a roll grows 26 % and drifts 14 % slower under the shift
 (`docs/_static/data/thermal_buoyancy.json`), so its growth per unit length falls about 13 %.
 
-Its time accuracy with the field on, every term's spatial order and the braking by Hartmann walls are verified
-on the [code verification](../validation/verification.md) page.
+Its time accuracy with the field on and every term's spatial order are verified on the
+[code verification](../validation/verification.md) page.
 
 Two constraints are imposed before any divergence is taken: a wall-normal
 velocity is zero on its wall faces, and on a periodic axis the duplicated first

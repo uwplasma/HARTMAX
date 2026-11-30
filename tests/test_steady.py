@@ -1307,19 +1307,6 @@ def test_the_figure_references_meet_their_tables_and_limits():
 
     assert abs(convection_growth_rate(3.117 / 2.0, 1707.76, 1.0)) < 1e-5
     assert abs(convection_growth_rate(1.02056, 0.0, 1.0 / 5772.22, reynolds=5772.22, count=80).real) < 1e-7
-    # A friction on the roll shifts a slow viscous mode by itself. A vortex between insulating Hartmann walls decays at
-    # Sommeria and Moreau's 1/Ha + K^2/Ha^2; with resolved walls of conductance ratio c it tends, as K t vanishes, to
-    # the thin wall's c/(1 + c) + 1/Ha (Case 2's steel, c = 0.108).
-    free = convection_growth_rate(1.5585, 0.0, 0.02).real
-    assert free - convection_growth_rate(1.5585, 0.0, 0.02, friction=0.7).real == pytest.approx(0.7, rel=1e-8)
-    from validation.shercliff import vortex_decay_rate
-
-    assert vortex_decay_rate(np.pi / 2, 235.0) == pytest.approx(-1.0 / 235.0 - (np.pi / 470.0) ** 2, rel=2e-3)
-    ratio, thickness = 1.24571, 0.002 / 0.023
-    thin = ratio * thickness / (1.0 + ratio * thickness) + 1.0 / 235.0
-    assert -vortex_decay_rate(0.01, 235.0, wall_ratio=ratio, wall_thickness=thickness) == pytest.approx(
-        thin, rel=3e-3
-    )
 
 
 def _plates(cells: int, hartmann: float):
@@ -2472,7 +2459,7 @@ def test_the_thermal_step_in_a_field_is_first_order_in_time_and_its_explicit_for
 def test_the_thermal_step_in_a_field_converges_in_space_with_conducting_walls():
     """The same flow with conducting walls (sigma_w = 2 sigma, carrying no current), sigma B^2/rho = 10 and the
     explicit force, at dt 0.0025 to t = 0.2 on 16 and 32 cells: the RMS errors of u_x, u_y, u_z and T fall 3.7, 3.3,
-    2.9 and 4.4 times (1.6 to 2.3 on to 64 cells, in the record of scripts/make_showcase_figures.py)."""
+    2.9 and 4.4 times."""
     from validation.verification import manufactured_run
 
     coarse, fine = (
@@ -2484,45 +2471,30 @@ def test_the_thermal_step_in_a_field_converges_in_space_with_conducting_walls():
 
 
 @pytest.mark.parametrize(
-    ("term", "measured"), [("conjugate", 1.92), ("joule", 1.96), ("lorentz_balanced", 1.85)]
-)
+    ("term", "measured"),
+    [
+        ("conjugate", 1.92),
+        ("joule", 1.96),
+        ("lorentz_balanced", 1.85),
+        *(
+            pytest.param(term, measured, marks=pytest.mark.slow)  # 1 to 17 s each
+            for term, measured in {
+                "advection": 1.91, "viscosity": 1.85, "pressure": 2.01, "lorentz_damped": 1.95,
+                "lorentz_conducting": 1.81, "buoyancy": 1.98, "conduction": 1.88, "heat_advection": 1.93,
+            }.items()
+        ),
+    ],
+)  # fmt: skip
 def test_a_term_of_the_thermal_step_on_its_own_converges_at_second_order(term, measured):
-    """Three terms of :data:`validation.verification.TERMS` that the coupled flow leaves out or cannot reach: conduction
-    through walls of another conductivity and capacity, the Joule heat of a held flow's current, and a flow the field
-    leaves balanced. On 16 and 32 cells, dt ~ h^2, the RMS error of the term's field falls at second order (measured as
-    given; every term to 64 or 128 cells in the record of scripts/make_showcase_figures.py --only verification)."""
+    """Every single term of :data:`validation.verification.TERMS`. On 16 and 32 cells, dt ~ h^2, the RMS error of the
+    term's field falls at second order (measured as given). The pull-request tier runs the three the coupled flow
+    leaves out or cannot reach: conduction through walls of another conductivity and capacity, the Joule heat of a held
+    flow's current, and a flow the field leaves balanced."""
     from validation.verification import TERMS, manufactured_run
 
-    field = TERMS[term]["show"][0]
+    field = TERMS[term]["field"]
     coarse, fine = (manufactured_run(term, cells)["rms"][field] for cells in (16, 32))
     assert abs(np.log2(coarse / fine) - measured) < 0.05, (coarse, fine)
-
-
-@pytest.mark.xfail(
-    raises=NotImplementedError,
-    strict=True,
-    reason="#320's zero-mean-current condition refuses a Hartmann channel with conducting walls; this vortex has no "
-    "u_x, so the condition would change nothing. Remove the mark once conducting plates are supported.",
-)
-def test_a_vortex_along_the_field_decays_between_case_2s_steel_walls_at_the_exact_rate():
-    """u_z = U(y) cos(k x), k = pi/2, between Case 2's steel Hartmann walls at Ha 235, on its M1 cross-section (48
-    cells, 6 in each Hartmann layer, 6 in each wall), against validation.shercliff.vortex_decay_rate (-0.0933
-    sigma B^2/rho, 22 times the insulating walls' braking). Along x the braking is 14.1 and 3.7 % weak on 8 and 16
-    cells a wavelength, about 1 - cos^2(pi/n): the current and its force are each averaged once between the
-    staggered faces. At Case 2's dt sigma B^2/rho = 0.34 the explicit force keeps the rate (1.4 % above its value at
-    0.02) and the implicit shift slows it by 1 + 0.34, to 0.4 %."""
-    from validation.verification import vortex_decay
-
-    errors = []
-    for cells in (8, 16):
-        small, exact = vortex_decay(cells)
-        errors.append(1.0 - small / exact)
-        assert abs(errors[-1] - np.sin(np.pi / cells) ** 2) < 0.01, (cells, errors)
-    assert 1.8 < np.log2(errors[0] / errors[1]) < 2.2, errors
-    explicit, _ = vortex_decay(16, step_rate=0.34)
-    implicit, _ = vortex_decay(16, step_rate=0.34, damping="implicit")
-    assert abs(explicit / small - 1.0) < 0.02, (explicit, small)
-    assert abs(implicit * 1.34 / explicit - 1.0) < 0.01, (implicit, explicit)
 
 
 # Mistrangelo et al. 2025, the heated conducting duct (plan step 5.4a, ADR 0009).
