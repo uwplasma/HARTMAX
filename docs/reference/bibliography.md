@@ -159,3 +159,17 @@ Core references used by the implemented models and validation contracts include:
 
 Each numerical result should cite the LMhdX version/commit and the specific
 benchmark source used for its physical claim.
+
+## Citing LMhdX
+
+Cite the release you used. `CITATION.cff` in the repository holds the details, GitHub's "Cite this
+repository" button exports them, and this is the BibTeX entry:
+
+```bibtex
+@software{lmhdx,
+  author = {Jorge, Rogerio},
+  title  = {LMhdX: JAX-native inductionless liquid-metal magnetohydrodynamics},
+  url    = {https://github.com/uwplasma/LMhdX},
+  license = {MIT}
+}
+```

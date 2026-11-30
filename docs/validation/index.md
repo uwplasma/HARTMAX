@@ -26,6 +26,26 @@ Analytical profile error (velocity / scale): L2 6.441e-03, Linf 9.796e-03
 Wrote artifacts/examples/hartmann/hartmann_summary.json
 ```
 
+## Results at a glance
+
+- **Ducts.** Hartmann profiles at Ha 20, 100 and 300 collapse onto $1 - e^{-\xi}$. The flow rate is within
+  0.4–2.3 % of `validation/shercliff.py` on a 48² mesh, converging at second order. That reference is a Chebyshev
+  solve that shares no operator, mesh or solver with the package.
+- **Pipes.** $Q/A = 1/8$ at zero field (Hagen–Poiseuille), and within 0.04–0.43 % of `validation/pipe.py` over
+  Ha 0 to 100.
+- **Blanket scale.** The Ha 1000 insulating duct is 0.5 % from the reference. All eight rows of Smolentsev et al.
+  (2015) Table I (Ha 500 to 15,000) converge at second order, with the analytic value inside the GCI band.
+- **Gradients.** Implicit adjoints agree with central differences to 7e-12 in the drive and 1.2e-10 in the field.
+- **Heat transfer.** Nusselt numbers of rectangular ducts and Hartmann plates are within 0.35 %, and
+  Chandrasekhar's critical Rayleigh number within 0.8 %. In Mistrangelo et al.'s six-code benchmark of a heated duct
+  with conducting steel walls, Case 1 (buoyant, steady) is gated on two meshes and two outlet lengths and holds on
+  6 of 11 figures. Case 2 (convection rolls) is reported. It is consistent with the codes under a disturbance we
+  chose, and not validated ([benchmark record](mistrangelo.md)).
+
+Still at the research stage, and not validated against a reference flow: time-dependent buoyant convection
+(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present), the ALEX
+B1/B2 benchmarks, and multi-device execution.
+
 ## What is claimed
 
 The {ref}`full validation matrix <validation-matrix>`, under Reference
@@ -77,15 +97,19 @@ a $48^2$ reference. On a $256^2$, 80-step float32 workload run with JAX 0.6.2,
 the final CPU and RTX A4000 fields agree to relative $L_2=2.38\times10^{-6}$.
 This is backend parity, not physics validation.
 
-**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one RTX
-A4000 with matmul precision `highest`, the $128^3$ 3-D core takes:
-- 17.5 ms per step at float64 accuracy with mixed precision, which is 8.4 ns
-  per cell per step;
-- 4.84 ms in true float32.
+**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one idle RTX A4000 (JAX 0.10.2,
+matmul precision `highest`, median of 12 runs), the 3-D core takes, in ms per step:
 
-The same JAX code on the host's 36 CPU cores in float64 takes 138 ms in the
-controlled 2026-09-14 rows, a ratio of 7.85x, so the project has withdrawn the
-10x float64 target on an A4000.
+| 3-D core | 64³ | 128³ | 192³ | 256³ |
+|---|---|---|---|---|
+| float64-accurate (mixed) | 2.14 | 17.5 | 69.7 | 166 |
+| true float32 | 0.515 | 4.84 | 19.3 | 48.0 |
+
+At $128^3$ the float64-accurate step is 8.4 ns per cell, and $256^3$ fits on one 16 GB card. The same JAX code on
+the host's 36 CPU cores in float64 takes 138 ms at $128^3$ in the controlled 2026-09-14 rows, a ratio of 7.85x, so
+the project has withdrawn the 10x float64 target on an A4000. Two GPUs give the same answer bit for bit on the Q2D
+solve, with no speed-up yet. `python scripts/run_benchmarks.py` reproduces the table, and the results are in
+`benchmarks/results`.
 
 (smolentsev-table-i)=
 ## Smolentsev et al. 2015 Table I on the staggered core (plan step 1.13)
