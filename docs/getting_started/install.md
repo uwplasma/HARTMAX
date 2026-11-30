@@ -68,7 +68,7 @@ solves instead of compiling them again.
 - The cache stays off on macOS with jaxlib older than 0.10, which can crash
   reading back a large cached program.
 
-On import, LMhdX also adds `--xla_gpu_enable_triton_gemm=false` to `XLA_FLAGS`.
-This halves the GPU compile time of a steady solve and makes a warm solve about
-10 % slower. A value you set yourself takes precedence, and
-`LMHDX_XLA_DEFAULTS=0` leaves `XLA_FLAGS` untouched.
+LMhdX sets no XLA flag on its own. `lmhdx.configure(gpu_gemm=True)` adds
+`--xla_gpu_enable_triton_gemm=false` to `XLA_FLAGS`. This halves the GPU compile time of a steady solve and
+makes a warm solve about 10 % slower. Call it before the first array is made. A value you set yourself takes
+precedence.

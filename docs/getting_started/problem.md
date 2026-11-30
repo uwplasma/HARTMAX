@@ -73,7 +73,7 @@ the zero net spanwise current it needs.
 | `march` | an open duct with advection on, marched to its steady state instead |
 | `euler` | the projection step as one compiled scan, or with `thermal` the heat step |
 | `ifrk4` | the Q2D integrator |
-| `rk3` | the unsteady step of the three-stage IMEX scheme (a mechanical run; a heated run takes `euler`) |
+| `rk3` | the unsteady step of the three-stage IMEX scheme; with `thermal`, the flow and heat together, without solid walls, a held flow or an open axis |
 | `implicit` | named for plan step H2.2; raises until it exists |
 
 `auto` picks `euler` if you give `steps` and `stokes` or `newton` otherwise. On

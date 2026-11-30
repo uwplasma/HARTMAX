@@ -216,46 +216,20 @@ refuses a traced conductivity.
 
 {ref}`The imposed field <numerics-imposed-field>` explains how a varying field enters the Lorentz force and the potential.
 
-`make_divergence_free_cross_section_field` gives a compact analytic field on
-the cross-section. Sample it with `sample_cross_section_field` before a
-production run, and check its divergence and its intended extrema.
-
-```python
-from lmhdx.cases import make_divergence_free_cross_section_field, sample_cross_section_field
-
-analytic = make_divergence_free_cross_section_field(width=2.0, height=2.0, base_bz=5.0)
-y, z, sampled = sample_cross_section_field(analytic, width=2.0, height=2.0, ny=65, nz=65)
-divergence = (np.gradient(sampled[..., 1], y, axis=0, edge_order=2)
-              + np.gradient(sampled[..., 2], z, axis=1, edge_order=2))  # a finite-difference estimate
-print(f"max |div B| {np.abs(divergence).max():.1e}, Bz from {sampled[..., 2].min():.3f} to {sampled[..., 2].max():.3f}")
-```
-
-```text
-max |div B| 3.5e-05, Bz from 4.250 to 5.750
-```
-
-The divergence is the finite differences' error.
-
-Pass any such callable to a `Problem` as `lmhdx.fields.Func(fn, params)`, a
-function `fn(x, y, z, params)` that returns the three components at the cell
-centres. The older `MagneticFieldSpec(kind="analytic", fn=...)` accepts a
-callable that returns a three-component field.
+`lmhdx.fields.Func(fn, params)` takes a callable `fn(x, y, z, params)` that returns the three components
+of the field at the cell centres, `params` being any pytree of numbers. Sample it on the duct's grid before a
+production run and verify its divergence and intended extrema.
 
 ```python
 import lmhdx
 from lmhdx.fields import Func
 
 
-def field(x, y, z, params):
-    return np.moveaxis(np.asarray(analytic(y, z)), -1, 0)
+def sheared(x, y, z, strength):
+    return 0 * y, strength * (1.0 + 0.3 * z) + 0 * y, 0 * y
 
 
-result = lmhdx.solve(lmhdx.duct(20, 24).replace(B=Func(field)))
-print(f"flow rate {float(result.flow_rate):.6g}")
-```
-
-```text
-flow rate 0.400012
+problem = lmhdx.duct(20, 32).replace(B=Func(sheared, 20.0))
 ```
 
 ## Use measured field data
@@ -267,8 +241,10 @@ example's arrays with your measured or exported data.
 ```python
 from pathlib import Path
 
-from lmhdx.cases import write_tabulated_field_npz, sample_tabulated_cross_section_field
-from lmhdx.fields import Table
+import numpy as np
+
+import lmhdx
+from lmhdx.fields import Table, load_tabulated_field, write_tabulated_field_npz
 
 y = z = np.linspace(-1.2, 1.2, 17)
 yy, zz = np.meshgrid(y, z, indexing="ij")
@@ -276,20 +252,19 @@ path = write_tabulated_field_npz(
     Path("artifacts/imposed_field.npz"), y=y, z=z,
     bx=np.zeros_like(yy), by=0.1 * yy, bz=5.0 - 0.1 * zz,
 )
-sampled = sample_tabulated_cross_section_field(path, y=yy, z=zz)
-assert np.allclose(sampled[..., 2], 5.0 - 0.1 * zz)
+table = load_tabulated_field(path)
+assert np.allclose(table["bz"], 5.0 - 0.1 * zz)
 problem = lmhdx.duct(20, 24).replace(B=Table(str(path)))
 ```
 
-The rules for a table:
-- The cross-section sampler refuses a file with an `x` axis and components
-  shaped `(nx, ny, nz)`. A field that varies along the duct is an
-  `lmhdx.core3d.ImposedField` on the 3-D grid (see the
-  [fringe tutorial](fringing.md)).
-- Axes must be finite, strictly increasing vectors with at least two points,
-  and the component shapes must match.
-- Out-of-domain or nonfinite queries raise `ValueError`. The sampler never
-  extrapolates them.
-- Loading a file is host-side setup and is not differentiable. Keep the
-  source's provenance, the interpolation error and independent Maxwell checks
-  with each run.
+A file with an `x` axis and components shaped `(nx, ny, nz)` is a field that varies along the duct, sampled
+on the 3-D grid (see the [fringe tutorial](fringing.md)). Axes must be finite, strictly increasing vectors with at
+least two points; component shapes must match. Out-of-domain/nonfinite queries
+raise `ValueError`, never silently extrapolate. The file-loading interface is
+host-side setup, not a differentiable live coil/geometry interface. Keep source
+provenance, interpolation error and independent Maxwell checks with each run.
+
+Run `python examples/li_aln_wall_stack_example.py` for explicit conducting and
+insulating layers: each wall is a stack of cells of its own conductivity
+(`ChannelProblem.wall_layers`), solved on the staggered core with the corner
+cells taking the nearer wall's layer.

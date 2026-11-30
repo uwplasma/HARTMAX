@@ -61,7 +61,7 @@ Each solver keeps part of these equations:
 | Fully developed duct or pipe | the coupled cross-section equations for $\mathbf u=(u(y,z),0,0)$ | [steady solves](numerics/steady.md) |
 | Duct with an inlet and an outlet (`lmhdx.axial`) | the inertialess limit, without $\mathbf u\cdot\nabla\mathbf u$; or inertia, by Newton's method or by marching to the steady state | [open ducts](open_ducts.md) |
 | Pipe with an inlet and an outlet | the inertialess limit only | {ref}`open pipe <open-ducts-pipe>` |
-| Core-flow model (`lmhdx.coreflow`) | the core of a thin-walled duct in a field $B_y(x)$, as three two-dimensional equations (ANL/FPP/TM-228, eqs. 4a–4c) | [core-flow model](coreflow.md) |
+| Core-flow model (`validation.coreflow`) | the core of a thin-walled duct in a field $B_y(x)$, as three two-dimensional equations (ANL/FPP/TM-228, eqs. 4a–4c) | [core-flow model](coreflow.md) |
 | Quasi-two-dimensional model (`lmhdx.q2d`) | depth-averaged vorticity in a strong uniform field normal to a periodic plane | [Q2D](q2d.md) |
 | Heat transport (`lmhdx.thermal`) | temperature carried and conducted, with Boussinesq buoyancy and Joule heat | [heat transport](thermal.md) |
 

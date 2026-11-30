@@ -1,6 +1,6 @@
 # The core-flow model
 
-`lmhdx.coreflow` solves the three-dimensional core of a thin-walled rectangular duct in a field $B_y(x)$ at large
+`validation.coreflow` solves the three-dimensional core of a thin-walled rectangular duct in a field $B_y(x)$ at large
 Hartmann number and interaction parameter, following Hua, Walker, Picologlou and Reed (ANL/FPP/TM-228, 1988). It is
 inertialess, and it is the reference that the three-dimensional open duct is compared with
 ([Open ducts](open_ducts.md)).
@@ -85,8 +85,8 @@ which is why B2 keeps a 5-10 % tolerance.
 
 TM-228's core flow is the $c\sqrt{Ha}\to\infty$ limit. At finite Ha the Hartmann and side layers add conductance, a
 $1/Ha$ to $c_t$ and $k\,Ha^{-1/2}$ to $c_s$. Both conductances are inputs of `CoreFlow.solve`, which also takes them per
-station (an array or a callable of $x$). `lmhdx.coreflow.layer_conductances(c_t, c_s, Ha, B, k)` builds them at the
-local field, with $k$ from `lmhdx.coreflow.side_layer_coefficient(c, Ha)` (one fully developed solve on the core).
+station (an array or a callable of $x$). `validation.coreflow.layer_conductances(c_t, c_s, Ha, B, k)` builds them at the
+local field, with $k$ from `validation.coreflow.side_layer_coefficient(c, Ha)` (one fully developed solve on the core).
 Where $Ha\,B < 1$ the closure freezes the correction (`floor`).
 
 The local closure at $c=0.1$, Ha $2\times10^4$ on the ANL fringe takes about 2 s. `tests/test_coreflow.py` compares it
@@ -95,7 +95,7 @@ with the stored 3-D numbers, so no 3-D solve runs.
 ```python
 import numpy as np
 
-from lmhdx.coreflow import CoreFlow, layer_conductances
+from validation.coreflow import CoreFlow, layer_conductances
 
 x = np.linspace(-10.0, 6.0, 161)
 field = 0.5 * (1.0 - np.sin(np.pi * np.clip(x, -3.0, 3.0) / 6.0))  # the ANL fringe, B_y(x)

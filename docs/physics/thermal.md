@@ -134,8 +134,12 @@ $$
 
 The velocity takes the projection step of `core3d.step` with the buoyancy of $T^n$, and one electric
 solve gives both the Lorentz force and the Joule heat. A state whose temperature varies only along
-gravity stays at rest. In general the step converges at first order in $\Delta t$. A heated run takes
-`Solver(method="euler")`, and `method="rk3"`, the flow's IMEX scheme, refuses it.
+gravity stays at rest. In general the step converges at first order in $\Delta t$. That is the default,
+`Solver(method="euler")`. `method="rk3"` instead advances the flow and the temperature together through the
+three stages of the flow's IMEX scheme, second order in time. Each stage carries its heat with that stage's
+velocity, buoyancy and Joule heat, and the ledger closes every step. It takes no solid walls, held flow or open
+axis. Under `rk3`, `Solver(cfl=)` holds the step at the smaller of that fraction of the RK3 limit and the
+transport's Courant limit; the Euler step refuses `cfl`. A step that ends non-finite is not taken.
 
 (thermal-time-step)=
 ### Time-step limits

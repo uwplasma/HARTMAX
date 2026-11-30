@@ -37,7 +37,7 @@ Every term of the time step converges at second order in space ([code verificati
 | Inlet lift and outlet face | the inflow and outflow conditions | open ducts | {ref}`open ducts <open-ducts-lift>` |
 | March or Newton | the steady flow with inertia | open ducts | {ref}`open ducts <open-ducts-march-newton>` |
 | Open polar axis | the pipe with an inlet and an outlet | the open pipe | {ref}`open ducts <open-ducts-pipe>` |
-| Variational core-flow discretization | TM-228's core equations | `lmhdx.coreflow` | {ref}`core flow <coreflow-discretization>` |
+| Variational core-flow discretization | TM-228's core equations | `validation.coreflow` | {ref}`core flow <coreflow-discretization>` |
 | Spectral IFRK4 with two-thirds dealiasing | depth-averaged vorticity | `lmhdx.q2d` | {ref}`Q2D <q2d-ifrk4>` |
 | Upwind and van Leer heat transport | advection of temperature | `lmhdx.thermal` | {ref}`heat transport <thermal-transport>` |
 | Implicit conduction in the fluid | heat conduction | `lmhdx.thermal` | {ref}`heat transport <thermal-conduction>` |

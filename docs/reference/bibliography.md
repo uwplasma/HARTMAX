@@ -17,7 +17,7 @@ Core references used by the implemented models and validation contracts include:
   National Laboratory report ANL/FPP/TM-228, 1988,
   [OSTI 6789158](https://www.osti.gov/biblio/6789158) — the inertialess
   core-flow equations, the side-layer closure and the ANL fringe reference of
-  `lmhdx.coreflow`.
+  `validation.coreflow`.
 - J. S. Walker, “Magnetohydrodynamic flows in rectangular ducts with thin
   conducting walls. Part I,” *Journal de Mécanique* 20, 1981 — the fully
   developed thin-wall limits.
@@ -162,3 +162,17 @@ Core references used by the implemented models and validation contracts include:
 
 Each numerical result should cite the LMhdX version/commit and the specific
 benchmark source used for its physical claim.
+
+## Citing LMhdX
+
+Cite the release you used. `CITATION.cff` in the repository holds the details, GitHub's "Cite this
+repository" button exports them, and this is the BibTeX entry:
+
+```bibtex
+@software{lmhdx,
+  author = {Jorge, Rogerio},
+  title  = {LMhdX: JAX-native inductionless liquid-metal magnetohydrodynamics},
+  url    = {https://github.com/uwplasma/LMhdX},
+  license = {MIT}
+}
+```

@@ -26,6 +26,26 @@ Analytical profile error (velocity / scale): L2 6.441e-03, Linf 9.796e-03
 Wrote artifacts/examples/hartmann/hartmann_summary.json
 ```
 
+## Results at a glance
+
+- **Ducts.** Hartmann profiles at Ha 20, 100 and 300 collapse onto $1 - e^{-\xi}$. The flow rate is within
+  0.4–2.3 % of `validation/shercliff.py` on a 48² mesh, converging at second order. That reference is a Chebyshev
+  solve that shares no operator, mesh or solver with the package.
+- **Pipes.** $Q/A = 1/8$ at zero field (Hagen–Poiseuille), and within 0.04–0.43 % of `validation/pipe.py` over
+  Ha 0 to 100.
+- **Blanket scale.** The Ha 1000 insulating duct is 0.5 % from the reference. All eight rows of Smolentsev et al.
+  (2015) Table I (Ha 500 to 15,000) converge at second order, with the analytic value inside the GCI band.
+- **Gradients.** Implicit adjoints agree with central differences to 7e-12 in the drive and 1.2e-10 in the field.
+- **Heat transfer.** Nusselt numbers of rectangular ducts and Hartmann plates are within 0.35 %, and
+  Chandrasekhar's critical Rayleigh number within 0.8 %. In Mistrangelo et al.'s six-code benchmark of a heated duct
+  with conducting steel walls, Case 1 (buoyant, steady) is gated on two meshes and two outlet lengths and holds on
+  6 of 11 figures. Case 2 (convection rolls) is reported. It is consistent with the codes under a disturbance we
+  chose, and not validated ([benchmark record](mistrangelo.md)).
+
+Still at the research stage, and not validated against a reference flow: time-dependent buoyant convection
+(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present), the ALEX
+B1/B2 benchmarks, and multi-device execution.
+
 ## What is claimed
 
 The {ref}`full validation matrix <validation-matrix>`, under Reference
@@ -37,7 +57,7 @@ results, states each model's required evidence, claim and gate.
 | Shercliff and Hunt ducts | validated within documented gates | {ref}`Table I <smolentsev-table-i>` |
 | High-$Ha$ fully developed flow | bounded accepted campaign cases | {ref}`Table I <smolentsev-table-i>`, {ref}`GCI <gci-section>` |
 | Duct through a fringe, inlet and outlet | inertialess only; met at c 0.1 against LMhdX's own core-flow model (internal consistency); TM-228 at c 0.02 not reachable; ALEX B1 not met station by station | [fringing duct](../tutorials/fringing.md) |
-| Station sum in a varying field | within 1 % (square duct) and 0.35 % (design-law duct) in the stated ranges | [duct design law](../tutorials/duct_design_law.md) |
+| Station sum in a varying field | within 1 % (square duct) and 0.35 % (design-law duct) in the stated ranges | [duct design law](../studies/duct_design_law.md) |
 | Pipe through a fringe, inlet and outlet | Stokes limit; ALEX B1 gradient and excess met; station-wise met at the side walls only | {ref}`the ALEX pipe <validation-open-ducts-pipe>` |
 | Inertialess core-flow model | within 0.19 % of TM-228; ALEX B2 open | {ref}`GCI <gci-section>` |
 | Heated duct in a fringe (Mistrangelo et al. 2025) | Case 1 holds on 6 of 11 figures; Case 2 reported | [Mistrangelo benchmark](mistrangelo.md) |
@@ -45,9 +65,8 @@ results, states each model's required evidence, claim and gate.
 | Thermal step | verified: second order in space (RMS), first order in time | [code verification](verification.md) |
 | Periodic Q2D | verified; Tithof Re_c met; Sommeria C met only for Re_α ≥ 28 | [Q2D anchors](q2d.md) |
 
-For 2-D cases, `validation_summary` reports convergence, current continuity,
-gauge, interface, flow and profile metrics, and `hartmann_validation` compares
-the profile with the analytical Hartmann solution. For a duct with an inlet and
+A run's summary (`Output`) reports the residual, divergence, charge defect, power and heat ledger,
+iterations and an accepted flag, and the analytical profiles are in `validation/`. For a duct with an inlet and
 an outlet, `lmhdx.axial` reports the flow rate through every station, the mass
 and charge balance of every cell, and the certified residual. Mesh and buffer
 independence remain separate required checks.
@@ -78,15 +97,19 @@ a $48^2$ reference. On a $256^2$, 80-step float32 workload run with JAX 0.6.2,
 the final CPU and RTX A4000 fields agree to relative $L_2=2.38\times10^{-6}$.
 This is backend parity, not physics validation.
 
-**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one RTX
-A4000 with matmul precision `highest`, the $128^3$ 3-D core takes:
-- 17.5 ms per step at float64 accuracy with mixed precision, which is 8.4 ns
-  per cell per step;
-- 4.84 ms in true float32.
+**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one idle RTX A4000 (JAX 0.10.2,
+matmul precision `highest`, median of 12 runs), the 3-D core takes, in ms per step:
 
-The same JAX code on the host's 36 CPU cores in float64 takes 138 ms in the
-controlled 2026-09-14 rows, a ratio of 7.85x, so the project has withdrawn the
-10x float64 target on an A4000.
+| 3-D core | 64³ | 128³ | 192³ | 256³ |
+|---|---|---|---|---|
+| float64-accurate (mixed) | 2.14 | 17.5 | 69.7 | 166 |
+| true float32 | 0.515 | 4.84 | 19.3 | 48.0 |
+
+At $128^3$ the float64-accurate step is 8.4 ns per cell, and $256^3$ fits on one 16 GB card. The same JAX code on
+the host's 36 CPU cores in float64 takes 138 ms at $128^3$ in the controlled 2026-09-14 rows, a ratio of 7.85x, so
+the project has withdrawn the 10x float64 target on an A4000. Two GPUs give the same answer bit for bit on the Q2D
+solve, with no speed-up yet. `python scripts/run_benchmarks.py` reproduces the table, and the results are in
+`benchmarks/results`.
 
 (smolentsev-table-i)=
 ## Smolentsev et al. 2015 Table I on the staggered core (plan step 1.13)
@@ -236,9 +259,9 @@ acceptance.
 | Shercliff and Hunt ducts | packaged benchmark values, symmetry, wall/interface current, mesh trends | validated within documented mesh/tolerance gates |
 | High-$Ha$ fully developed flow | layer resolution, Richardson trend, integral balances | bounded accepted campaign cases |
 | Duct through a fringe, inlet and outlet (`lmhdx.axial`) | flow rate, mass and charge to round-off, upstream fully developed gradient, buffer doubling, adjoint against central differences, ANL fringe on three meshes | inertialess limit only; ANL excess within 1 % of the layer-corrected core-flow model at c 0.1, Ha 2×10⁴ and 4–5 % at c 0.02 (row 24, met at c 0.1; both models are LMhdX's, so internal consistency, not validation); 1 % of TM-228's uncorrected 0.0178 at c 0.02 is not reachable on the 3-D core, a physical model difference (row 7, closed). TM-228's value is an inertialess thin-layer asymptote for Ha tending to infinity, and LMhdX's fits for Ha tending to infinity give 0.0183–0.0211 (3–18 % above it), a fit band, not a 1 % check; the ALEX B1 pipe (row 6) is not met station by station (weighted RMS 2.4, L∞ 5.1 against 1 and 2), and the inertia hypothesis for the downstream gap is untested |
-| Locally fully developed station sum in a varying field (`validation.open_axis`) | 3-D open duct in a monotone 20 % ramp against the fully developed gradient integrated at the local field, at Ha 50 and 200, refined across and along the duct | square duct within 1 % up to γ√Ha ≈ 0.2, the design-law duct within 0.35 % up to 2; no collapse on γ√Ha across Ha ([duct design law](../tutorials/duct_design_law.md)) |
+| Locally fully developed station sum in a varying field (`validation.open_axis`) | 3-D open duct in a monotone 20 % ramp against the fully developed gradient integrated at the local field, at Ha 50 and 200, refined across and along the duct | square duct within 1 % up to γ√Ha ≈ 0.2, the design-law duct within 0.35 % up to 2; no collapse on γ√Ha across Ha ([duct design law](../studies/duct_design_law.md)) |
 | Pipe through a fringe, inlet and outlet (`validation/open_pipe.py`) | operator symmetry, energy identity, mass and charge to round-off, adjoint, ALEX B1 on refined meshes | Stokes limit; ALEX B1 upstream gradient and integrated excess (−3.3 %) met; station-wise tolerance met (RMS 0.86, L∞ 1.39) at the walls parallel to the field and not for the section mean (2.4 / 5.1). ALEX's axial taps are on the side wall, so row 6 is met ({ref}`the ALEX pipe <validation-open-ducts-pipe>`) |
-| Inertialess core-flow model (`lmhdx.coreflow`) | Walker's thin-wall limits at second order, symmetry, adjoint, ANL excess against TM-228 | ANL excess within 0.19 % of TM-228; ALEX B2 against experiment open (plan 4.3) |
+| Inertialess core-flow model (`validation.coreflow`) | Walker's thin-wall limits at second order, symmetry, adjoint, ANL excess against TM-228 | ANL excess within 0.19 % of TM-228; ALEX B2 against experiment open (plan 4.3) |
 | Heated conducting duct in a fringe, Mistrangelo et al. 2025 ([page](mistrangelo.md), plan 5.4, ADR 0009) | frozen specification with printed, inferred and pinned values; Case 1's developed section with the steel resolved on both axes | specification frozen; the section meets the printed gradient by construction (the wall's ratio is fitted to it), and its core meets Figure 13's analytical markers within the digitizing uncertainty, 0.6 % low on average (the jets' flanks are reported, not gated); Case 1's conjugate, buoyant, open-duct gate (5.4e) holds on 6 of its 11 figures; the misses are numerical at the heater's leading edge and in the jets, under 1 % at one jet's peak, from the inputs, and the inlet upstream, with points too uncertain to gate; Case 2 (5.4f) is reported. With a disturbance of 1e-4 u₀ before the heater its rolls start where the codes' do and Nu, the axis temperature and the wall temperature lie in the codes' band; unseeded, the rolls start later |
 | Turbulent spanwise-field channel, Krasnov, Zikanov and Boeck 2011 Table 1 ([page](channel_turbulence.md), plan H5.1) | Re 6667, Ha 30, 64³, burn-in 200 and a window of 200, wall shear against mean drive, time step halved | Ucl within 1 % of the spectral value; Re_tau 8.7 % high (333.4 against 306.69), not within the 2 % gate, not the time step; scheduled tier only |
 | Thermal step, term by term and in time ([code verification](verification.md), `validation/verification.py`) | a manufactured solution for each term and for all at once, conducting walls included; a vortex between Case 2's steel Hartmann walls against its exact decay; rolls between Hartmann walls against Sommeria and Moreau's model | every term second order in RMS on meshes to 64 or 128 cells; first order in time, the explicit force's error not growing with the field; the braking within $\sin^2(\pi/n)$ on $n$ cells a wavelength |

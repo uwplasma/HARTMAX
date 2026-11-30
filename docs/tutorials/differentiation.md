@@ -200,10 +200,10 @@ The working precision:
 
 This derivative is exact for the finite dealiased IFRK4 evolution. Its default
 SOLVAX checkpoint schedule stores `O(sqrt(steps))` trajectory states instead of
-the full tape. `tests/test_physics.py` checks the analytical decay, the
+the full tape. `tests/test_q2d.py` checks the analytical decay, the
 JVP/VJP identity and the compiled reverse memory.
 
 The field-level entry points for optimization are `lmhdx.solve`,
 `lmhdx.axial.solve_open_duct` and `evolve_q2d`. Other result objects run on the
 host unless their API reference names a traced field core and its derivative
-tests.
+tests. The [duct design law](../studies/duct_design_law.md) puts them to work in a full design study.

@@ -114,7 +114,7 @@ $1\times10^{-12}$, and $70\times256^2$ gives 0.042063 against 0.042087 on $70\ti
 
 **Two closures.** The global closure takes $c_t = c + 1/Ha$ and $c_s = c_{s,\mathrm{eff}}(Ha)$, uniform along the duct.
 The local closure applies the same laws at the local field, $c_t = c + 1/(Ha\,B)$ and $c_s = c + k(Ha\,B)/\sqrt{Ha\,B}$,
-with $k$ interpolated in $\log Ha$ (`lmhdx.coreflow.layer_conductances`). Freezing the correction at $Ha\,B < 100$ or
+with $k$ interpolated in $\log Ha$ (`validation.coreflow.layer_conductances`). Freezing the correction at $Ha\,B < 100$ or
 $1000$ instead of 1 moves the result by at most 0.6 % at $2\times10^4$ and 11 % at 3200, the ranges in the table.
 
 | Ha | $c=0.02$: 3-D core | global | local | $c=0.1$: 3-D core | global | local |
