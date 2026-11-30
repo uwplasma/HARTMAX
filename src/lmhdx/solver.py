@@ -39,7 +39,7 @@ from .axial import _lift, method_for, solve_open_duct
 from .axial import pressure_drop as _pressure_drop
 from .cases import NumericalFailure
 from .cases import solve as _solve_model
-from .core3d import EULER, RK3, advance, zero_velocity
+from .core3d import EULER, RK3, advance, plane_averages, turbulence_statistics, zero_velocity
 from .fields import Uniform, host, is_traced, primal
 from .grid import CENTER, Field
 from .ops import cell_average
@@ -68,9 +68,19 @@ class Solver:
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``. A heated run is rejected, at its
     start or at the first step past them, when its advective Courant number exceeds ``advective_cfl_limit``
     (default the transport scheme's own) or its buoyancy Courant number ``buoyancy_courant_limit`` (default
-    none), or when the start's divergence exceeds ``divergence_tolerance``. ``magnetic_damping`` is an ``euler``
-    or ``rk3`` run's Lorentz force (:class:`lmhdx.core3d.ChannelProblem`): ``"implicit"`` slows a balanced
-    transient by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2.
+    none), or when the start's divergence exceeds ``divergence_tolerance``. ``cfl`` makes ``dt`` the largest
+    step of a mechanical run and holds each step at that fraction of the scheme's central-transport limit
+    (:func:`lmhdx.core3d.advance`); its ``dt`` is an argument of the compiled run, so a new one does not compile.
+    ``statistics`` integrates the plane averages of a mechanical run inside its scan, through every chunk; the
+    solution's ``statistics`` are then their means and covariances (:func:`lmhdx.core3d.turbulence_statistics`).
+    The sums start at the run's first step and are plain sums in the state's dtype: use float64 for variances far
+    below their mean squared, and note a record written without them cannot be resumed with them. A heated run
+    is refused.
+    Only a mechanical (unheated, non-Q2D) unsteady run takes ``cfl``; the others refuse it. Under ``cfl`` the
+    log's ``end`` is the latest the run can reach, ``start + steps * dt``. ``magnetic_damping`` is an ``euler`` or
+    ``rk3`` run's Lorentz force (:class:`lmhdx.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
+    by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2 at ``dt``, so under ``cfl``
+    a new ``dt`` compiles again. Viscosity is implicit in either case.
     """
 
     method: str = "auto"
@@ -85,6 +95,8 @@ class Solver:
     buoyancy_courant_limit: float | None = None
     divergence_tolerance: float = 1.0e-10
     magnetic_damping: str = "implicit"
+    cfl: float | None = None
+    statistics: bool = False
 
     def resolve(self, problem) -> str:
         """Return the concrete method for ``problem``, refusing what the kernels cannot do."""
@@ -320,7 +332,10 @@ def _drive(run: _Run, problem, solver: Solver, output: Output | None, record: St
         )
     if output is not None:
         info = None if record is None else {"path": record.path, "mode": record.mode, "step": first}
-        session = Session(output, identity, run.grid, solver.dt, first, steps, run.header, run.limits, info)
+        start = None if solver.cfl is None else float(state.time)
+        session = Session(
+            output, identity, run.grid, solver.dt, first, steps, run.header, run.limits, info, start
+        )
     histories, rejected = [], None
     try:
         for done in range(first, first + steps, every):
@@ -363,11 +378,13 @@ def _identity(problem, solver: Solver) -> str:
 
 
 class _Flow(NamedTuple):
-    """What a projection step advances: the staggered velocity, and the last pressure that starts its solve."""
+    """What a projection step advances: the staggered velocity, the last pressure that starts its solve, the time."""
 
     velocity: tuple
     pressure: Field
     potential: Field
+    time: jnp.ndarray
+    statistics: dict | None = None
 
 
 class _Plane(NamedTuple):
@@ -433,10 +450,14 @@ def _q2d(problem: Q2D, solver: Solver, output, record) -> Solution:
 
 
 def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER) -> Solution:
-    kernel, forcing, scale, _, walls = _timed_kernel(problem, solver)
+    # The kernel is built at solver.dt; only a run held by ``cfl`` takes its step as an argument of one program.
+    # An explicit Lorentz force keeps the kernel at solver.dt, the largest step, so its bound covers every step.
+    controlled = solver.cfl is not None
+    argument = controlled and solver.magnetic_damping == "implicit"
+    kernel, forcing, scale, _, walls = _timed_kernel(problem, solver, 1.0 if argument else solver.dt)
     if forcing is not None or is_traced(scale) or kernel.open_axis is not None or float(scale) != 1.0:
         raise NotImplementedError("an unsteady run takes a concrete drive and field, and no open axis")
-    viscous = kernel.viscous_factorizations(scheme)
+    viscous = _viscous(kernel, scheme)
     velocity = zero_velocity(kernel) if start in (None, "rest") else start
     cell = Field(jnp.zeros(kernel.grid.shape, velocity[0].dtype), (CENTER,) * 3, kernel.grid)
 
@@ -449,24 +470,43 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
             scheme=scheme,
             checkpoint=solver.checkpoint,
             pressure=state.pressure,
+            time=state.time,
+            dt=solver.dt if controlled else None,
+            cfl=solver.cfl,
+            statistics=state.statistics or False,
         )
-        history = {"divergence": run.divergence_residual, "kinetic_energy": run.kinetic_energy}
-        return _Flow(run.velocity, run.pressure, run.potential), history
+        history = {
+            "divergence": run.divergence_residual,
+            "kinetic_energy": run.kinetic_energy,
+            "dt": run.dt,
+            "finite": run.finite,
+        }
+        return _Flow(run.velocity, run.pressure, run.potential, run.time, run.statistics), history
 
+    zero = jnp.zeros((), velocity[0].dtype)
+    sums = jax.tree.map(jnp.zeros_like, plane_averages(velocity, kernel)) | {"time": zero}
+    sums = sums if solver.statistics else None
     run = _Run(
-        _Flow(velocity, cell, cell),
+        _Flow(velocity, cell, cell, zero, sums),
         step,
-        lambda s: s._asdict(),
+        lambda s: s._replace(
+            time=None, statistics=s.statistics and turbulence_statistics(s.statistics)
+        )._asdict(),
         kernel.grid,
         _header(problem, "euler" if scheme is EULER else "rk3"),
+        {"cfl": solver.cfl},
     )
     state, history, summary = _drive(run, problem, solver, output, record)
-    return hold_walls(Solution(state._asdict(), history=history, summary=summary), walls)
+    fields = {name: value for name, value in run.fields(state).items() if value is not None}
+    return hold_walls(Solution(fields, history=history, summary=summary), walls)
 
 
-def _timed_kernel(problem: Problem, solver: Solver):
-    """:func:`channel_kernel` for a run in time, with the solver's ``magnetic_damping``."""
-    kernel, *rest = channel_kernel(problem, solver.dt, solver.precision)
+_viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
+
+
+def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
+    """:func:`channel_kernel` at ``dt`` (default ``solver.dt``) for a run in time, with the solver's ``magnetic_damping``."""
+    kernel, *rest = channel_kernel(problem, solver.dt if dt is None else dt, solver.precision)
     if solver.magnetic_damping != kernel.magnetic_damping:
         kernel = dataclasses.replace(kernel, magnetic_damping=solver.magnetic_damping)
     return (kernel, *rest)
@@ -503,6 +543,10 @@ def _heated(
         validate_thermal_inputs,
     )
 
+    if solver.statistics:
+        raise NotImplementedError(
+            "statistics integrate a mechanical run's plane averages, not a heated one's"
+        )
     flow, grid = heat_problem.flow, heat_problem.thermal_grid
     if isinstance(start, ThermalState):
         state = _with_pressure(start)
@@ -617,6 +661,12 @@ def solve(
         )
     solver = Solver() if solver is None else solver
     method = solver.resolve(problem)
+    if solver.cfl is not None and (
+        isinstance(problem, (Q2D, ThermalProblem)) or method not in ("euler", "rk3") or problem.thermal
+    ):
+        raise ValueError("Solver.cfl holds the step of an unheated unsteady projection run only")
+    if solver.statistics and (isinstance(problem, Q2D) or method not in ("euler", "rk3")):
+        raise ValueError("Solver.statistics integrates an unsteady projection run only")
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):
