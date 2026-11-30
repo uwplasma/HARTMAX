@@ -970,7 +970,7 @@ def build_thermal_step(
     return thermal_step
 
 
-def _staged(problem: ThermalProblem, scheme: Tableau, cfl, pressure, viscous, total, upwind):
+def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscous, total, upwind):
     """The step of :func:`build_thermal_step` under a multi-stage ``scheme``: heat and flow advance stage by stage."""
     flow, capacity, alpha = problem.flow, problem.heat_capacity, problem.diffusivity
     diffusion, conditions, lift = (
@@ -997,7 +997,7 @@ def _staged(problem: ThermalProblem, scheme: Tableau, cfl, pressure, viscous, to
         for k, (explicit, previous, implicit) in enumerate(
             zip(scheme.explicit, scheme.carried, scheme.implicit)
         ):
-            _, currents, field = face_currents(u, flow, pressure)
+            _, currents, field = face_currents(u, flow, factorization)
             body = face_lorentz_force(_lorentz_from_currents(currents, field, flow), flow)
             joule, transport = heat_rate(heated, u, currents)
             explicit_rate = (joule + heat_source.data) / capacity - transport

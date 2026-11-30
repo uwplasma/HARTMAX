@@ -503,7 +503,10 @@ _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_
 
 @functools.lru_cache(maxsize=8)
 def _thermal_program(heat_problem, dtype, hold_flow, scheme, cfl, checkpoint):
-    """One compiled chunk per problem and options, so a run in chunks compiles once; the heat is an argument."""
+    """One compiled chunk per problem and options, so a run in chunks compiles once; the heat is an argument.
+
+    The last eight problems stay alive with their factorizations: a sweep over more builds again.
+    """
     from .thermal import advance_thermal, build_thermal_step
 
     step = build_thermal_step(heat_problem, dtype=dtype, hold_flow=hold_flow, scheme=scheme, cfl=cfl)
@@ -564,6 +567,8 @@ def _heated(
             raise NotImplementedError("statistics are of the fluid: a run with solid walls takes none")
         zero = jax.tree.map(jnp.zeros_like, plane_averages(state.velocity, flow, state.temperature))
         state = state._replace(statistics=zero | {"time": jnp.zeros_like(state.time)})
+    elif not solver.statistics:  # sums carried in by the start are dropped, not continued
+        state = state._replace(statistics=None)
     envelope = _SCHEMES[heat_problem.advection]
     courant = solver.advective_cfl_limit if heat_problem.advection != "off" else None
     limits = {
@@ -588,9 +593,11 @@ def _heated(
 
     options = (heat_problem, jnp.result_type(float), hold_flow, scheme, cfl, solver.checkpoint)
     try:
-        program = _thermal_program(*options)
+        hash(options)
+        program = _thermal_program
     except TypeError:  # a traced property is not a key: the program is built in this trace
-        program = _thermal_program.__wrapped__(*options)
+        program = _thermal_program.__wrapped__
+    program = program(*options)
     chunk = lambda s, steps: program(s, heat, steps)  # noqa: E731
 
     def fields(s):
@@ -698,6 +705,8 @@ def solve(
         raise ValueError(
             "Solver.cfl holds the step of an unsteady projection run only, a heated one under rk3"
         )
+    if solver.statistics and (isinstance(problem, Q2D) or method not in ("euler", "rk3")):
+        raise ValueError("Solver.statistics integrates an unsteady projection run only")
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):

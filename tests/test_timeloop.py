@@ -1761,6 +1761,8 @@ def test_the_rk3_heat_step_is_second_order_closes_its_ledger_and_holds_central_t
 def test_statistics_equal_the_step_weighted_sum_of_plane_averages():
     """The in-scan integral is sum(dt * plane_averages(state_k)); a duct needs its diameter."""
     from lmhdx.core3d import nusselt_number, plane_averages
+    from lmhdx.problem import duct
+    from lmhdx.solver import Solver, solve
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(6, -1.0, 1.0))
     problem = ChannelProblem(
@@ -1778,6 +1780,8 @@ def test_statistics_equal_the_step_weighted_sum_of_plane_averages():
     assert all(np.allclose(scan[k], 0.05 * total[k], rtol=1e-12, atol=1e-15) for k in total)
     with pytest.raises(ValueError, match="hydraulic diameter"):
         nusselt_number({}, problem)
+    with pytest.raises(ValueError, match="Solver.statistics"):  # a steady solve has no run to integrate
+        solve(duct(5, 12, cells_in_layer=3), Solver(statistics=True))
 
 
 def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_diagnostics():
