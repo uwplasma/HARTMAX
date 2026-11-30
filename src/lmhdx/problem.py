@@ -24,13 +24,13 @@ import jax.numpy as jnp
 import numpy as np
 
 from .axial import axial_faces, open_duct
-from .cases import WallLayer
 from .core3d import ChannelProblem
 from .fields import Fringe, Func, Table, Uniform, host, is_traced, primal, pytree
 from .grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, axis
 from .pipe import pipe_grid
 from .q2d import make_q2d_case
 from .thermal import ThermalProblem, thermal_boundary
+from .units import WallLayer
 
 __all__ = [
     "Open",
@@ -62,7 +62,7 @@ class Wall:
 
     ``conductance`` is the thin-wall ``c = sigma_w t_w / (sigma L)``; or give ``conductivity`` and
     ``thickness`` (``L`` the grid's unit), and ``c`` is formed from them. ``layers``
-    resolve the wall in cells instead, a tuple of :class:`lmhdx.cases.WallLayer`
+    resolve the wall in cells instead, a tuple of :class:`lmhdx.units.WallLayer`
     from the fluid outward (absolute conductivity, divided by the fluid's here).
     ``temperature`` or ``heat_flux`` (outward conductive flux, positive cools; a
     number or an array over the two other axes) set the thermal condition; neither
@@ -379,11 +379,12 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
                 )
     field, scale = problem.B.sample(problem.grid)
     peak = np.max(np.abs(field.components), axis=(1, 2, 3)) if hasattr(field, "components") else np.abs(field)
-    # u_x B_across drives a current along a periodic axis that nothing closes: the Hartmann channel.
-    if any(conditions[axis].is_periodic and peak[1 + (axis == 1)] for axis in (1, 2)):
+    # An inflow-outflow duct has no mean current to remove, and u_x B_across would drive one along a periodic axis.
+    if isinstance(problem.bc[0], Open) and any(
+        conditions[axis].is_periodic and peak[1 + (axis == 1)] for axis in (1, 2)
+    ):
         raise NotImplementedError(
-            "a field across a periodic axis (a Hartmann channel) drives a net current along it; "
-            "the zero-mean-current condition arrives with plan step H2.3"
+            "a field across a periodic axis of an inflow-outflow duct drives a net current"
         )
     drive, traced = tuple(problem.forcing), is_traced(problem.forcing)
     if problem.flow_rate is not None and not traced and any(drive):

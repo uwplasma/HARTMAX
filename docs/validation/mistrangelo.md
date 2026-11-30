@@ -20,18 +20,19 @@ and converge toward the band with refinement: the heater's sharp edge (Figures 9
 (Figure 12). The other two follow inputs the paper leaves to each code: the steel's conductivity ratio (a jet 0.7 %
 high, Figure 13, partly not traced) and the inlet (Figure 19).
 
-**Case 2 (convection rolls, 0.01 m/s, 10 W/cm²) agrees once the flow carries a small disturbance.** Buoyancy makes
-rolls aligned with the field grow along the heated zone. How far along they appear depends on how large the
-disturbances feeding them are, and the paper does not say what its codes carried.
-- With a weak random forcing just upstream of the heater (10⁻⁴ u₀), the rolls start where the codes' do. Nu, the
-  axis temperature and the wall temperature then lie in the codes' band, and the result is the same at 15 ms and
-  3.75 ms: the onset moves by 1.5 cm.
+**Case 2 (convection rolls, 0.01 m/s, 10 W/cm²) is consistent with the codes under a stated disturbance.**
+Buoyancy makes rolls aligned with the field grow along the heated zone. How far along they appear depends on how
+large the disturbances feeding them are, and the paper does not say what its codes carried.
+- With a weak random forcing just upstream of the heater, the rolls start where the codes' do. We chose its size,
+  10⁻⁴ u₀. Nu, the axis temperature and the wall temperature then lie in the codes' band, and the result is the same
+  at 15 ms and 3.75 ms: the onset moves by 1.5 cm.
+- Each tenfold change in that size moves the onset about 3.6 cm (the seed table under Case 2's results).
 - Without it, LMhdX's flow is clean to double precision, so the rolls start late (at x ≈ 0.27 m with 15 ms steps) or
   not at all (3.75 ms). Over the heater's second half Nu is then about half the codes'.
 
-We report the perturbed runs as LMhdX's Case 2, on the assumption that the codes carry disturbances of that order. We
-have asked the authors what their codes used. Time-dependent buoyant convection stays a research-stage capability
-until that is confirmed.
+We report the perturbed runs as LMhdX's Case 2. They show consistency with the codes under a disturbance we chose,
+not validation. We have asked the authors what their codes used, and time-dependent buoyant convection stays a
+research-stage capability until they answer.
 
 ## Set it up
 
@@ -196,8 +197,22 @@ about 1 K about a steady level), so it is compared at its probes over its last 4
 | Heated interface, x = 0.33 m | 406.03 ± 0.06 °C | 388.40 ± 0.80 °C | 391.63 ± 1.05 °C | 403.99 ± 0.08 °C |
 | Axis, x = 0.33 m | 376.67 ± 0.06 °C | 371.32 ± 0.35 °C | 370.61 ± 0.30 °C | 375.14 ± 0.03 °C |
 
+**The seed's size.** The onset is where the rolls saturate. Unseeded, on M1 at 15 ms, it is 0.266 m. The seed study,
+declared before its runs, forced the flow at two places, sized by the vertical velocity at the forcing's downstream
+end:
+
+| Seed | Just before the heater, x = −0.5 to −0.35 m | At the inlet, x = −1.45 to −1.25 m |
+|:--|--:|--:|
+| 10⁻⁴ u₀ | 0.068 m | 0.216 m |
+| 10⁻³ u₀ | 0.032 m | 0.185 m |
+| 10⁻² u₀ | not settled | 0.159 m |
+
+Each tenfold step moves the onset 3.6 cm upstream before the heater and 2.6–3.1 cm at the inlet. A linearised
+disturbance grows by 56–58 per metre (below), so a seed ten times larger should saturate ln 10 / 57 ≈ 4.0 cm sooner.
+The run seeded at 10⁻² u₀ before the heater never met the settling rule, so it has no onset.
+
 **What sets the onset.** These checks rule out the obvious numerical explanations:
-- *The disturbance's size.* Before the heater, a tenfold larger seed moves the onset 3.6 cm upstream; at the inlet the
+- *The disturbance's size.* A tenfold larger seed moves the onset 3.6 cm upstream (the table above). At the inlet the
   field damps a seed by five decades on its way to the heater, so an inflow disturbance alone does not explain the
   codes' early onset.
 - *The time step.* A linearised disturbance grows and drifts the same at 15, 7.5 and 3.75 ms (56–58 per metre,
