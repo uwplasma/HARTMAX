@@ -487,7 +487,7 @@ def test_heat_leaking_out_of_the_inlet_does_not_count_as_delivered_duty():
     assert accepted == [(True, False), (False, True)]
 
 
-# A thermal duct design (thermal review corrections, part 6b): the tutorial's PbLi workflow, run from the page.
+# A thermal duct design (thermal review corrections, part 6b): the design study's PbLi workflow, run from the page.
 
 
 def test_the_thermal_duct_design_runs_as_written_and_keeps_its_contracts():
