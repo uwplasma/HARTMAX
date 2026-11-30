@@ -37,9 +37,7 @@ import numpy as np
 from . import configure
 from .axial import _lift, method_for, solve_open_duct
 from .axial import pressure_drop as _pressure_drop
-from .cases import NumericalFailure
-from .cases import solve as _solve_model
-from .core3d import EULER, RK3, advance, plane_averages, turbulence_statistics, zero_velocity
+from .core3d import EULER, RK3, ChannelProblem, advance, plane_averages, turbulence_statistics, zero_velocity
 from .fields import Uniform, host, is_traced, primal
 from .grid import CENTER, Field
 from .ops import cell_average
@@ -51,7 +49,17 @@ from .q2d import Q2DProblem, _setup, evolve_q2d, solve_q2d
 from .steady import _MAX_STEPS, solve_compiled, solve_steady_state, with_inflow
 from .thermal import ThermalProblem
 
-__all__ = ["Case", "Solution", "Solver", "solve"]
+__all__ = ["Case", "NumericalFailure", "Solution", "Solver", "solve"]
+
+
+class NumericalFailure(RuntimeError):
+    """Raised when a solver produces nonfinite numerical state or a run is rejected.
+
+    A rejected run that wrote files carries its ``summary``.
+    """
+
+    summary = None
+
 
 _RESERVED = {"implicit": "H2.2"}
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
@@ -63,7 +71,7 @@ class Solver:
 
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
-    solve (kernel default 1e-9; the pipe's 1e-11). ``history`` is the stride of the thermal
+    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11). ``history`` is the stride of the thermal
     diagnostics returned (default every step; every step is checked against the limits) or of the Q2D frames (default none). ``precision`` is
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``. A heated run is rejected, at its
     start or at the first step past them, when its advective Courant number exceeds ``advective_cfl_limit``
@@ -180,6 +188,13 @@ def _program(kernel, tolerance: float):
     return jax.jit(run)
 
 
+def _tolerance(solver: Solver) -> float:
+    """``Solver.tol``, or the residual the working precision can reach."""
+    return (
+        solver.tol if solver.tol is not None else 1.0e-9 if jnp.result_type(float) == jnp.float64 else 1.0e-5
+    )
+
+
 def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     # Only the Stokes solve of a periodic duct differentiates wall numbers: they ride as arguments.
     carried = problem.advection == "off" and not any(isinstance(entry, Open) for entry in problem.bc)
@@ -191,9 +206,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     if kernel.open_axis is not None:
         if any(primal(f, "the forcing") for f in problem.forcing):
             raise ValueError("an open duct is driven by its flow_rate, not a forcing")
-        found = solve_open_duct(
-            kernel, field_scale=scale, tolerance=1.0e-9 if solver.tol is None else solver.tol, method=method
-        )
+        found = solve_open_duct(kernel, field_scale=scale, tolerance=_tolerance(solver), method=method)
         fields = {"velocity": found.velocity, "pressure": found.pressure, "potential": found.potential}
         fields["currents"], residual = found.currents, found.residual_norm
         if is_traced(factor):
@@ -208,7 +221,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
             "a flow rate sets the drive of a Stokes duct; constant-flux control is plan H2.3"
         )
     if forcing is not None or is_traced(scale) or solver.tol is not None or walls is not None:
-        tolerance = 1.0e-9 if solver.tol is None else solver.tol
+        tolerance = _tolerance(solver)
         velocity, pressure, potential, residual = _program(kernel, tolerance)(
             kernel.forcing if forcing is None else tuple(forcing), scale, walls
         )
@@ -309,7 +322,7 @@ def _drive(run: _Run, problem, solver: Solver, output: Output | None, record: St
     """Take ``solver.steps`` steps in chunks of ``output.every`` (one chunk without an output).
 
     Each chunk is checked against the run's limits before it is written; the first one past them stops the run,
-    which raises :class:`~lmhdx.cases.NumericalFailure` once the rejected state and the summary are written.
+    which raises :class:`~lmhdx.solver.NumericalFailure` once the rejected state and the summary are written.
     Returns the end state, the history and the summary (None without an output). The history is that of every chunk
     without an output; with one it is the last chunk's, so that the run's memory does not grow with its length (the
     summary and ``{name}.jsonl`` hold the rest).
@@ -656,7 +669,7 @@ def _written(solution: Solution, problem, solver: Solver, method: str, output: O
 def solve(
     problem: object, solver: Solver | None = None, output: Output | None = None, start: object = None
 ) -> object:
-    """Solve ``problem`` with ``solver``; the older models go to :func:`lmhdx.cases.solve`.
+    """Solve ``problem`` with ``solver``; a :class:`lmhdx.core3d.ChannelProblem` or a :class:`lmhdx.q2d.Q2DProblem` goes to its kernel.
 
     A :class:`lmhdx.thermal.ThermalProblem`, which may have solid walls the :class:`Problem` has not, is an
     unsteady run at its flow's ``dt`` with Joule heating alone, from rest at zero temperature, the ``"steady"``
@@ -685,7 +698,13 @@ def solve(
     if not isinstance(problem, (Problem, Q2D, ThermalProblem)):
         if solver is not None or start is not None or output is not None:
             raise TypeError(f"{type(problem).__name__} takes no solver, output or start")
-        return _solve_model(problem)
+        if isinstance(problem, ChannelProblem):
+            return solve_open_duct(problem) if problem.open_axis is not None else solve_compiled(problem)
+        if isinstance(problem, Q2DProblem):
+            return solve_q2d(problem)
+        raise TypeError(
+            f"solve expects a Problem, ChannelProblem or Q2DProblem, got {type(problem).__name__}"
+        )
     if isinstance(start, (str, os.PathLike)) and start not in ("rest", "steady"):
         start = Start(path=os.fspath(start))
     if isinstance(start, Start) and not start.path:
