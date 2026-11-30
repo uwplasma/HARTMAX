@@ -10,7 +10,7 @@ projection step (:func:`lmhdx.core3d.advance`, or :func:`lmhdx.thermal.advance_t
 ``Problem.thermal``), ``rk3`` the same step with the three-stage IMEX scheme (:data:`lmhdx.core3d.RK3`, a
 mechanical run) and ``ifrk4`` :func:`lmhdx.q2d.solve_q2d`. ``auto`` takes ``euler`` if ``steps``
 is given, else ``stokes`` or ``newton``, which on an open duct is ``march`` where :func:`lmhdx.axial.method_for`
-says it is faster; ``implicit`` is reserved for plan step H2.2 and raises.
+says it is faster; ``implicit`` is reserved and raises.
 
 An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one chunk without an
 :class:`~lmhdx.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
@@ -61,7 +61,7 @@ class NumericalFailure(RuntimeError):
     summary = None
 
 
-_RESERVED = {"implicit": "H2.2"}
+_RESERVED = {"implicit"}
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
 
 
@@ -110,9 +110,7 @@ class Solver:
     def resolve(self, problem) -> str:
         """Return the concrete method for ``problem``, refusing what the kernels cannot do."""
         if self.method in _RESERVED:
-            raise NotImplementedError(
-                f"method {self.method!r} arrives with plan step {_RESERVED[self.method]}"
-            )
+            raise NotImplementedError(f"method {self.method!r} is not implemented")
         if self.method not in _METHODS:
             raise ValueError(f"method must be one of {list(_METHODS)}, got {self.method!r}")
         q2d, method = isinstance(problem, Q2D), self.method
@@ -222,7 +220,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     unit = rate is not None
     if unit and problem.advection != "off":
         raise NotImplementedError(
-            "a flow rate sets the drive of a Stokes duct; constant-flux control is plan H2.3"
+            "a flow rate sets the drive of a Stokes duct; constant-flux control is not implemented"
         )
     if forcing is not None or is_traced(scale) or solver.tol is not None or walls is not None:
         tolerance = _tolerance(solver)

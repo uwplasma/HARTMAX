@@ -1,7 +1,7 @@
 """One projection step for inductionless duct flow on the staggered grid.
 
-The step is the classical fractional one, assembled from the pieces earlier plan
-steps settled: the potential is solved first, the face currents of :mod:`lmhdx.ops`
+The step is the classical fractional one, assembled from these
+pieces: the potential is solved first, the face currents of :mod:`lmhdx.ops`
 supply the Lorentz force, the momentum is advanced, and a pressure Poisson solve
 projects the velocity back onto the discretely divergence-free space.
 
@@ -82,8 +82,8 @@ Run the projection step as one compiled trajectory.
 
 A Python loop around :func:`lmhdx.core3d.step` dispatches every operation from the
 host. On an accelerator that is the difference between a kernel queue the device
-can run ahead on and a round trip per step, and it is the reason the audit that
-opened this plan found one GPU slower than a laptop CPU on a small duct. The
+can run ahead on and a round trip per step, and it is the reason an audit
+found one GPU slower than a laptop CPU on a small duct. The
 whole trajectory is compiled here instead, with :func:`jax.lax.scan`.
 
 Reverse-mode differentiation of a long trajectory is the other half of the
@@ -191,7 +191,7 @@ __all__ = [
 
 _NO_SLIP = BoundaryCondition(DIRICHLET)
 _INSULATING = BoundaryCondition("neumann")
-# The pressure of an inflow-outflow axis: no correction through the inlet, p = 0 at the outlet (D26).
+# The pressure of an inflow-outflow axis: no correction through the inlet, p = 0 at the outlet.
 _OUTLET_PRESSURE = BoundaryCondition(NEUMANN, upper_kind=DIRICHLET)
 _ADVECTION = ("off", "central", "limited")
 
@@ -288,7 +288,7 @@ class SolidWall:
 
     ``thermal_conductivity`` and ``heat_capacity``, its ``rho c_p``, are what it conducts and stores heat with,
     and ``electrical_conductivity`` what it carries current with, in the problem's units, not over the fluid's;
-    ``None`` for a wall that only conducts heat (plan step 5.4b, ADR 0009 D36).
+    ``None`` for a wall that only conducts heat.
     """
 
     thickness: float
@@ -402,7 +402,7 @@ class ChannelProblem:
     :class:`ImposedField`, or three arrays of ``grid.shape`` at the cell centres
     (scalars broadcast), which become one.
 
-    One axis may be an inflow-outflow axis (plan D26): a condition of kind
+    One axis may be an inflow-outflow axis: a condition of kind
     ``dirichlet`` with ``upper_kind="neumann"``, whose ``lower`` is the inlet
     profile of the velocity normal to it. :mod:`lmhdx.axial` builds and solves
     such a duct, in the Stokes limit or, with advection, by Newton's method.
@@ -417,7 +417,7 @@ class ChannelProblem:
     nearer wall's layer (:func:`lmhdx.poisson.fast_diagonal_thin_wall_poisson`).
 
     ``solid_walls`` adds walls as cells of an extended grid instead
-    (:func:`conjugate_grid`; plan step 5.4b, ADR 0009 D36): per axis
+    (:func:`conjugate_grid`): per axis
     ``(lower, upper)``, each ``None`` or a :class:`SolidWall` with its
     ``electrical_conductivity``, on the wall-bounded axes 1 and 2, insulated
     outside. The charge balance is then solved through fluid and walls by PCG
@@ -555,7 +555,7 @@ class ChannelProblem:
     def open_circuit_axes(self) -> tuple[int, ...]:
         """The periodic cross-stream axes along which ``u_x`` times the field drives a current: a Hartmann channel's.
 
-        No circuit closes such an axis, so it carries no net current (plan H2.3): :func:`face_currents` removes
+        No circuit closes such an axis, so it carries no net current: :func:`face_currents` removes
         the face-volume mean of the current along it, which is a uniform electric field ``E = -<u x B>``. The
         potential's gradient has zero mean on a periodic axis, so the potential is unchanged, and so is the charge.
         An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on.
@@ -597,7 +597,7 @@ class ChannelProblem:
         """Conditions for the potential: periodic, else a homogeneous Neumann wall.
 
         The ends of an inflow-outflow axis are insulating too: no normal current,
-        ``dphi/dn = (u x B).n`` (D26), with the potential's mean removed.
+        ``dphi/dn = (u x B).n``, with the potential's mean removed.
         """
         return tuple(condition if condition.is_periodic else _INSULATING for condition in self.conditions)
 
@@ -1211,7 +1211,7 @@ def _advance_momentum(
     the lift's own damping and viscous terms enter the right-hand side.
 
     ``outlet_pressure``, an array over the outlet face of the inflow-outflow axis, holds the pressure there
-    instead of zero (ADR 0009 D37: a buoyant outlet's hydrostatic pressure). Its share of ``G p`` on the
+    instead of zero (a buoyant outlet's hydrostatic pressure). Its share of ``G p`` on the
     outlet face joins ``b``; the pressure returned is the part that vanishes at the outlet.
     """
     explicit, previous, implicit = weights
@@ -1368,7 +1368,7 @@ def fringe_field(
     strength: float = 1.0,
     solenoidal: bool = True,
 ) -> ImposedField:
-    """Return the ANL fringe (ANL/FPP/TM-228; plan Section 3.1 items 7-8), divergence free on the grid.
+    """Return the ANL fringe (ANL/FPP/TM-228), divergence free on the grid.
 
     With ``s = x - centre``, ``x0 = half_length``, ``B0 = strength`` and
     ``k = pi / (2 x0)``, the midplane field falls as ``B_y = B0 (1 - sin(ks)) / 2``

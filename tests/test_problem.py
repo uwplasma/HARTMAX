@@ -218,7 +218,7 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
     heated = thermal_kernel(closed, channel_kernel(closed)[0])
     assert heated.thermal_conditions[1].kinds == ("dirichlet", "neumann")
     assert heated.thermal_conditions[1].lower == 1.0 and heated.thermal_conditions[1].upper == -2.0 / 0.5
-    with pytest.raises(NotImplementedError, match="H7.4"):
+    with pytest.raises(NotImplementedError, match="heat transport in an open duct is not implemented"):
         thermal_kernel(problem.replace(thermal=Thermal(1.0, 0.5, 0.0)), kernel)
 
 
@@ -504,7 +504,7 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
     assert Solver(dt=0.01, steps=2).resolve(q2d(shape=(8, 8))) == "ifrk4"
     with pytest.raises(ValueError, match="dt and steps"):
         Solver().resolve(q2d(shape=(8, 8)))
-    with pytest.raises(NotImplementedError, match="H2.2"):
+    with pytest.raises(NotImplementedError, match="'implicit' is not implemented"):
         Solver(method="implicit").resolve(stokes)
     inflow = fringe_duct(10.0, advection="central", **_SMALL_FRINGE)
     assert {Solver(method=m).resolve(inflow) for m in ("newton", "march")} == {"newton", "march"}
