@@ -306,7 +306,7 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 | D10 | Device examples use offline-sampled fields | Sec. 4 | active; DH18 |
 | D11 | Fully developed inverse design ships early | Sec. 4 | active |
 | D12 | Small PRs; stop rules before costly campaigns | Sec. 4, ADR 0004 | active |
-| D13 | Releases tied to gates, not dates | Sec. 4 | active |
+| D13 | Releases tied to gates, not dates | Sec. 4 | active; amended 2026-11-30: met or explicitly deferred (#342) |
 | D14 | Reconciliation record of #64/#65/#66 | Sec. 4 | completed (record) |
 | D15 | Float32 GPU numbers only with TF32 off | ADR 0005 | active |
 | D16 | Mixed precision by defect correction through SOLVAX | ADR 0005 | active |
@@ -453,6 +453,12 @@ before 2027-01; methods paper after Phase 6. The version exists because users
 cite versions and Zenodo mints DOIs per release (#65's "release hold" becomes
 "release at gates").
 
+*Amended 2026-11-30 (#342):* a phase passes when each of its rows is met or explicitly deferred. Before 2.0:
+2.3 (the nightly run), 4.1 (#344) and 4.6, whose size target is restated after #329. Deferred past 2.0: 1.9c,
+2.1's CPU rows, 2.4a′, 2.4b, 2.5, 2b.1, 2b.3, 2b.5 to 2b.10, 3.1 to 3.5, 3b.3, 4.1′ and 4.2 to 4.5. 4.2′ is
+dropped. 2.0.0 follows #329, #341 and #344, under the name chosen in #343. The owner of each row is on #342;
+Phase 3 goes to an undergraduate research assistant, with the maintainer reviewing.
+
 **D14. Reconciliation record.**
 
 | Topic | #64 | #65 | #66 | Adopted |
@@ -586,7 +592,7 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.4 | Sharding measured first (speedup unmet) | done as a measurement | #103 #109 |
 | 2.4a | Compile the shared Q2D setup | done | #108 |
 | 2.4a' | G5a ensembles through `solvax.shard_batch`. Exit: ≥ 0.9 efficiency for a Ha sweep on two A4000s, fields identical | open | |
-| 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | open | |
+| 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | deferred past 2.0 (D13, #342) | |
 | 2.5 | Compile hygiene, partly through 2b.1. Exit: cold 2-D steady solve ≤ 5 s, zero retraces across a Ha sweep | partly | see 2b.1 |
 
 Logical CPU devices share cores and memory, so they qualify placement correctness only; G5 stays open until fixed-resource measurements exist. Performance PRs name the profiled share of runtime they target (≥ 10 %) and the measured change; trims below that are batched (D21).
@@ -637,7 +643,7 @@ Logical CPU devices share cores and memory, so they qualify placement correctnes
 | 4.1 | Digitise Smolentsev 2015 and ANL/TM-228 data with uncertainty. `alex-b1-pipe.csv` and `alex-b2-square.csv` are packaged. Exit: uncertainty column filled; field model and tap geometry recorded | partly | #219 |
 | 4.1' | Data requests (KIT MEKKA), Klüber fit, blind prediction for MaPLE. Exit: requests sent and logged; sidecars carry the licence | open | |
 | 4.2 | Matched FreeMHD B2 case; `validation/freemhd.py` (599 lines) and a weekly workflow exist, reported not gated. Exit: B2 curve stored with image ID and hashes, or the cost that stopped it | partly | #185 |
-| 4.2' | GridapMHD comparator (R4). Exit: agreement within the union of refinement bands | open | |
+| 4.2' | GridapMHD comparator (R4). Exit: agreement within the union of refinement bands | dropped (D13, #342); a third code only if 4.4 needs one | |
 | 4.3 | B2 through the core-flow model with measured field and tap correction. Exit: axial pressure gradient within 5–10 % of experiment; transverse Δp by shape and sign | open | |
 | 4.4 | Code-to-code: core-flow model, 3-D core and FreeMHD. Exit: within 1–2 % of each other, or `external_validation_open` with the numbers | open (reported, not gated) | #185 |
 | 4.5 | B1 through the core-flow model; KIT MEKKA pipe entry. B1 is met at the open-pipe side-wall tap. Exit: documented either way | partly | #219 #282 |
