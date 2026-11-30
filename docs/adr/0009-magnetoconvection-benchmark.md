@@ -1,8 +1,8 @@
 # 0009 — Step 5.4: the heated conducting duct of Mistrangelo et al. (2025)
 
 Status: proposed 2026-10-19; implemented, steps 5.4a–5.4f merged (#278–#281,
-#284–#286, #309, #314, #315, #327, #330, #331); acceptance is the owner's. It
-restates plan step 5.4 and amends:
+#284–#286, #309, #314, #315, #327, #330, #331); accepted by the owner on
+2026-11-30, with #338 (#342). It restates plan step 5.4 and amends:
 
 - ADR 0008 D31: conjugate walls become a step;
 - ADR 0008 D31.1: an inflow-outflow duct may evolve;
