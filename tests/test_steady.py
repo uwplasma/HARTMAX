@@ -2497,6 +2497,27 @@ def test_a_term_of_the_thermal_step_on_its_own_converges_at_second_order(term, m
     assert abs(np.log2(coarse / fine) - measured) < 0.05, (coarse, fine)
 
 
+@pytest.mark.slow  # about 9 s
+def test_a_vortex_along_the_field_is_braked_by_insulating_hartmann_walls_at_the_exact_rate():
+    """u_z = U(y) cos(k x), k = pi/2, between insulating Hartmann walls at Ha 20 (48 cells across, 12 in each layer),
+    against validation.shercliff.vortex_decay_rate, itself within 0.2 % of Sommeria and Moreau's -1/Ha - K^2/Ha^2 at
+    Ha 235. Along x the braking is 7.6, 2.2 and 0.9 % weak on 8, 16 and 32 cells a wavelength: second order, and
+    0.48 sin^2(pi/n) above a floor from the cells across. The current and its force are each averaged once between
+    the staggered faces."""
+    from validation.shercliff import vortex_decay_rate
+    from validation.verification import vortex_decay
+
+    assert vortex_decay_rate(np.pi / 2, 235.0) == pytest.approx(-1.0 / 235.0 - (np.pi / 470.0) ** 2, rel=2e-3)
+    weak = []
+    for cells in (8, 16, 32):
+        rate, exact = vortex_decay(cells)
+        weak.append(1.0 - rate / exact)
+    sines = [np.sin(np.pi / cells) ** 2 for cells in (8, 16, 32)]
+    assert abs((weak[0] - weak[1]) / (sines[0] - sines[1]) - 0.48) < 0.04, weak
+    assert abs((weak[1] - weak[2]) / (sines[1] - sines[2]) - 0.48) < 0.04, weak
+    assert 0.0 < weak[2] < 0.012, weak
+
+
 # Mistrangelo et al. 2025, the heated conducting duct (plan step 5.4a, ADR 0009).
 
 

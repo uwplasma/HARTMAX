@@ -77,9 +77,17 @@ first order.
   ([numerics](../physics/numerics.md), "What the shift costs a transient").
 - At a small step, the shift's error is the floor at which spatial refinement stops.
 
-The exact decay of a vortex between Hartmann walls, and rolls between them, are not here. With Case 2's steel walls
-they need a Hartmann channel with conducting walls, which LMhdX refuses until plan row H2.9, so they arrive with
-that work.
+**Braking by Hartmann walls.** A vortex invariant along the field, between the insulating walls the field crosses, is
+braked by their Hartmann layers. `validation.shercliff.vortex_decay_rate` solves its decay exactly by Chebyshev
+collocation, and `validation.verification.vortex_decay` runs it at Ha 20 with 48 cells across, 12 in each layer:
+
+- Along the vortex's wavelength the braking is weak by 7.6, 2.2 and 0.9 % on 8, 16 and 32 cells. That is second
+  order, about $0.48\sin^2(\pi/n)$ on $n$ cells, above a floor from the cells across (0.4 % here).
+- The cause: the electromotive force is averaged onto the current's faces, and the current back onto the velocity's.
+  Each average multiplies a wave by $\cos(k\Delta x/2)$. Case 2's rolls have 7 to 8 cells a wavelength.
+
+The same vortex between Case 2's steel walls needs a Hartmann channel with conducting walls, which LMhdX refuses
+until plan row H2.9. It returns with that work.
 
 ## Manufactured solutions elsewhere
 
@@ -93,4 +101,5 @@ The other parts of LMhdX carry their own, on the pages of the code they check:
 
 ## Sources
 
+- J. Sommeria and R. Moreau, J. Fluid Mech. 118 (1982) 507–518.
 - C. J. Roy, J. Comput. Phys. 205 (2005) 131–156: order-of-accuracy verification with manufactured solutions.

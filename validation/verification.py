@@ -34,15 +34,18 @@ from lmhdx.grid import (
     Field,
     Grid,
     uniform_faces,
+    wall_resolving_faces,
 )
 from lmhdx.thermal import (
     ThermalProblem,
+    advance_thermal,
     build_thermal_step,
     initial_thermal_state,
     thermal_boundary,
 )
+from validation.shercliff import vortex_decay_rate
 
-__all__ = ["TERMS", "manufactured_run"]
+__all__ = ["TERMS", "manufactured_run", "vortex_decay"]
 
 _PERIODIC, _WALL = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
 _RATE = 30.0  # sigma B^2 / rho of the Lorentz terms on their own
@@ -338,3 +341,56 @@ def manufactured_run(
         "max": {k: float(np.max(np.abs(e))) for k, e in errors.items()},
         "rms": {k: float(np.sqrt(np.mean(e**2))) for k, e in errors.items()},
     }  # fmt: skip
+
+
+def vortex_decay(
+    cells_along: int,
+    *,
+    hartmann: float = 20.0,
+    cells: int = 48,
+    cells_in_layer: int = 12,
+    step_rate: float = 0.02,
+) -> tuple[float, float]:
+    """Return LMhdX's decay rate of ``u_z = U(y) cos(k x)``, ``k = pi/2``, between insulating Hartmann walls and the
+    exact one of :func:`validation.shercliff.vortex_decay_rate`, in ``sigma B^2/rho``.
+
+    Units ``a = rho = sigma = B = 1``, so ``nu = 1/Ha^2`` and ``dt = step_rate``. Walls at ``y = -1, 1`` on
+    :func:`lmhdx.grid.wall_resolving_faces`; periodic ``x`` over one wavelength in ``cells_along`` cells, periodic ``z``
+    on two. Advection is exactly zero for this flow. The rate is fitted to ``ln E`` over the last half of the decay
+    after ``t = 10``, past the Hartmann layers' transient, with ``E = sum u_z^2 dy``.
+    """
+    enable_x64()
+    k = np.pi / 2
+    across = wall_resolving_faces(
+        cells, -1.0, 1.0, layer_thickness=1.0 / hartmann, cells_in_layer=cells_in_layer, max_ratio=None
+    )
+    grid = Grid(uniform_faces(cells_along, 0.0, 2 * np.pi / k), across, uniform_faces(2, 0.0, 1.0))
+    flow = ChannelProblem(
+        grid, (_PERIODIC, _WALL, _PERIODIC), viscosity=1.0 / hartmann**2, magnetic_field=(0.0, 1.0, 0.0),
+        dt=float(step_rate), advection="limited", magnetic_damping="explicit",
+    )  # fmt: skip
+    thermal = ThermalProblem(
+        flow, (_PERIODIC, thermal_boundary("heat_flux", conductivity=1.0), _PERIODIC), 1.0, 1.0, 0.0,
+        joule_heating=False,
+    )  # fmt: skip
+    heat = Field(jnp.zeros(grid.shape), (CENTER,) * 3, grid)
+    exact = vortex_decay_rate(k, hartmann)
+    horizon, intervals = 10.0 + 3.0 / abs(exact), 40
+    steps = max(1, round(horizon / intervals / step_rate))
+    rest = zero_velocity(flow)
+    x, y = np.asarray(grid.centers[0])[:, None, None], np.asarray(grid.centers[1])[None, :, None]
+    profile = (1.0 - np.exp(-(1.0 - np.abs(y)) * hartmann)) * np.cos(k * x)
+    state = initial_thermal_state(
+        thermal, 0.0, (rest[0], rest[1], rest[2].replace_data(jnp.asarray(profile * np.ones(rest[2].shape))))
+    )
+    step = build_thermal_step(thermal, dtype=jnp.float64)
+    advance = jax.jit(lambda s: advance_thermal(step, s, heat, steps, checkpoint=False)[0])
+    widths = np.asarray(grid.widths[1])[None, :, None]
+    times, logs = [], []
+    for _ in range(intervals + 1):
+        times.append(float(state.time))
+        logs.append(math.log(float(np.sum(np.asarray(state.velocity[2].data) ** 2 * widths))))
+        state = advance(state)
+    times, logs = np.array(times), np.array(logs)
+    late = times >= 0.5 * (times[-1] + 10.0)
+    return 0.5 * float(np.polyfit(times[late], logs[late], 1)[0]), exact
