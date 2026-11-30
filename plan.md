@@ -939,7 +939,7 @@ windows are set by us; regime assertions carry their tags (H.6).
 
 | Step | Action and place | Exit | Tests | Status |
 |---|---|---|---|---|
-| H5.1 | Channel with the field along the spanwise direction (KZB 2011 Table 1), Re 6,667, Ha 30, 64³, tanh A = 2.0, Lx × Ly = 2 pi × pi | Re_tau 306.7 (spectral) within 2 %, Ucl 1.2542 within 1.5 % | T8 | open |
+| H5.1 | Channel with the field along the spanwise direction (KZB 2011 Table 1), Re 6,667, Ha 30, 64³, tanh A = 2.0, Lx × Ly = 2 pi × pi | Re_tau 306.7 (spectral) within 2 %, Ucl 1.2542 within 1.5 % | T8 | open: Ucl met; Re_tau +8.7 % at 64³, not met; +1.7 % at 160³ on a GPU (the resolution study on the validation page) |
 | H5.2 | Hartmann channel, R = 700, Ha = 20 (Re_av 13,300), 2 pi × 4 pi/5, 128³ stretched, about 116 d/U0 averaged | Re_tau 708.6 within 2 %, c_f 5.67e-3 within 4 %, Ucl 1.0880 within 1 %; 64³ is expected to fail (658.1, 1.0751) and is reported, not gated | T26, T9 | open |
 | H5.3 | Square duct, Re 3,000, Ha 0 / 5 / 7, 64², A = 2, Lx = 4 pi | f × 100 within 3 % of 1.714 / 1.680 / 1.647 (periodic DNS), averaged over at least 500 time units | T17 | open |
 | H5.4 | Short-box relaminarisation, Re 3,000, 2 pi box, 79×79×64, alpha = 2, dt 5e-3, from developed Ha 0 turbulence | Ha 0 and 10 sustain at least 1,500 times; Ha 15 relaminarises within 500 with c_f within 1 % of laminar; Ha_c = 12.25 is not a gate | T30 | open |
