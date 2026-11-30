@@ -653,6 +653,8 @@ def solve(
         isinstance(problem, (Q2D, ThermalProblem)) or method not in ("euler", "rk3") or problem.thermal
     ):
         raise ValueError("Solver.cfl holds the step of an unheated unsteady projection run only")
+    if solver.statistics and (isinstance(problem, Q2D) or method not in ("euler", "rk3")):
+        raise ValueError("Solver.statistics integrates an unsteady projection run only")
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):

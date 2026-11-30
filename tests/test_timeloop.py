@@ -1713,6 +1713,7 @@ def test_statistics_integrate_inside_the_scan_and_give_friction_and_nusselt():
 def test_statistics_equal_the_step_weighted_sum_of_plane_averages_and_refuse_heat():
     """The in-scan integral is sum(dt * plane_averages(state_k)); a duct needs its diameter; a heated run is refused."""
     from lmhdx.core3d import nusselt_number, plane_averages
+    from lmhdx.problem import duct
     from lmhdx.solver import Solver, solve
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(6, -1.0, 1.0))
@@ -1734,3 +1735,5 @@ def test_statistics_equal_the_step_weighted_sum_of_plane_averages_and_refuse_hea
     heated = ChannelProblem(_uniform_duct(4).grid, (PERIODIC_AXIS, WALL, WALL))
     with pytest.raises(NotImplementedError, match="mechanical"):
         solve(_heated(heated), Solver(dt=heated.dt, steps=1, statistics=True))
+    with pytest.raises(ValueError, match="Solver.statistics"):  # a steady solve has no run to integrate
+        solve(duct(5, 12, cells_in_layer=3), Solver(statistics=True))
