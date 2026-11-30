@@ -216,7 +216,8 @@ def test_the_reference_values_are_what_the_spectral_solve_returns():
 
 
 @pytest.mark.parametrize(
-    ("cells", "hartmann", "conductance"), [(4, 0.0, 0.0), (6, 5.0, 0.027)]
+    ("cells", "hartmann", "conductance"),
+    [(4, 0.0, 0.0), pytest.param(10, 5.0, 0.0, marks=pytest.mark.slow), (6, 5.0, 0.027)],
 )  # fmt: skip
 def test_the_adjoint_matches_finite_differences(cells, hartmann, conductance):
     """One linearised solve at the root, not a tape of the iteration."""
