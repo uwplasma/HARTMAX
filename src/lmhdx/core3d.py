@@ -754,11 +754,16 @@ def face_currents(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
 ) -> tuple[Field, tuple[Field, Field, Field], tuple[Field, Field, Field]]:
-    """Return the potential, the face-normal currents and the imposed field.
+    """Inductionless Ohm's law, the one closure of the 3-D core: potential, face currents and imposed field.
 
-    One place forms the face currents, so the projection step, the steady solve
-    and the energy budget cannot drift apart in how they close the wall or scale
-    the potential. ``field_scale`` multiplies the imposed field and may be traced.
+    Every 3-D caller (step, steady solve, energy budget, thermal step) takes its currents here, the force from
+    :func:`_lorentz_from_currents` and the Joule heat from ``lmhdx.thermal._joule_heating``, so another
+    closure (induced field, vector potential) replaces this function only. Its contract: the potential at cell
+    centres; full face-normal currents ``J = sigma (E + u x B)`` on the u/v/w faces, a thin wall's half-cell
+    current included (it heats, it exerts no force); the field at cell centres, scaled by ``field_scale`` (may be
+    traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
+    inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
+    net current through each section is zero.
     """
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale)
     if problem.has_solid_walls:
@@ -852,9 +857,7 @@ def electric_state(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
 ) -> tuple[Field, tuple[Field, Field, Field]]:
-    """Return the induced potential and the Lorentz force it carries.
-
-    A thin wall's half-cell current carries no electromotive force, so it exerts no
+    """Return the induced potential and the Lorentz force it carries (:func:`face_currents`). A thin wall's half-cell current carries no electromotive force, so it exerts no
     force: with it, conducting side walls in a uniform field left the Stokes operator
     asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and the flow rate
     moves by at most 2.2e-4 of itself on 24 and 48 cells.
@@ -866,11 +869,7 @@ def electric_state(
 def _lorentz_from_currents(
     currents: tuple[Field, Field, Field], field: tuple[Field, Field, Field], problem: ChannelProblem
 ) -> tuple[Field, Field, Field]:
-    """Return the cell-centred Lorentz force of the face currents :func:`face_currents` returns.
-
-    The force leaves out a thin wall's half-cell current; a caller that needs the
-    full currents, as the Joule power does, keeps them from :func:`face_currents`.
-    """
+    """Return the cell-centred Lorentz force of :func:`face_currents`, a thin wall's half-cell current left out."""
     scalar = problem.scalar_conditions
     closed = tuple(wall_insulated(current, axis, scalar[axis]) for axis, current in enumerate(currents))
     return lorentz_force(closed, field, scalar)
