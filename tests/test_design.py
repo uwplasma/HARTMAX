@@ -498,7 +498,7 @@ def test_the_thermal_duct_design_runs_as_written_and_keeps_its_contracts():
     hold."""
     from lmhdx.core3d import energy_budget
 
-    page = Path(__file__).resolve().parents[1] / "docs/tutorials/duct_design_law.md"
+    page = Path(__file__).resolve().parents[1] / "docs/studies/duct_design_law.md"
     section = page.read_text().split("## A thermal design", 1)[1]
     code = section.split("```python\n", 1)[1].split("```", 1)[0]
     # The same workflow, cheaper to compile and run: 3 of the page's 7 shapes, a golden section stopped at 0.08 in

@@ -255,3 +255,6 @@ This synthetic example checks parameter recovery, not experimental validity.
 For a prescribed flow rate, don't optimize the drive.
 `lmhdx.steady.channel_drive_for_flow_rate(problem, target_flow_rate)` eliminates
 it exactly.
+
+The [duct design law](../studies/duct_design_law.md) is a full design study built on these solves. It finds
+the aspect ratio of least pumping power, sizes a blanket duct with it and screens shapes for a heated duct.

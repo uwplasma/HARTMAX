@@ -77,7 +77,6 @@ getting_started/problem
 :caption: Tutorials
 
 tutorials/fully_developed
-tutorials/duct_design_law
 tutorials/fringing
 tutorials/walls_and_fields
 tutorials/differentiation
@@ -90,6 +89,13 @@ tutorials/q2d
 
 how_to/restart_and_output
 how_to/heated_duct
+```
+
+```{toctree}
+:hidden:
+:caption: Design studies
+
+studies/duct_design_law
 ```
 
 ```{toctree}

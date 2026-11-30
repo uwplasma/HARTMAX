@@ -206,4 +206,4 @@ JVP/VJP identity and the compiled reverse memory.
 The field-level entry points for optimization are `lmhdx.solve`,
 `lmhdx.axial.solve_open_duct` and `evolve_q2d`. Other result objects run on the
 host unless their API reference names a traced field core and its derivative
-tests.
+tests. The [duct design law](../studies/duct_design_law.md) puts them to work in a full design study.

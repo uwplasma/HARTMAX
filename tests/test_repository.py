@@ -310,7 +310,6 @@ def test_tutorials_map_to_executable_examples_or_numerical_tests():
     tutorial_paths = sorted((root / "docs/tutorials").glob("*.md"))
     expected = {
         "differentiation.md",
-        "duct_design_law.md",
         "fringing.md",
         "fully_developed.md",
         "q2d.md",
