@@ -2499,6 +2499,12 @@ def test_a_term_of_the_thermal_step_on_its_own_converges_at_second_order(term, m
     assert abs(np.log2(coarse / fine) - measured) < 0.05, (coarse, fine)
 
 
+@pytest.mark.xfail(
+    raises=NotImplementedError,
+    strict=True,
+    reason="#320's zero-mean-current condition refuses a Hartmann channel with conducting walls; this vortex has no "
+    "u_x, so the condition would change nothing. Remove the mark once conducting plates are supported.",
+)
 def test_a_vortex_along_the_field_decays_between_case_2s_steel_walls_at_the_exact_rate():
     """u_z = U(y) cos(k x), k = pi/2, between Case 2's steel Hartmann walls at Ha 235, on its M1 cross-section (48
     cells, 6 in each Hartmann layer, 6 in each wall), against validation.shercliff.vortex_decay_rate (-0.0933
