@@ -107,17 +107,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Six jobs packed on the recorded times of the sixteen shards (2 to 8 minutes each with setup), each
-        # under 18 minutes. Coverage on the steady shard peaks near 12 GB of resident memory with four
+        # Eight jobs packed on the times of a full run of this matrix, each under 16 minutes. The support
+        # shard runs alone: its example scripts have a 180 s limit that a fuller job overran. Coverage on the steady shard peaks near 12 GB of resident memory with four
         # workers, against 16 GB on a hosted runner; two workers keep the steady family well inside.
         include:
+          - label: support
+            shard: "support"
           - label: core
-            shard: "support design operators timeloop"
+            shard: "design operators timeloop"
             cache: support
           - label: physics
             shard: "physics anchors"
           - label: channel
-            shard: "channel plane axial walls"
+            shard: "channel plane"
+          - label: walls
+            shard: "axial walls"
+            cache: channel
           - label: steady
             shard: "steady gradients"
             workers: 2
@@ -172,6 +177,12 @@ jobs:
         with:
           python-version: "3.13"
           cache-suffix: coverage-report
+      - name: Restore support evidence
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: artifacts/test-evidence/support
+          key: lmx-test-evidence-${{ github.run_id }}-support
+          fail-on-cache-miss: true
       - name: Restore core evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -189,6 +200,12 @@ jobs:
         with:
           path: artifacts/test-evidence/channel
           key: lmx-test-evidence-${{ github.run_id }}-channel
+          fail-on-cache-miss: true
+      - name: Restore walls evidence
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: artifacts/test-evidence/walls
+          key: lmx-test-evidence-${{ github.run_id }}-walls
           fail-on-cache-miss: true
       - name: Restore steady evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
