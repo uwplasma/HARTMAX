@@ -1361,6 +1361,7 @@ The loan ledger (ADR 0012 DC6), with every open loan, its size and its repayment
 | H4.4 | +125 at #303 | #303 | H4.7 | repaid, #329 |
 | H4.4 follow-up | +5 | #318 | not named in #318 | repaid with H4.4, #329 |
 | H4.5 | +71 | #323 | H4.7, which deletes every marked name with its module | repaid, #329 |
+| Explicit Lorentz force (`magnetic_damping`) | +47 | #337 | H4.6; #329 merged before it | open |
 
 HC1–HC3 (#324–#326, −602 lines: −19, −54, −529) repaid open loans oldest first; H4.7 (#329, −3,144 lines) repaid the rest of the Program H loans (H4.1 to H4.5, 2,018 lines) and the package stands 1,126 lines below them. Each PR sets the audit
 targets it moves to the measured values; a fall is a repayment and a rise is a
