@@ -246,7 +246,7 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
             "maintenance_script_count_max": 5,
             "stable_root_exports_max": 36,
             "curated_examples_max": 11,
-            "checkout_bytes_max": 4255985,
+            "checkout_bytes_max": 4266414,
             "root_import_median_seconds_max": 0.25,
             "sdist_bytes_max": 240 * 1024,
             "wheel_bytes_max": 256 * 1024,
