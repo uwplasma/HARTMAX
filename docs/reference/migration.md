@@ -13,7 +13,9 @@ the older constructors bit for bit.
 | a case with a target flow rate | `duct(ha, n, flow_rate=Q)`: the drive is `result.pressure_gradient` |
 | `fluid_cell_areas`, `volumetric_flow_rate`, `linear_flow_response`, `drive_for_flow_rate`, `fixed_flow_hydraulic_power` | `lmhdx.steady.channel_cross_section_weights`, `channel_flow_rate`, `channel_flow_response`, `channel_drive_for_flow_rate`, `channel_fixed_flow_hydraulic_power` |
 | a transient `CaseSpec` | `lmhdx.solve(problem, lmhdx.Solver(dt=..., steps=...))` |
-| `write_solution_outputs`, `write_restart_npz`, `load_restart_bundle` | `lmhdx.Output(dir)` and `solve(..., start=path)` |
+| `write_solution_outputs`, `write_restart_npz`, `load_restart_bundle` | `lmhdx.Output(dir)` and `solve(..., start=path)`; a 1.x restart file is not read, so rerun from the start |
+| `load_run_config` | `lmhdx.config.load` |
+| `benchmark_solver` | `scripts/run_benchmarks.py` |
 | `hartmann_validation`, `validation_summary`, plots | the analytic profiles of `validation/`; ParaView files of `Output` |
 | `lmhdx run/validate/benchmark`, schema 1 and 2 TOML files | `lmhdx FILE.toml` over a schema 3 file; `lmhdx upgrade OLD.toml` converts schema 1 and 2 |
 | `lmx` command, x64 and `XLA_FLAGS` set on import | `lmhdx`; `lmhdx.configure(dtype="float64", gpu_gemm=True)` |

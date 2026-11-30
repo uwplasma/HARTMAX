@@ -71,7 +71,7 @@ class Solver:
 
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
-    solve (kernel default 1e-9; the pipe's 1e-11). ``history`` is the stride of the thermal
+    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11). ``history`` is the stride of the thermal
     diagnostics returned (default every step; every step is checked against the limits) or of the Q2D frames (default none). ``precision`` is
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``. A heated run is rejected, at its
     start or at the first step past them, when its advective Courant number exceeds ``advective_cfl_limit``
@@ -176,6 +176,13 @@ def _program(kernel, tolerance: float):
     return jax.jit(run)
 
 
+def _tolerance(solver: Solver) -> float:
+    """``Solver.tol``, or the residual the working precision can reach."""
+    return (
+        solver.tol if solver.tol is not None else 1.0e-9 if jnp.result_type(float) == jnp.float64 else 1.0e-5
+    )
+
+
 def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     # Only the Stokes solve of a periodic duct differentiates wall numbers: they ride as arguments.
     carried = problem.advection == "off" and not any(isinstance(entry, Open) for entry in problem.bc)
@@ -187,9 +194,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     if kernel.open_axis is not None:
         if any(primal(f, "the forcing") for f in problem.forcing):
             raise ValueError("an open duct is driven by its flow_rate, not a forcing")
-        found = solve_open_duct(
-            kernel, field_scale=scale, tolerance=1.0e-9 if solver.tol is None else solver.tol, method=method
-        )
+        found = solve_open_duct(kernel, field_scale=scale, tolerance=_tolerance(solver), method=method)
         fields = {"velocity": found.velocity, "pressure": found.pressure, "potential": found.potential}
         fields["currents"], residual = found.currents, found.residual_norm
         if is_traced(factor):
@@ -204,7 +209,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
             "a flow rate sets the drive of a Stokes duct; constant-flux control is plan H2.3"
         )
     if forcing is not None or is_traced(scale) or solver.tol is not None or walls is not None:
-        tolerance = 1.0e-9 if solver.tol is None else solver.tol
+        tolerance = _tolerance(solver)
         velocity, pressure, potential, residual = _program(kernel, tolerance)(
             kernel.forcing if forcing is None else tuple(forcing), scale, walls
         )
