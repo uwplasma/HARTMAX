@@ -1673,3 +1673,127 @@ def test_solid_walls_are_refused_where_they_cannot_be_and_kept_in_records(tmp_pa
     developed = ThermalProblem(flow, (periodic, insulated, insulated), 1.0, 0.2, 0.0, walls=walls)
     with pytest.raises(ValueError, match="no solid walls"):
         developed_heat(developed, zero_velocity(flow), _cells(developed, 0.0))
+
+
+def test_statistics_integrate_inside_the_scan_and_give_friction_and_nusselt():
+    """H5: plane means and covariances of a known field, slug-flow Nu 12, Poiseuille c_f, chunks equal to one run."""
+    from lmhdx.core3d import friction_coefficient, nusselt_number, plane_averages, turbulence_statistics
+    from lmhdx.grid import CENTER, Field, tanh_faces
+
+    grid = Grid(uniform_faces(8, 0.0, 2 * np.pi), uniform_faces(2, 0.0, 1.0), tanh_faces(12, -1.0, 1.0, 1.5))
+    problem = ChannelProblem(grid, (PERIODIC_AXIS, PERIODIC_AXIS, WALL), viscosity=0.01, dt=0.05)
+    x, z = np.asarray(grid.faces[0])[:, None, None], np.asarray(grid.centers[2])[None, None, :]
+    velocity = zero_velocity(problem)
+    u = 1.5 * (1 - z**2) + 0.3 * np.sin(x) + 0 * velocity[0].data
+    velocity = (velocity[0].replace_data(jnp.asarray(u)), *velocity[1:])
+    temperature = Field(jnp.asarray(np.broadcast_to(1.0 - z**2, grid.shape)), (CENTER,) * 3, grid)
+    averages = plane_averages(velocity, problem, temperature) | {"time": 1.0}
+    stats = turbulence_statistics(averages)
+    widths = np.diff(grid.faces[2]) / 2.0
+    bulk, heat = (np.sum(f * widths) for f in (1.5 * (1 - z[0, 0] ** 2), 1 - z[0, 0] ** 2))
+    assert np.allclose(stats["u"], 1.5 * (1 - z[0, 0] ** 2)) and np.allclose(stats["uT"], 0.0, atol=1e-15)
+    assert np.allclose(stats["uu"], 0.0225 * (1 + np.cos(np.pi / 4)))
+    assert float(friction_coefficient(stats, problem)) == pytest.approx(2 * 0.01 * 3.0 / bulk**2, rel=1e-12)
+    slug = turbulence_statistics(plane_averages(zero_velocity(problem), problem, temperature) | {"time": 1.0})
+    slug["u"], slug["uT"] = jnp.ones_like(slug["u"]), jnp.zeros_like(slug["uT"])
+    assert np.allclose(nusselt_number(slug, problem), 8.0 / heat, rtol=1e-12) and abs(8.0 / heat - 12.0) < 0.1
+    factorization, viscous = problem.factorization(), problem.viscous_factorizations()
+    whole = advance(problem, 6, velocity, factorization=factorization, viscous=viscous, statistics=True)
+    first = advance(problem, 3, velocity, factorization=factorization, viscous=viscous, statistics=True)
+    second = advance(
+        problem, 3, first.velocity, factorization=factorization, viscous=viscous, statistics=first.statistics
+    )
+    assert float(whole.statistics["time"]) == pytest.approx(0.3)
+    assert all(
+        np.allclose(whole.statistics[k], second.statistics[k], rtol=1e-13, atol=1e-15)
+        for k in whole.statistics
+    )
+
+
+def test_the_rk3_heat_step_is_second_order_closes_its_ledger_and_holds_central_transport():
+    """H2.2 for heat: temperature through the IMEX stages, against Euler's first order; Euler refuses central."""
+    import dataclasses
+
+    from lmhdx.core3d import EULER, RK3, plane_averages, turbulence_statistics
+    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
+
+    insulated = thermal_boundary("heat_flux", conductivity=0.5)
+    walls = (PERIODIC_AXIS, insulated, thermal_boundary("temperature", 301.0, 299.0))
+    flow = _uniform_duct(6, hartmann=4.0, grid=Grid(
+        uniform_faces(6, 0.0, 2.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0)
+    ))  # fmt: skip
+    thermal = _heated(flow, walls, expansion_coefficient=5e-2, gravity=(0.0, 0.0, -1.0), advection="central")
+    with pytest.raises(ValueError, match="central"):
+        build_thermal_step(thermal, dtype=jnp.float64)
+    start = 300.0 + 0.5 * _pattern(thermal, 3)
+
+    def run(scheme, steps, problem=thermal):
+        problem = dataclasses.replace(problem, flow=dataclasses.replace(problem.flow, dt=0.4 / steps))
+        thermal_step = build_thermal_step(problem, dtype=jnp.float64, scheme=scheme)
+        state = initial_thermal_state(problem, start)
+        return advance_thermal(thermal_step, state, _cells(problem, 2.0), steps)
+
+    final, history = run(RK3, 40)
+    floor = 64 * np.finfo(float).eps * thermal.heat_capacity * 8.0 * 301.0 / 0.01  # the Euler ledger's own
+    assert np.all(history.finite) and np.max(np.abs(history.heat_balance_residual)) < floor
+    assert np.max(history.heat_solve_residual) < 1e-12 * 301.0 / 0.01
+    tenth = dataclasses.replace(thermal, flow=dataclasses.replace(flow, dt=0.01))
+    state = initial_thermal_state(tenth, start)
+    sums = jax.tree.map(jnp.zeros_like, plane_averages(state.velocity, flow, state.temperature))
+    state = state._replace(statistics=sums | {"time": jnp.zeros(())})
+    halves, tenth_step = [state], build_thermal_step(tenth, dtype=jnp.float64, scheme=RK3)
+    for _ in range(2):
+        halves.append(advance_thermal(tenth_step, halves[-1], _cells(tenth, 2.0), 20)[0])
+    stats = turbulence_statistics(halves[-1].statistics)
+    assert float(stats["time"]) == pytest.approx(0.4) and stats["T"].shape == (6, 6)
+    assert np.allclose(halves[-1].temperature.data, final.temperature.data, rtol=0, atol=1e-12)
+    assert np.max(np.abs(final.pressure.data)) > 1e-6
+    np.testing.assert_allclose(halves[-1].pressure.data, final.pressure.data, rtol=0, atol=1e-12)
+    reference = run(RK3, 160)[0].temperature.data
+    errors = [float(jnp.max(jnp.abs(run(RK3, n)[0].temperature.data - reference))) for n in (10, 20, 40)]
+    assert np.all(np.log2(np.divide(errors[:-1], errors[1:])) > 1.8), errors
+    upwind = dataclasses.replace(thermal, advection="upwind")
+    euler = [run(EULER, n, upwind)[0].temperature.data for n in (20, 40, 160)]
+    ratio = float(jnp.max(jnp.abs(euler[0] - euler[2])) / jnp.max(jnp.abs(euler[1] - euler[2])))
+    assert ratio < 3.0
+
+
+def test_statistics_equal_the_step_weighted_sum_of_plane_averages():
+    """The in-scan integral is sum(dt * plane_averages(state_k)); a duct needs its diameter."""
+    from lmhdx.core3d import nusselt_number, plane_averages
+    from lmhdx.problem import duct
+    from lmhdx.solver import Solver, solve
+
+    grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(6, -1.0, 1.0))
+    problem = ChannelProblem(
+        grid, (PERIODIC_AXIS, WALL, WALL), viscosity=0.1, dt=0.05, forcing=(1.0, 0.0, 0.0)
+    )
+    factorization, viscous = problem.factorization(), problem.viscous_factorizations()
+    kw = {"factorization": factorization, "viscous": viscous}
+    velocity, total = zero_velocity(problem), None
+    for _ in range(4):
+        velocity = advance(problem, 1, velocity, **kw).velocity
+        step = plane_averages(velocity, problem) | {"time": 1.0}
+        total = step if total is None else jax.tree.map(lambda a, b: a + b, total, step)
+    # rest start: the states of the four single steps against the one scan
+    scan = advance(problem, 4, zero_velocity(problem), statistics=True, **kw).statistics
+    assert all(np.allclose(scan[k], 0.05 * total[k], rtol=1e-12, atol=1e-15) for k in total)
+    with pytest.raises(ValueError, match="hydraulic diameter"):
+        nusselt_number({}, problem)
+    with pytest.raises(ValueError, match="Solver.statistics"):  # a steady solve has no run to integrate
+        solve(duct(5, 12, cells_in_layer=3), Solver(statistics=True))
+
+
+def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_diagnostics():
+    from lmhdx.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+
+    thermal = _heated(_uniform_duct(4))
+    step = build_thermal_step(thermal, dtype=jnp.float64)
+
+    def noisy(state, heat, **kw):  # a finite state whose reported ``finite`` is False
+        new, diagnostics = step(state, heat, **kw)
+        return new, diagnostics._replace(finite=jnp.asarray(False))
+
+    state = initial_thermal_state(thermal, 300.0)
+    final, history = advance_thermal(noisy, state, _cells(thermal, 0.0), 3)
+    assert float(final.time) == pytest.approx(3 * thermal.flow.dt) and not np.any(history.finite)
