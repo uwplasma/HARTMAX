@@ -5,11 +5,6 @@ Shared methods, such as the grid, the solvers, the steady solves, the time step 
 pages. A scheme that only one physics module uses lives on that module's page. The table lists every scheme and where
 it is described.
 
-```{image} ../_static/verification_orders.webp
-:alt: The observed order of accuracy of each term of the time step, L-infinity and RMS, near two for every term
-:align: center
-```
-
 Every term of the time step converges at second order in space ([code verification](../validation/verification.md)).
 
 ## Schemes

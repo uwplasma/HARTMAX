@@ -50,10 +50,6 @@ wavelength of the critical roll at $Pr=0.02$ (PbLi's) and $Ra=2\times10^4$:
   the roll's axis (18 cells, $Q=8100$), the rate is 24.6 % slow under the implicit shift and +1.65 %
   with an explicit force. In a field across the axis ($Q=10^4$, $Ra=4\times10^5$) it is 6.0 % and
   2.5 % slow.
-- Along the field between insulating Hartmann walls at Ha 235 ($Pr=0.0196$, $Ra=10^5$), against
-  Sommeria and Moreau's model with the exact friction of [code verification](../../validation/verification.md),
-  the rate is +3.5 % on 32 × 48 × 32 cells at $\Delta t\,\sigma B^2/\rho=0.34$ and +1.5 % on
-  64 × 96 × 64. Under the implicit shift it is 11 % slow (`validation.verification.hartmann_roll_growth`).
 
 ## The heated cavity and a convecting layer
 
