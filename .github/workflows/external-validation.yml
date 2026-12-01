@@ -8,7 +8,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: lmx-external-${{ github.event.pull_request.number || github.run_id }}
+  group: hartmax-external-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:

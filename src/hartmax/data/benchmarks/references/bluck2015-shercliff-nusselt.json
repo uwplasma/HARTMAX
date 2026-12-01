@@ -2,7 +2,7 @@
  "source": "bluck2015-shercliff",
  "description": "Bluck, Wolfendale & Marquis (2015): the square duct's (b/a = 1) fully developed Nusselt numbers against the Hartmann number, read from the vector paths of the accepted manuscript's Figs. 4 (H1) and 6 (H2). Each curve's polyline vertices sit on Ha = 10^(k/4), which suggests the authors' computed points but is evidence of the drawn curve only; they are mapped through each figure's own tick marks, which are uniform to 1e-3 pt. No Joule heat; insulating walls.",
  "nusselt": "the section's mean Nusselt number on D_h = 2a, a the half-width: the wall flux averaged over the whole perimeter against the wall-to-bulk difference; H1 the wall at one temperature around the section with a uniform axial heat input, H2 a uniform wall flux, T the wall at one temperature along the duct",
- "regenerate": "python -m validation.mhd_nusselt (LMhdX on duct_problem's 128-cell meshes, about ten minutes)",
+ "regenerate": "python -m validation.mhd_nusselt (HARTMAX on duct_problem's 128-cell meshes, about ten minutes)",
  "spectral": {
   "function": "validation.shercliff.developed_nusselt(Ha, points, heating=...), Ha on a",
   "hartmann": [

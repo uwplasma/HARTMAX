@@ -472,11 +472,11 @@ assert not any(name == 'PIL' or name.startswith('PIL.') for name in sys.modules)
 
 
 def test_wheel_audit_rejects_nonpackage_payload(tmp_path: Path) -> None:
-    wheel = tmp_path / "lmx-test.whl"
+    wheel = tmp_path / "hartmax-test.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr("hartmax/__init__.py", "")
         archive.writestr("hartmax/py.typed", "")
-        archive.writestr("lmx-1.dist-info/METADATA", "")
+        archive.writestr("hartmax-1.dist-info/METADATA", "")
         archive.writestr("benchmarks/raw.bin", b"large output")
     assert inspect_wheel(wheel)["forbidden_members"] == ["benchmarks/raw.bin"]
     assert "outside hartmax/" in architecture_budget_errors(build_inventory(), wheel=wheel)[0]
@@ -498,12 +498,12 @@ def test_root_api_is_pep561_marked_and_fully_annotated() -> None:
 
 
 def test_sdist_audit_rejects_repository_tests(tmp_path: Path) -> None:
-    source = tmp_path / "lmx-1" / "tests" / "test_solver.py"
+    source = tmp_path / "hartmax-1" / "tests" / "test_solver.py"
     source.parent.mkdir(parents=True)
     source.write_bytes(b"large output")
-    sdist = tmp_path / "lmx-test.tar.gz"
+    sdist = tmp_path / "hartmax-test.tar.gz"
     with tarfile.open(sdist, "w:gz") as archive:
-        archive.add(source, arcname="lmx-1/tests/test_solver.py")
+        archive.add(source, arcname="hartmax-1/tests/test_solver.py")
     assert inspect_sdist(sdist)["forbidden_members"] == ["tests/test_solver.py"]
     assert "outside its source payload" in architecture_budget_errors(build_inventory(), sdist=sdist)[0]
 
