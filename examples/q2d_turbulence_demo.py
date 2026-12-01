@@ -15,8 +15,8 @@ import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import numpy as np
 
-from lmhdx import solve
-from lmhdx.q2d import Q2DProblem
+from hartmax import solve
+from hartmax.q2d import Q2DProblem
 
 # Inputs: periodic mesh, physical coefficients, integration, and outputs.
 OUTPUT_DIR = Path("artifacts/examples/q2d_turbulence")
@@ -47,7 +47,7 @@ problem = Q2DProblem(
     history_stride=HISTORY_STRIDE,
 )
 
-# Run the same public solve entry point used by other LMhdX models.
+# Run the same public solve entry point used by other HARTMAX models.
 print(f"Evolving Q2D vorticity on {SHAPE[0]} x {SHAPE[1]} for {STEPS} steps...", flush=True)
 result = solve(problem)
 print(f"  {result.status}; rendering the poster and movie...", flush=True)

@@ -81,7 +81,7 @@ def fully_developed_gradient(c_t, c_s, aspect: float = 1.0):
 
 
 def midplane_field(field) -> tuple[np.ndarray, np.ndarray]:
-    """Return the cell-centre ``x`` and ``B_y`` nearest ``y = 0`` of an :class:`lmhdx.core3d.ImposedField`."""
+    """Return the cell-centre ``x`` and ``B_y`` nearest ``y = 0`` of an :class:`hartmax.core3d.ImposedField`."""
     grid = field.grid
     x, y = (np.asarray(values) for values in grid.centers[:2])
     b_y = np.asarray(field.components[1])[:, int(np.argmin(np.abs(y))), :]
@@ -116,14 +116,14 @@ def layer_conductances(c_t, c_s, hartmann: float, field, k, *, floor: float = 1.
 def side_layer_coefficient(c: float, hartmann: float, *, cells: int = 48) -> float:
     """Return ``k`` of the side layers in a square duct with both walls of conductance ratio ``c``.
 
-    The fully developed gradient of LMhdX's own 2-D solve on the staggered core
-    (:func:`lmhdx.core3d.duct_problem`, thin walls on both axes) is set equal to
+    The fully developed gradient of HARTMAX's own 2-D solve on the staggered core
+    (:func:`hartmax.core3d.duct_problem`, thin walls on both axes) is set equal to
     Walker's ``1/(1 + 1/c_t + 1/(3 c_s))`` with ``c_t = c + 1/Ha``, which is
     inverted for ``c_s = c + k/sqrt(Ha)``. One steady solve; ``cells`` must
     resolve the layers (48 to 64 cells from Ha 400 to 2e4, #204).
     """
-    from lmhdx.core3d import ChannelProblem, duct_problem
-    from lmhdx.steady import solve_steady_state
+    from hartmax.core3d import ChannelProblem, duct_problem
+    from hartmax.steady import solve_steady_state
 
     base = duct_problem(hartmann=hartmann, cells=cells, wall_conductance=c)
     section = ChannelProblem(
@@ -369,7 +369,7 @@ class CoreFlow:
         operator, stay symmetric, and the derivatives in every conductance value
         are exact.
         ``field`` is ``B_y`` at the stations of ``x`` (for example from
-        :func:`lmhdx.core3d.fringe_field` through :func:`midplane_field`, or any 1-D
+        :func:`hartmax.core3d.fringe_field` through :func:`midplane_field`, or any 1-D
         array), multiplied by ``field_scale``. The inlet pressure is ``drive`` and
         the outlet zero; unless ``mean_velocity`` is None the solution is then
         rescaled once so that the mean axial velocity is ``mean_velocity``.

@@ -8,15 +8,15 @@
 
 *Time per step against problem size for the 3-D core and Q2D, on a CPU and one GPU, in both precisions, with the G4 targets drawn.*
 
-LMhdX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
+HARTMAX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
 methods elsewhere. The operators come from [the staggered grid](grid.md). SOLVAX supplies the generic algorithms.
 
 (numerics-poisson)=
 ## Fast-diagonal Poisson and Helmholtz solves
 
 On a tensor-product grid the Laplacian is the Kronecker sum of three one-dimensional operators, each symmetric once
-the cell widths are folded in. `lmhdx.poisson` diagonalizes them on the host, so a solve is three tensor contractions
-and one elementwise divide. It reads the one-dimensional operators out of `lmhdx.ops` by applying the assembled
+the cell widths are folded in. `hartmax.poisson` diagonalizes them on the host, so a solve is three tensor contractions
+and one elementwise divide. It reads the one-dimensional operators out of `hartmax.ops` by applying the assembled
 Laplacian to unit vectors, so the factorization cannot differ from the stencil the rest of the code uses.
 
 - Its cost does not grow with the Hartmann number the way an iteration count does.
@@ -50,7 +50,7 @@ Kronecker structure ([Thin and resolved conducting walls](grid.md)).
 
 One projection step preconditions the steady CG solve. In a uniform field it uses the field-line solve and the peak
 Joule rate. In a varying field, since plan step 2b.4, its damping is one global rate much smaller than the peak.
-`lmhdx.steady._varying_field_rate` is
+`hartmax.steady._varying_field_rate` is
 
 $$
 r = (\nu\lambda_1)^{3/4}\,(\sigma|\mathbf B|^2_{\max}/\rho)^{1/4},
@@ -71,12 +71,12 @@ half-width one. The rate is 33, 66 and 132 at Ha 100, 400 and 1600, against peak
   s warm at Ha 100 and from 5.98 to 2.40 s at Ha 300.
 
 The alternatives that lost to this rate are in ["The varying-field preconditioner (2b.4)" at
-b97ad3a](https://github.com/uwplasma/LMhdX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/numerics.md#the-varying-field-preconditioner-2b4).
+b97ad3a](https://github.com/uwplasma/HARTMAX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/numerics.md#the-varying-field-preconditioner-2b4).
 
 (numerics-defect-correction)=
 ## Defect correction and the tolerance rule
 
-The steady residual of `lmhdx.steady` projects twice. The fast pressure solve is exact only to round-off, and on a
+The steady residual of `hartmax.steady` projects twice. The fast pressure solve is exact only to round-off, and on a
 stretched mesh that leaves about $10^{-13}$ of the removed gradient outside the divergence-free fields. The CG
 preconditioner ends in a projection, so it cannot see that part and CG stalls on it. A varying field's force has a
 large gradient part. On the four-cell varying duct of the tests the floor was $5.0\times10^{-10}$ of the right-hand
@@ -92,13 +92,13 @@ iterations) above Ha 300. The three solves take 5,581, 12,056 and 19,299 iterati
 correction ({ref}`Boundary conditions <open-ducts-bcs>`).
 
 (numerics-solvax)=
-## LMhdX and SOLVAX
+## HARTMAX and SOLVAX
 
-LMhdX owns geometry metrics and material coefficients, boundary and interface equations, MHD coupling and dimensional
+HARTMAX owns geometry metrics and material coefficients, boundary and interface equations, MHD coupling and dimensional
 scaling, the charge, mass, momentum and power residuals, and case-level convergence and validation. SOLVAX owns PCG,
 GMRES/FGMRES and fixed-point iteration, the preconditioners (Jacobi, line, additive, deflation and Schur), tridiagonal
 and sparse direct solves, solver state and termination metadata, implicit linear differentiation, and checkpointed
-exact reverse mode for long recurrences. LMhdX calls these algorithms with MHD-specific operator actions, then
+exact reverse mode for long recurrences. HARTMAX calls these algorithms with MHD-specific operator actions, then
 certifies the returned state in physical units.
 
 (numerics-preconditioner-table)=

@@ -6,9 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-project = "LMhdX"
-author = "LMhdX contributors"
-copyright = f"{datetime.now(timezone.utc).year}, LMhdX contributors"
+project = "HARTMAX"
+author = "HARTMAX contributors"
+copyright = f"{datetime.now(timezone.utc).year}, HARTMAX contributors"
 release = "1.12.0"
 
 extensions = [
@@ -47,10 +47,10 @@ myst_enable_extensions = [
 ]
 
 html_theme = "furo"
-html_title = "LMhdX"
+html_title = "HARTMAX"
 html_static_path = ["_static"]
 html_theme_options = {
-    "source_repository": "https://github.com/uwplasma/LMhdX/",
+    "source_repository": "https://github.com/uwplasma/HARTMAX/",
     "source_branch": "main",
     "source_directory": "docs/",
     "navigation_with_keys": True,

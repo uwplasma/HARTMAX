@@ -1,11 +1,11 @@
 # CLI and TOML reference
 
-LMhdX runs a TOML file, converts an old one, and nothing else. The command is installed as `lmhdx`
+HARTMAX runs a TOML file, converts an old one, and nothing else. The command is installed as `hartmax`
 (the `lmx` alias is gone):
 
 ```console
-lmhdx CASE.toml [table.key=value ...]
-lmhdx upgrade OLD.toml > CASE.toml
+hartmax CASE.toml [table.key=value ...]
+hartmax upgrade OLD.toml > CASE.toml
 ```
 
 The `run`, `validate` and `benchmark` commands of 1.x are gone: write the
@@ -26,7 +26,7 @@ is the template:
 | Table | Is | Notes |
 |---|---|---|
 | `[problem]` | `Problem(**table)`, or `preset = "duct"` with the arguments of `duct`, `channel`, `fringe_duct`, `pipe` or `q2d` | `kind = "q2d"` is the Q2D problem |
-| `[problem.grid]` | `Grid(x, y, z)` | each axis is a list of faces or the arguments of `lmhdx.grid.axis` |
+| `[problem.grid]` | `Grid(x, y, z)` | each axis is a list of faces or the arguments of `hartmax.grid.axis` |
 | `[problem.bc]` | one entry per axis | `"periodic"`, `"wall"`, or a table: `Wall` keys, `lower`/`upper` for `Sides`, `kind = "open"` |
 | `[problem.B]` | `kind` is `uniform` (`value = [bx, by, bz]`), `fringe`, `table` or `func` | a `func` has `fn = "module:function"` or `"file.py:function"` and `params` |
 | `[problem.thermal]` | `Thermal(**table)` | |
@@ -40,29 +40,29 @@ in the message: an integer stands for a number, a float or a boolean never for a
 `[output]` prints its log and the summary, and exits 2 if a chunk was rejected.
 
 ```console
-lmhdx examples/heated_duct.toml solver.steps=20 problem.B.value=[0,20,0]
-lmhdx upgrade old.toml > new.toml
+hartmax examples/heated_duct.toml solver.steps=20 problem.B.value=[0,20,0]
+hartmax upgrade old.toml > new.toml
 ```
 
 Any `table.key=value` after the file replaces a value (the value is TOML; a bare word is a string).
-`lmhdx upgrade` converts a schema 1 (thermal) or schema 2 (case) file; a schema 1 file's `[run]`, `[output]` and
+`hartmax upgrade` converts a schema 1 (thermal) or schema 2 (case) file; a schema 1 file's `[run]`, `[output]` and
 `[restart]` become `[solver]`, `[output]` and `[start]`, what schema 3 cannot hold (a held flow, a schema 2 file's
 output, logging and restart) is listed as comments, and a schema 2 case other than a
 rectangular duct of one fluid with a constant field and insulating walls is refused with the tables to
 write by hand. From Python:
 
 ```python
-import lmhdx
-from lmhdx.config import dumps, load
+import hartmax
+from hartmax.config import dumps, load
 
 case = load("examples/heated_duct.toml")      # a Case: problem, solver, start, name, output
-solution = lmhdx.solve(case)
+solution = hartmax.solve(case)
 print(dumps(case.problem, case.solver))       # the same text back: any problem without a lambda
 ```
 
 ## Schema 1 and 2 files
 
 A file with `[solver] kind = "thermal"` is schema 1, and one with `[case]`, `[geometry]` and `[time_stepper]`
-is schema 2. Neither runs under 2.0: `lmhdx upgrade FILE` writes the schema 3
+is schema 2. Neither runs under 2.0: `hartmax upgrade FILE` writes the schema 3
 text, and the migration guide maps every other 1.x name to its replacement (see [Heat transport](../physics/thermal.md)
 for the heated runs).

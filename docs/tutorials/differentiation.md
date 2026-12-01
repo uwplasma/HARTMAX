@@ -1,8 +1,8 @@
 # Differentiate physical solves
 
-JAX can give the derivative of an LMhdX result, such as a flow rate or a
+JAX can give the derivative of an HARTMAX result, such as a flow rate or a
 pressure drop, with respect to an input such as the field strength or a wall's
-conductance. LMhdX differentiates a linear solve by solving one more system,
+conductance. HARTMAX differentiates a linear solve by solving one more system,
 not by recording its iterations. This page shows it for a periodic duct, a duct
 leaving a magnet and a Q2D flow.
 
@@ -18,14 +18,14 @@ What JAX can differentiate:
   one transposed system instead of recording PCG or GMRES iterations.
 
 How failures show:
-- `lmhdx.steady.solve_steady_state` raises eagerly on a rejected primal
+- `hartmax.steady.solve_steady_state` raises eagerly on a rejected primal
   residual or linearized solve.
 - Under autodiff tracing or `jax.jit`, a failure gives nonfinite fields or
   derivatives instead. Reject any nonfinite objective or gradient before
   accepting an optimizer step.
 - Close over static problem geometry, materials and solver controls to compile
   objectives with `jax.jit(jax.value_and_grad(objective))`.
-- LMhdX assembles host factorizations once per trace and does not
+- HARTMAX assembles host factorizations once per trace and does not
   differentiate them. Changing the static problem requires a new trace.
 
 ## Through a Problem
@@ -45,16 +45,16 @@ respect to its wall conductance `c`.
 
 ```python
 import jax
-import lmhdx
-from lmhdx.problem import Wall
-from lmhdx import duct
+import hartmax
+from hartmax.problem import Wall
+from hartmax import duct
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 
 
 def drive(c):
     # A flow-rate duct: the response is the pressure gradient that carries it.
-    return lmhdx.solve(duct(20, 24, flow_rate=4.0, walls=dict(y=Wall(c)))).pressure_gradient
+    return hartmax.solve(duct(20, 24, flow_rate=4.0, walls=dict(y=Wall(c)))).pressure_gradient
 
 
 slope = jax.grad(drive)(0.05)  # dp/dx per unit c; central differences agree to 1e-8 on this mesh
@@ -94,11 +94,11 @@ Differentiate the mean axial velocity with respect to the whole `Problem`.
 ```python
 import jax.numpy as jnp
 
-problem = lmhdx.duct(20, 48)
+problem = hartmax.duct(20, 48)
 
 
 def objective(problem):
-    return jnp.mean(lmhdx.solve(problem).velocity[0].data[0])
+    return jnp.mean(hartmax.solve(problem).velocity[0].data[0])
 
 
 value = objective(problem)
@@ -110,7 +110,7 @@ print(float(gradient.forcing[0]), float(gradient.B.strength))
 0.030703102025215097 -0.0010540563599652397
 ```
 
-`lmhdx.steady.solve_steady_state` finds the steady state with one
+`hartmax.steady.solve_steady_state` finds the steady state with one
 conjugate-gradient solve and differentiates it with one more, so the reverse
 tape holds no iteration histories.
 - The continuous inputs are the pressure forcing, the field amplitude and the
@@ -127,13 +127,13 @@ tape holds no iteration histories.
 
 The open duct and its solve are described in {ref}`ducts with an inlet and an outlet <open-ducts>`.
 
-`lmhdx.axial.solve_open_duct` solves a duct with an inlet and an outlet through
+`hartmax.axial.solve_open_duct` solves a duct with an inlet and an outlet through
 a field that varies along it, and is differentiable in the field scale. The
 derivative is one more conjugate-gradient solve with the same operator, as for
 a periodic duct.
 
 ```python
-from lmhdx.axial import fringe_duct, pressure_drop, solve_open_duct
+from hartmax.axial import fringe_duct, pressure_drop, solve_open_duct
 
 problem = fringe_duct(hartmann=20.0, wall_conductance=0.02, upstream=6.0, downstream=3.0,
                       spacing=0.5, cells=12, cells_in_layer=3)
@@ -154,7 +154,7 @@ print(float(value), float(derivative))
 - `python examples/fringe_duct_example.py` checks this derivative against
   central differences. The relative difference is about 1e-9 on that mesh, and
   the test gate is 1e-6.
-- With advection on, LMhdX differentiates the steady root the same way, by the
+- With advection on, HARTMAX differentiates the steady root the same way, by the
   implicit function theorem on one step, whether Newton or the march found it.
 - `fringe_duct` fixes the wall conductance, geometry and flow rate when it
   builds the problem. See the [fringe tutorial](fringing.md).
@@ -166,12 +166,12 @@ The step is {ref}`the spectral IFRK4 step <q2d-ifrk4>`.
 For a time-dependent field objective, call the field-only core.
 
 ```python
-case = lmhdx.q2d.make_q2d_case(shape=(32, 32), steps=80)
+case = hartmax.q2d.make_q2d_case(shape=(32, 32), steps=80)
 
 
 def objective(parameters):
     viscosity, friction = parameters
-    vorticity, _, _ = lmhdx.q2d.evolve_q2d(
+    vorticity, _, _ = hartmax.q2d.evolve_q2d(
         case.initial_vorticity,
         viscosity=viscosity,
         hartmann_friction=friction,
@@ -204,7 +204,7 @@ SOLVAX checkpoint schedule stores `O(sqrt(steps))` trajectory states instead of
 the full tape. `tests/test_q2d.py` checks the analytical decay, the
 JVP/VJP identity and the compiled reverse memory.
 
-The field-level entry points for optimization are `lmhdx.solve`,
-`lmhdx.axial.solve_open_duct` and `evolve_q2d`. Other result objects run on the
+The field-level entry points for optimization are `hartmax.solve`,
+`hartmax.axial.solve_open_duct` and `evolve_q2d`. Other result objects run on the
 host unless their API reference names a traced field core and its derivative
 tests. The [duct design law](../studies/duct_design_law.md) puts them to work in a full design study.

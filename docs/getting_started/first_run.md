@@ -14,15 +14,15 @@ laptop.
 
 The steps below are the script `examples/hartmann_example.py`, cut into pieces.
 
-**1. Set up the problem.** `lmhdx.duct(ha, cells)` is the square insulating
+**1. Set up the problem.** `hartmax.duct(ha, cells)` is the square insulating
 duct of unit half-width at Hartmann number `ha`, driven by a unit pressure
 gradient, with the field along $y$:
 
 ```python
-import lmhdx
+import hartmax
 
-lmhdx.configure(dtype="float64")
-problem = lmhdx.duct(20.0, 24)
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(20.0, 24)
 ```
 
 Properties are nondimensional. Density, viscosity and conductivity are one
@@ -33,7 +33,7 @@ field of a `Problem` and the other presets.
 record, a ParaView file, a summary and a log into `artifacts/hartmann`:
 
 ```python
-solution = lmhdx.solve(problem, output=lmhdx.Output("artifacts/hartmann"))
+solution = hartmax.solve(problem, output=hartmax.Output("artifacts/hartmann"))
 print(f"residual {float(solution.residual):.2e}, flow rate {float(solution.flow_rate):.6g}")
 ```
 
@@ -93,7 +93,7 @@ dir = "../artifacts/examples/toml_hartmann"
 Run it:
 
 ```console
-lmhdx examples/hartmann_case.toml
+hartmax examples/hartmann_case.toml
 ```
 
 The command writes the files of its `[output]` table, which are a restart
@@ -105,5 +105,5 @@ Override any key of the file with `table.key=value`, for example a stronger
 field:
 
 ```console
-lmhdx examples/hartmann_case.toml problem.ha=40
+hartmax examples/hartmann_case.toml problem.ha=40
 ```

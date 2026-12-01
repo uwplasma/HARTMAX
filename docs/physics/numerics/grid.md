@@ -8,19 +8,19 @@
 
 *(a) A staggered cell carries velocity and current on its faces, and pressure and potential at its centre. (b) A wall-resolving mesh at Ha 100 packs cells into the Hartmann layers, 1/Ha thick, and the side layers, 1/√Ha thick. Drawn by `python scripts/make_showcase_figures.py --only grid`.*
 
-Every three-dimensional solver in LMhdX uses one finite-volume grid and one electric scheme. The periodic and open
+Every three-dimensional solver in HARTMAX uses one finite-volume grid and one electric scheme. The periodic and open
 ducts, the pipe, every fully developed `Problem` and the heat transport share them. The fast solves that invert these
 operators are on [Solvers](solvers.md).
 
 ## The staggered grid
 
-`lmhdx.grid` holds the geometry. A `Grid` stores strictly increasing face coordinates per axis as host-side metadata.
+`hartmax.grid` holds the geometry. A `Grid` stores strictly increasing face coordinates per axis as host-side metadata.
 It is hashable and JAX never traces it, so stencil bookkeeping happens once, at trace time. A `Field` pairs a traced
 array with its staggered offset. Along an axis, `CENTER` puts the value at the cell centre and `FACE` puts it on the
 lower face. This is the marker-and-cell layout. Velocity lives on cell faces, and pressure and potential at cell
 centres, so the normal velocity already lies where a conservative face flux needs it.
 
-LMhdX writes a wall condition once, as the ghost value that reproduces it. A prescribed value $g$ needs
+HARTMAX writes a wall condition once, as the ghost value that reproduces it. A prescribed value $g$ needs
 $p_{\rm ghost}=2g-p_0$ and a prescribed normal derivative $q$ needs $p_{\rm ghost}=p_0\mp q\,\Delta x_0$.
 
 `face_gradient` maps a cell field to the faces normal to one axis, and `divergence` maps three face fields back to
@@ -53,7 +53,7 @@ raises an error rather than return an unresolved mesh.
 (numerics-electric)=
 ## The current-conservative electric scheme
 
-`lmhdx.ops` builds the electric coupling following Ni et al. One face-normal current is the single source of truth,
+`hartmax.ops` builds the electric coupling following Ni et al. One face-normal current is the single source of truth,
 
 $$
 J_{n,f}=\sigma_f\left[-\frac{\phi_N-\phi_P}{d_{PN}}
@@ -73,15 +73,15 @@ It never forms a cell-centred current vector and samples the field on the faces,
 varies along the duct.
 
 The electromotive force and the Lorentz force use the same interpolation path in opposite directions. Every
-cell-to-face step is `lmhdx.ops.face_average`, $(h_L c_L+h_R c_R)/(h_L+h_R)$, and every face-to-cell step is its
-transpose `lmhdx.ops.face_average_adjoint`, including the polar metric. The force map is then exactly minus the
+cell-to-face step is `hartmax.ops.face_average`, $(h_L c_L+h_R c_R)/(h_L+h_R)$, and every face-to-cell step is its
+transpose `hartmax.ops.face_average_adjoint`, including the polar metric. The force map is then exactly minus the
 adjoint of the electromotive map, the discrete form of
 $\int\mathbf u\cdot(\mathbf J\times\mathbf B)=-\int\mathbf J\cdot(\mathbf u\times\mathbf B)$. So the Lorentz force does
 exactly minus the Joule dissipation, and the steady Stokes operator is symmetric in the face-volume inner product on a
 stretched mesh, to round-off. With distance-weighted interpolation instead, the steady operator was asymmetric by 1e-2
 on a Ha 100 layer mesh and the ohmic identity was off by up to 3e-3. On the layer meshes of the validation ladder the
 face average moves each insulating duct flow rate towards the spectral reference, by at most 0.3 % of it. The pipe
-solver of `lmhdx.pipe` uses the same pair and takes the polar rotation of the field at the cell centres.
+solver of `hartmax.pipe` uses the same pair and takes the polar rotation of the field at the cell centres.
 
 (numerics-walls)=
 ## Thin and resolved conducting walls
@@ -95,7 +95,7 @@ A thin wall of conductance ratio $c=\sigma_w t_w/(\sigma a)$ is a sheet with a p
 $J_n=\sigma(\varphi_P-\varphi_w)/(h_P/2)$, and the sheet carries it along itself, $J_n=-c\,\sigma\nabla_\tau^2\varphi_w$,
 with the five-point surface Laplacian in the wall's metric. On the wall-normal axis the sheet is one more node,
 weighted by $c$ times the wall area. The potential operator stays a Kronecker sum, so the solve is the same three
-contractions as for an insulating wall (`lmhdx.poisson.fast_diagonal_thin_wall_poisson` and the `wall_conductance`
+contractions as for an insulating wall (`hartmax.poisson.fast_diagonal_thin_wall_poisson` and the `wall_conductance`
 option of the polar factorization). It has no inner Krylov iteration and is symmetric in the cell volumes.
 
 - A manufactured wall potential converges at second order, the ohmic identity closes to round-off through the wall,
@@ -103,18 +103,18 @@ option of the polar factorization). It has no inner Krylov iteration and is symm
 - Where two conducting walls meet, the corner node joins the sheets in series. A rank-four Woodbury correction per
   mode of the third axis removes the conduction that the Kronecker sum would give the corner edge.
 - The half-cell current into a sheet carries no electromotive force, so it exerts no Lorentz force.
-  `lmhdx.core3d.electric_state` closes the wall faces before it forms the force. Without that, conducting side walls in
+  `hartmax.core3d.electric_state` closes the wall faces before it forms the force. Without that, conducting side walls in
   a uniform field left the steady operator asymmetric by 1.1e-3 at Ha 20. Closing the faces moves the flow rate by at
   most 2.2e-4 of itself on 24 and 48 cells.
 
 (numerics-imposed-field)=
 ## Imposed fields that vary
 
-`ChannelProblem.magnetic_field` takes three numbers, or an `lmhdx.core3d.ImposedField` of cell-centred arrays. Both
+`ChannelProblem.magnetic_field` takes three numbers, or an `hartmax.core3d.ImposedField` of cell-centred arrays. Both
 paths carry each component to the current face with the same interpolation. So the adjoint pairing holds for any
 field, and a constant field given as arrays reproduces the three numbers bit for bit.
 
-`lmhdx.core3d.fringe_field` builds the fringe of the ANL benchmark (square duct, $x_0=3$). With $s=x-x_c$ and
+`hartmax.core3d.fringe_field` builds the fringe of the ANL benchmark (square duct, $x_0=3$). With $s=x-x_c$ and
 $k=\pi/(2x_0)$, the midplane profile is $B_y=\tfrac12 B_0[1-\sin(ks)]$ over $|s|\le x_0$. As Votyakov et al. (2009)
 ask, the field also has the companion that makes it divergence and curl free,
 

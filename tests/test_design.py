@@ -8,9 +8,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.core3d import ChannelProblem, duct_problem, zero_velocity
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.steady import (
+from hartmax.core3d import ChannelProblem, duct_problem, zero_velocity
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.steady import (
     DuctResponse,
     channel_cross_section_weights,
     channel_drive_for_flow_rate,
@@ -227,7 +227,7 @@ def _held_plug(speed: float, conductivity: float, field: float = 0.0, cells: int
     the outlet, ``lambda = C u / k``, and conducts the rest back out of the inlet. The two transverse axes are
     periodic, so a field along y drives the uniform current ``sigma u B`` and the Joule heat ``sigma u^2 B^2``.
     """
-    from lmhdx.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
 
     grid = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
     wrap = BoundaryCondition(PERIODIC)
@@ -251,7 +251,7 @@ def _uniform(state, value: float) -> Field:
 
 def _credit(speed: float, conductivity: float, field: float = 0.0):
     """The unit load's attribution and the load-on run's last diagnostics, at steady state (30 residence times)."""
-    from lmhdx.thermal import load_attribution
+    from hartmax.thermal import load_attribution
 
     thermal_step, state = _held_plug(speed, conductivity, field)
     attribution = load_attribution(thermal_step, state, _uniform(state, 0.0), _uniform(state, 1.0), 1920)
@@ -265,7 +265,7 @@ def _leaving(lam: float) -> float:
 def test_a_wall_heat_flux_enters_its_cells_exactly_as_a_source():
     """What ``load_attribution`` asks of a wall load: a flux ``q`` in at y = -1 and the source ``q A / V`` in the
     cells along that wall, with the wall insulated, give the same step to 1e-12 (16 cells, one flowing step)."""
-    from lmhdx.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
+    from hartmax.thermal import ThermalProblem, build_thermal_step, initial_thermal_state, thermal_boundary
 
     faces = uniform_faces(16, -1.0, 1.0)
     flow = ChannelProblem(
@@ -299,7 +299,7 @@ def test_a_step_that_moves_its_flow_cannot_be_credited():
     """``load_attribution`` refuses a step built without ``hold_flow=True``, whose flow the load could move (#250);
     a held van Leer step, whose face value is not affine in the temperature; and a wrapper that dropped the
     step's marks. ``jax.jit`` and ``jax.checkpoint`` keep them."""
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         build_thermal_step,
         initial_thermal_state,
@@ -340,7 +340,7 @@ def test_holding_the_flow_makes_upwind_transport_affine_and_van_leer_s_not():
     """Why ``load_attribution`` refuses van Leer (R1): on the same held flow, what a load adds to the temperature
     is the same over two backgrounds with upwinding, to round-off, and differs with the limited face value, whose
     van Leer mean is not additive: ``s(1, 3) + s(3, 1) = 3``, not ``s(4, 4) = 4``."""
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -384,7 +384,7 @@ def test_holding_the_flow_makes_upwind_transport_affine_and_van_leer_s_not():
 def test_the_checkpointing_recipe_has_the_plain_runs_gradient():
     """docs/physics/thermal.md: a ``jax.checkpoint``-wrapped chunk inside an outer ``lax.scan`` differentiates to the
     plain run's gradient, to round-off (24 steps as 4 chunks of 6, and as 2 of 12)."""
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -457,7 +457,7 @@ def test_more_flow_credits_neither_joule_heat_nor_gross_outlet_enthalpy():
 def test_neither_the_background_nor_the_start_is_credited():
     """The load's response is the same with a background source of 2 and an uneven start as with neither, to 1e-12,
     and also while it is still filling the duct (50 steps, storing heat): the difference removes both exactly."""
-    from lmhdx.thermal import load_attribution
+    from hartmax.thermal import load_attribution
 
     thermal_step, state = _held_plug(1.0, 0.2, field=3.0)
     uneven = state._replace(
@@ -496,7 +496,7 @@ def test_the_thermal_duct_design_runs_as_written_and_keeps_its_contracts():
     alone would misrank across flows, and the candidate is the cheapest feasible design evaluated, at its active wall
     limit; invalid designs are rejected, not ranked; and the refinement, open-duct, capacity and fixed-flux results
     hold."""
-    from lmhdx.core3d import energy_budget
+    from hartmax.core3d import energy_budget
 
     page = Path(__file__).resolve().parents[1] / "docs/studies/duct_design_law.md"
     section = page.read_text().split("## A thermal design", 1)[1]

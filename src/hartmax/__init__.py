@@ -1,7 +1,7 @@
-"""Small, lazy convenience API for LMhdX.
+"""Small, lazy convenience API for HARTMAX.
 
-Everything else lives in its named module, for example ``lmhdx.axial``,
-``lmhdx.units`` and ``lmhdx.q2d``. Keeping the package root deliberately
+Everything else lives in its named module, for example ``hartmax.axial``,
+``hartmax.units`` and ``hartmax.q2d``. Keeping the package root deliberately
 small makes supported concepts discoverable and avoids importing JAX-heavy
 solver modules until a symbol is used.
 """
@@ -47,13 +47,13 @@ def enable_x64() -> None:
 
 
 def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
-    """Set the process-wide choices that importing the package leaves alone, each announced once on ``lmhdx``.
+    """Set the process-wide choices that importing the package leaves alone, each announced once on ``hartmax``.
 
     ``dtype="float64"`` enables float64 and pins the matmul precision (:func:`enable_x64`); ``"float32"``
     keeps JAX as it is. ``gpu_gemm=True`` adds ``--xla_gpu_enable_triton_gemm=false`` to ``XLA_FLAGS`` (cuBLAS
     instead of Triton GEMMs halves the GPU compile of a steady solve, 9.4 s to 4.2 s on an RTX A4000, at about
     10 % warm cost); XLA reads the flag when the GPU backend starts, so call it before the first array is
-    made, and a flag the user already set is kept. :func:`lmhdx.solve` calls ``configure(dtype=solver.dtype)``.
+    made, and a flag the user already set is kept. :func:`hartmax.solve` calls ``configure(dtype=solver.dtype)``.
     """
     from jax import config
 
@@ -61,12 +61,12 @@ def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
         raise ValueError("dtype is 'float32' or 'float64'")
     if dtype == "float64" and not config.jax_enable_x64:
         enable_x64()
-        logging.getLogger("lmhdx").info("float64 enabled")
+        logging.getLogger("hartmax").info("float64 enabled")
     if gpu_gemm and "xla_gpu_enable_triton_gemm" not in os.environ.get("XLA_FLAGS", ""):
         os.environ["XLA_FLAGS"] = (
             os.environ.get("XLA_FLAGS", "") + " --xla_gpu_enable_triton_gemm=false"
         ).strip()
-        logging.getLogger("lmhdx").info("XLA_FLAGS gained --xla_gpu_enable_triton_gemm=false")
+        logging.getLogger("hartmax").info("XLA_FLAGS gained --xla_gpu_enable_triton_gemm=false")
 
 
 def _pin_matmul_precision() -> str:
@@ -88,11 +88,11 @@ def _enable_default_cache(config) -> None:
 
     Programs are shared across field values, so a new Hartmann number on the same
     mesh reuses them (compile 4.4 s to 0.45 s on an A4000) at a 35-60 % warm cost.
-    Only compiles over one second are kept, in at most 2 GiB. ``LMHDX_COMPILATION_CACHE=0``
+    Only compiles over one second are kept, in at most 2 GiB. ``HARTMAX_COMPILATION_CACHE=0``
     disables it; a path in it sets the directory. It stays off on macOS with jaxlib
     older than 0.10, which can crash reading back a large cached CPU program.
     """
-    choice = os.environ.get("LMHDX_COMPILATION_CACHE", "")
+    choice = os.environ.get("HARTMAX_COMPILATION_CACHE", "")
     if choice == "0" or config.jax_compilation_cache_dir or _cache_read_unsafe():
         return
     from ._programs import enable_compilation_cache
@@ -111,14 +111,14 @@ def _cache_read_unsafe() -> bool:
 
 
 _EXPORTS = {
-    "enable_compilation_cache": ("lmhdx._programs", "enable_compilation_cache"),
-    "solve": ("lmhdx.solver", "solve"),
-    "Problem": ("lmhdx.problem", "Problem"),
-    "channel": ("lmhdx.problem", "channel"),
-    "duct": ("lmhdx.problem", "duct"),
-    "fringe_duct": ("lmhdx.problem", "fringe_duct"),
-    "Solver": ("lmhdx.solver", "Solver"),
-    "Output": ("lmhdx.output", "Output"),
+    "enable_compilation_cache": ("hartmax._programs", "enable_compilation_cache"),
+    "solve": ("hartmax.solver", "solve"),
+    "Problem": ("hartmax.problem", "Problem"),
+    "channel": ("hartmax.problem", "channel"),
+    "duct": ("hartmax.problem", "duct"),
+    "fringe_duct": ("hartmax.problem", "fringe_duct"),
+    "Solver": ("hartmax.solver", "Solver"),
+    "Output": ("hartmax.output", "Output"),
 }
 
 
@@ -128,15 +128,15 @@ def __getattr__(name: str):
     if name == "__version__":
         from importlib.metadata import version
 
-        value = version("lmhdx")
+        value = version("hartmax")
     elif name in _EXPORTS:
         module_name, attr_name = _EXPORTS[name]
         value = getattr(import_module(module_name), attr_name)
     else:
         try:
-            value = import_module(f"lmhdx.{name}")
+            value = import_module(f"hartmax.{name}")
         except ModuleNotFoundError as exc:
-            raise AttributeError(f"module 'lmhdx' has no attribute {name!r}") from exc
+            raise AttributeError(f"module 'hartmax' has no attribute {name!r}") from exc
     globals()[name] = value
     return value
 

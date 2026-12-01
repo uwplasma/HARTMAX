@@ -1,7 +1,7 @@
 (numerics-steady)=
 # Steady solves
 
-A steady duct flow in LMhdX is the root of a residual, found by a solver and certified in physical units. Two ideas
+A steady duct flow in HARTMAX is the root of a residual, found by a solver and certified in physical units. Two ideas
 keep these solves cheap and differentiable. The drive drops out of a fully developed problem, and the steady state is
 a root that implicit differentiation handles.
 
@@ -9,7 +9,7 @@ a root that implicit differentiation handles.
 ## Drive elimination
 
 At fixed field, materials and geometry, the fully developed inductionless problem is linear in the drive $f$. So the
-volumetric flow rate is $Q=Gf$ for a single response $G$ that one solve measures. `lmhdx.steady.channel_flow_response`
+volumetric flow rate is $Q=Gf$ for a single response $G$ that one solve measures. `hartmax.steady.channel_flow_response`
 uses this. The drive that delivers a requested flow rate is exactly $f=Q_{\rm target}/G$, and its derivative is
 $df/dQ=1/G$. The tests check this analytic derivative against automatic differentiation of the solve.
 
@@ -25,7 +25,7 @@ thermal effects, so it is not a blanket pumping budget.
 ## The steady state as a differentiable root
 
 In the Stokes limit the steady problem is linear and its operator is symmetric in the face-volume inner product, so
-`lmhdx.steady` solves it by CG, preconditioned by one projection step ([Solvers](solvers.md)). The residual projects
+`hartmax.steady` solves it by CG, preconditioned by one projection step ([Solvers](solvers.md)). The residual projects
 twice, so the certificate reads the same field that CG converged
 ({ref}`Defect correction <numerics-defect-correction>`). The default tolerance is $10^{-9}$.
 

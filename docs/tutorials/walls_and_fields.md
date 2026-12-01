@@ -21,17 +21,17 @@ Import what the solve needs and work in double precision.
 ```python
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem
-from lmhdx.steady import solve_steady_state
-from lmhdx.units import (
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem
+from hartmax.steady import solve_steady_state
+from hartmax.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
     hartmann_number,
     normal_stack_leakage_ratio,
     tangential_stack_conductance_ratio,
 )
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
 
 enable_x64()
 ```
@@ -131,7 +131,7 @@ Wall layers solve the potential separably, so they reach two axes only when the
 third has one cell. Solid walls lift that limit (ADR 0009, D36).
 
 ```python
-from lmhdx.core3d import SolidWall
+from hartmax.core3d import SolidWall
 
 steel = SolidWall(
     2e-3, 4, thermal_conductivity=18.3, heat_capacity=4.27e6, electrical_conductivity=1.04e6
@@ -145,7 +145,7 @@ cells, with an absolute `electrical_conductivity` (not a ratio over the
 fluid's) beside the `thermal_conductivity` and `heat_capacity` a thermal
 problem uses.
 
-How LMhdX solves them:
+How HARTMAX solves them:
 - The walls become cells of an extended grid (`core3d.conjugate_grid`). The
   velocity and pressure stay on the fluid's grid.
 - `solvax.pcg_linear_solve` solves the charge balance through fluid and
@@ -156,7 +156,7 @@ How LMhdX solves them:
 - A corner cell, in walls of both axes, takes the nearer wall's material, and
   the first axis's where the two are equally near. Walls of equal cells on both
   axes tie exactly there; earlier versions split such ties unevenly
-  ([what changed](https://github.com/uwplasma/LMhdX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/tutorials/walls_and_fields.md#solid-walls)).
+  ([what changed](https://github.com/uwplasma/HARTMAX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/tutorials/walls_and_fields.md#solid-walls)).
 
 What `tests/test_core3d.py` checks:
 - On a section one cell long, solid walls of the same cells give the resolved
@@ -216,20 +216,20 @@ refuses a traced conductivity.
 
 {ref}`The imposed field <numerics-imposed-field>` explains how a varying field enters the Lorentz force and the potential.
 
-`lmhdx.fields.Func(fn, params)` takes a callable `fn(x, y, z, params)` that returns the three components
+`hartmax.fields.Func(fn, params)` takes a callable `fn(x, y, z, params)` that returns the three components
 of the field at the cell centres, `params` being any pytree of numbers. Sample it on the duct's grid before a
 production run and verify its divergence and intended extrema.
 
 ```python
-import lmhdx
-from lmhdx.fields import Func
+import hartmax
+from hartmax.fields import Func
 
 
 def sheared(x, y, z, strength):
     return 0 * y, strength * (1.0 + 0.3 * z) + 0 * y, 0 * y
 
 
-problem = lmhdx.duct(20, 32).replace(B=Func(sheared, 20.0))
+problem = hartmax.duct(20, 32).replace(B=Func(sheared, 20.0))
 ```
 
 ## Use measured field data
@@ -243,8 +243,8 @@ from pathlib import Path
 
 import numpy as np
 
-import lmhdx
-from lmhdx.fields import Table, load_tabulated_field, write_tabulated_field_npz
+import hartmax
+from hartmax.fields import Table, load_tabulated_field, write_tabulated_field_npz
 
 y = z = np.linspace(-1.2, 1.2, 17)
 yy, zz = np.meshgrid(y, z, indexing="ij")
@@ -254,7 +254,7 @@ path = write_tabulated_field_npz(
 )
 table = load_tabulated_field(path)
 assert np.allclose(table["bz"], 5.0 - 0.1 * zz)
-problem = lmhdx.duct(20, 24).replace(B=Table(str(path)))
+problem = hartmax.duct(20, 24).replace(B=Table(str(path)))
 ```
 
 A file with an `x` axis and components shaped `(nx, ny, nz)` is a field that varies along the duct, sampled

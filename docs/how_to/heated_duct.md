@@ -8,7 +8,7 @@
 
 *Insulating and Hunt ducts at Ha 1000 and Pe 2000, heated through one side wall from a cold inlet.*
 
-This guide runs a heated duct through `lmhdx.solve`, by hand with `lmhdx.thermal`, and from TOML.
+This guide runs a heated duct through `hartmax.solve`, by hand with `hartmax.thermal`, and from TOML.
 The [heat transport page](../physics/thermal.md) gives the equations, limits and diagnostics.
 
 ## Run it
@@ -17,13 +17,13 @@ This script runs the duct of `examples/heated_duct.toml`, periodic along its len
 across it. A volume source heats it, its top wall cools it, and buoyancy is on.
 
 ```python
-import lmhdx
-from lmhdx import Problem, Solver
-from lmhdx.problem import Sides, Thermal, Wall
-from lmhdx.fields import Uniform
-from lmhdx.grid import Grid, axis
+import hartmax
+from hartmax import Problem, Solver
+from hartmax.problem import Sides, Thermal, Wall
+from hartmax.fields import Uniform
+from hartmax.grid import Grid, axis
 
-lmhdx.configure(dtype="float64")
+hartmax.configure(dtype="float64")
 problem = Problem(
     Grid(axis(1, 0.0, 1.0), axis(8, -1.0, 1.0), axis(8, -1.0, 1.0)),  # one periodic cell along the duct
     bc=dict(x="periodic", y=Wall(heat_flux=0.0), z=Sides(Wall(heat_flux=0.0), Wall(heat_flux=1.0))),
@@ -38,15 +38,15 @@ problem = Problem(
         heat_source=0.5,
     ),
 )
-solution = lmhdx.solve(problem, Solver(dt=2.0e-3, steps=40))
+solution = hartmax.solve(problem, Solver(dt=2.0e-3, steps=40))
 history = solution.history  # one entry per step: temperatures, heat flows, residuals
 print(f"T max {float(history.temperature_max[-1]):.4f}")  # T max 0.0402
 ```
 
 ## A worked example
 
-This example builds by hand with `lmhdx.thermal` the step that "Run it" reaches through
-`lmhdx.solve`. It runs a nondimensional Hartmann duct twice. A forcing drives it along its periodic
+This example builds by hand with `hartmax.thermal` the step that "Run it" reaches through
+`hartmax.solve`. It runs a nondimensional Hartmann duct twice. A forcing drives it along its periodic
 axis, a uniform volumetric source heats it, and its top wall cools it. The second run adds
 buoyancy.
 
@@ -55,10 +55,10 @@ import dataclasses
 
 import jax.numpy as jnp
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.thermal import (
+import hartmax
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.thermal import (
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
@@ -67,7 +67,7 @@ from lmhdx.thermal import (
     validate_thermal_inputs,
 )
 
-lmhdx.enable_x64()  # before anything is built: the step's dtype must be the core's
+hartmax.enable_x64()  # before anything is built: the step's dtype must be the core's
 
 grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(16, -1.0, 1.0), uniform_faces(16, -1.0, 1.0))
 periodic, wall = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
@@ -100,7 +100,7 @@ for problem in (thermal, dataclasses.replace(thermal, expansion_coefficient=0.02
 
 ## A run from TOML
 
-The same duct runs as `lmhdx examples/heated_duct.toml` ([CLI and TOML reference](../reference/cli.md)),
+The same duct runs as `hartmax examples/heated_duct.toml` ([CLI and TOML reference](../reference/cli.md)),
 where `[problem.thermal]` becomes `Thermal(**table)`. Add an `[output]` table to write its files:
 
 ```toml
@@ -137,7 +137,7 @@ path = "out/heated_duct_000020.npz"
 Its step numbers the frames that follow, and `heated_duct_from_000020.pvd` gathers them, so the
 first series stays intact. With `steps = 20`, that run ends on the same record, bit for bit, as the
 run of 40 steps. `mode = "resume"`, the default, refuses a record of another problem or solver, and
-`mode = "import"` starts another experiment from the record's state. `lmhdx upgrade` converts files of schema 1.
+`mode = "import"` starts another experiment from the record's state. `hartmax upgrade` converts files of schema 1.
 
 ## What a run costs
 

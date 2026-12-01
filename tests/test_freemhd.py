@@ -107,6 +107,6 @@ def test_preflight_hashes_inputs_without_docker(tmp_path, capsys):
     assert set(freemhd.json.loads((tmp_path / "run/preflight.json").read_text())["artifacts"]) == {
         "spec",
         "reference",
-        "lmhdx_coreflow",
+        "hartmax_coreflow",
         "freemhd_input",
     }

@@ -1,7 +1,7 @@
 (numerics-derivatives)=
 # Derivatives
 
-LMhdX chooses the derivative algorithm as part of each numerical method. A converged solve differentiates by its
+HARTMAX chooses the derivative algorithm as part of each numerical method. A converged solve differentiates by its
 implicit equations, and a finite transient differentiates its discrete update.
 
 ## The derivative policy

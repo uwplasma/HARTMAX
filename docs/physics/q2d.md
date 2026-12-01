@@ -1,6 +1,6 @@
 # Quasi-two-dimensional flow
 
-`lmhdx.q2d` evolves a periodic, depth-averaged flow in a strong uniform field normal to the flow plane. The
+`hartmax.q2d` evolves a periodic, depth-averaged flow in a strong uniform field normal to the flow plane. The
 [Q2D tutorial](../tutorials/q2d.md) runs it, and the [Q2D anchors](../validation/q2d.md) validate it.
 
 ```{image} ../_static/q2d_turbulence_poster.webp
@@ -40,7 +40,7 @@ The model is a depth-averaged strong-field approximation. It does not resolve Ha
 (q2d-ifrk4)=
 ## The spectral IFRK4 step
 
-LMhdX works with real Fourier transforms of the periodic field (`rfftn`). In Fourier space the vorticity equation is $\partial_t\hat\omega=-L\hat\omega+\hat N(\hat\omega)$, with
+HARTMAX works with real Fourier transforms of the periodic field (`rfftn`). In Fourier space the vorticity equation is $\partial_t\hat\omega=-L\hat\omega+\hat N(\hat\omega)$, with
 $L=\nu\lambda_k+1/\tau_H$ and $\hat N=P\big[\hat f_\omega-\mathcal F(\mathbf u_\perp\cdot\nabla_\perp\omega)\big]$.
 Here $\lambda_k$ is the periodic Poisson symbol, which SOLVAX supplies with the zero-mean spectral inversion for the
 streamfunction, and $P$ is the two-thirds dealiasing mask. With $\mathcal E=e^{-\Delta t L}$, the fourth-order
@@ -56,10 +56,10 @@ N_4&=\hat N\big(\mathcal E\hat\omega^n+\Delta t\,\mathcal E^{1/2}N_3\big),\\
 \end{aligned}
 $$
 
-The scheme integrates the viscous and Hartmann-friction terms exactly within each step. LMhdX owns the vorticity
+The scheme integrates the viscous and Hartmann-friction terms exactly within each step. HARTMAX owns the vorticity
 dynamics, the velocity reconstruction, the energy identity and physical acceptance.
 
-LMhdX compiles the largest stable integration segment. A positive `history_stride` divides a run into compiled
+HARTMAX compiles the largest stable integration segment. A positive `history_stride` divides a run into compiled
 segments and moves only the requested vorticity frames to the host, and zero keeps no field history. Stored results
 therefore do not grow with the number of time steps. Derivatives use a two-level checkpoint schedule
 ([Derivatives](numerics/derivatives.md)).

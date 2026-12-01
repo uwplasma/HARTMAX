@@ -3,9 +3,14 @@ import math
 import numpy as np
 import pytest
 
-from lmhdx.fields import Table, _interpolate_tabulated_field, load_tabulated_field, write_tabulated_field_npz
-from lmhdx.grid import Grid, uniform_faces
-from lmhdx.units import (
+from hartmax.fields import (
+    Table,
+    _interpolate_tabulated_field,
+    load_tabulated_field,
+    write_tabulated_field_npz,
+)
+from hartmax.grid import Grid, uniform_faces
+from hartmax.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
     effective_pinhole_conductance_ratio,

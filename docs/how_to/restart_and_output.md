@@ -1,20 +1,20 @@
 # Restart and write output
 
-This page shows how to save a run to disk and pick it up again. `lmhdx.Output`
+This page shows how to save a run to disk and pick it up again. `hartmax.Output`
 writes restart records, ParaView files, a summary and a log.
 
 Pass an `Output` as the third argument of `solve`, and a record as `start=`:
 
 ```python
-import lmhdx
+import hartmax
 
-lmhdx.configure(dtype="float64")
-problem = lmhdx.duct(20.0, 24)
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(20.0, 24)
 
-solution = lmhdx.solve(problem, lmhdx.Solver(dt=2e-3, steps=40), lmhdx.Output("out", every=10))
-first = lmhdx.Solver(dt=2e-3, steps=20)
-lmhdx.solve(problem, first, lmhdx.Output("out"))                 # out/run_000020.npz
-rest = lmhdx.solve(problem, first, start="out/run_000020.npz")   # the same state as solution
+solution = hartmax.solve(problem, hartmax.Solver(dt=2e-3, steps=40), hartmax.Output("out", every=10))
+first = hartmax.Solver(dt=2e-3, steps=20)
+hartmax.solve(problem, first, hartmax.Output("out"))                 # out/run_000020.npz
+rest = hartmax.solve(problem, first, start="out/run_000020.npz")   # the same state as solution
 ```
 
 For repeatable studies, prefer the NPZ records plus the JSON summary. Set
@@ -23,7 +23,7 @@ generated output outside the repository.
 
 ## An unsteady run
 
-`lmhdx.solve(problem, solver, Output("out", every=20))` runs in compiled chunks
+`hartmax.solve(problem, solver, Output("out", every=20))` runs in compiled chunks
 of 20 steps. After each chunk it writes these files, for projection, heated and
 Q2D runs alike. A steady solve writes them once.
 - the record `run_000020.npz`, after each accepted chunk, which holds the exact
@@ -56,8 +56,8 @@ A record is a NPZ file of the state's arrays, its step and an identity hash.
 - a leaf of another shape or dtype;
 - any leaf that is not finite.
 
-`lmhdx.output.Start(path=..., mode="import")` takes the state of any record of
-the same fields, for another experiment. LMhdX writes a rejected chunk's state
+`hartmax.output.Start(path=..., mode="import")` takes the state of any record of
+the same fields, for another experiment. HARTMAX writes a rejected chunk's state
 as `run_000030_rejected.npz`, and you can only import that record.
 
 ## History
@@ -65,13 +65,13 @@ as `run_000030_rejected.npz`, and you can only import that record.
 With an `Output`, `Solution.history` holds only the last chunk, so a long run's
 memory does not grow. The whole series is in the `.jsonl` file. There, a
 history stride must divide `every` and `steps`. Without an `Output`, the
-kernel's own rule applies. LMhdX checks every step of a heated run against its
+kernel's own rule applies. HARTMAX checks every step of a heated run against its
 limits, whatever the stride, and a rejection reports the first step past a
 limit.
 
 ## Heated runs
 
-`solve` also takes a `lmhdx.thermal.ThermalProblem`, with solid walls if it has
+`solve` also takes a `hartmax.thermal.ThermalProblem`, with solid walls if it has
 them. It runs unsteady at its flow's `dt` with Joule heating alone, and it
 starts from rest, from the `"steady"` flow or from a `ThermalState`.
 - Its records and ParaView cells are on `thermal_grid`, including the walls'

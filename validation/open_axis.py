@@ -3,7 +3,7 @@
 A duct design that sums fully developed pressure gradients station by station
 (each at the local field) ignores the axial currents a varying field drives.
 This check measures what that sum misses. A straight, insulated rectangular
-duct with an inlet and an outlet (:mod:`lmhdx.axial`) runs through a field that
+duct with an inlet and an outlet (:mod:`hartmax.axial`) runs through a field that
 falls monotonically by a fraction ``delta`` of its mid value over
 ``|x| <= x0``. The 3-D pressure drop across the ramp is compared with the
 fully developed gradient at the local field, integrated over the same length
@@ -24,10 +24,10 @@ import time
 import jax
 import numpy as np
 
-from lmhdx.axial import axial_faces, charge_balance, mass_balance, open_duct, pressure_drop, solve_open_duct
-from lmhdx.core3d import ChannelProblem, ImposedField, fringe_field
-from lmhdx.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-from lmhdx.steady import channel_flow_response
+from hartmax.axial import axial_faces, charge_balance, mass_balance, open_duct, pressure_drop, solve_open_duct
+from hartmax.core3d import ChannelProblem, ImposedField, fringe_field
+from hartmax.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.steady import channel_flow_response
 
 __all__ = ["ramp_excess"]
 
@@ -51,7 +51,7 @@ def ramp_excess(
 
     The duct has half-width 1 along the field and ``beta`` across it. ``B_y(x)``
     falls by ``delta`` (relative to the mid-field Hartmann number ``ha_mid``)
-    over ``|x| <= x0`` as :func:`lmhdx.core3d.fringe_field` (``B_y`` alone,
+    over ``|x| <= x0`` as :func:`hartmax.core3d.fringe_field` (``B_y`` alone,
     divergence free) added to a uniform field, between buffers of ``upstream``
     and ``downstream`` half-widths; ``x0`` follows from ``gamma * sqrt(Ha)``.
     The excess is taken over ``[-x0 - window, x0 + window]``, with the fully

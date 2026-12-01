@@ -19,7 +19,7 @@ from validation.shercliff import quadrant_flow_rate
 pytestmark = pytest.mark.validation
 
 _TABLE = tomllib.loads(
-    files("lmhdx").joinpath("data/benchmarks/references/samper-table-i.toml").read_text(encoding="utf-8")
+    files("hartmax").joinpath("data/benchmarks/references/samper-table-i.toml").read_text(encoding="utf-8")
 )
 ROWS = {
     ("A1" if case["hartmann_wall_conductance"] == 0.0 else "A2", case["hartmann_number"]): case
@@ -82,14 +82,14 @@ def test_table_i_converges_at_second_order_to_the_analytic_flow_rate(row, hartma
 # Ni, Munipalli, Huang, Morley and Abdou 2007 Part I (J. Comput. Phys. 227, 174): their published tables.
 #
 # Section 4 of the paper validates its consistent and conservative current scheme on
-# fully developed duct flow. LMhdX's staggered scheme conserves charge exactly, so it
+# fully developed duct flow. HARTMAX's staggered scheme conserves charge exactly, so it
 # is a different scheme with the same property, and the paper's numbers are a
 # code-to-code band, not an exact target. Three anchors, all run from the paper's data:
 #
 # * Table 2: mass flow rate of Shercliff's duct (insulating walls) at Ha 50, 500 and
 #   1000 on three meshes of 38^2, 46^2 and 62^2 cells (4, 8 and 16 cells across 2/Ha
 #   and 2/sqrt(Ha), 30 in the core), the pressure gradient chosen so that the exact
-#   rate is 4. LMhdX meshes follow that recipe with ``wall_resolving_faces``; the
+#   rate is 4. HARTMAX meshes follow that recipe with ``wall_resolving_faces``; the
 #   paper does not give the stretching, so the match is of layer resolution.
 # * Tables 3 and 4: the analytic pressure gradient of Hunt's duct (Ha 300, c 0.1 and
 #   Ha 500, c 0.05, Hartmann walls conducting), quoted as ``Re * dp/dx``. The
@@ -108,9 +108,9 @@ NI_TABLE_3_4 = {(300, 0.1): 5854.302, (500, 0.05): 9531.4475}
 
 @pytest.mark.parametrize("hartmann", [50, 500, 1000])
 def test_table_2_flow_rates_of_shercliffs_duct_on_the_papers_layer_resolutions(hartmann):
-    """LMhdX errors are 0.3-4 % and monotone, below Ni's on the coarsest mesh, within 1.4x on the middle one and 3.5x on the finest.
+    """HARTMAX errors are 0.3-4 % and monotone, below Ni's on the coarsest mesh, within 1.4x on the middle one and 3.5x on the finest.
 
-    Measured (error of the flow rate, LMhdX against Ni): Ha 50 2.7/3.4, 0.77/0.89, 0.35/0.27 %;
+    Measured (error of the flow rate, HARTMAX against Ni): Ha 50 2.7/3.4, 0.77/0.89, 0.35/0.27 %;
     Ha 500 2.6/3.6, 1.1/1.1, 0.86/0.47 %; Ha 1000 2.6/3.4, 1.3/0.98, 1.1/0.37 %.
     """
     reference = quadrant_flow_rate(hartmann)

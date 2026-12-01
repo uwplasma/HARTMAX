@@ -1,6 +1,6 @@
 # Turbulent channel in a spanwise field
 
-LMhdX's first turbulence test is a channel flow between two walls, with the
+HARTMAX's first turbulence test is a channel flow between two walls, with the
 magnetic field parallel to the walls and across the flow. The reference is
 Table 1 of Krasnov, Zikanov and Boeck (Comput. Fluids 50, 46, 2011). The
 centreline velocity matches within 1 %. The friction Reynolds number is 8.7 %
@@ -58,8 +58,8 @@ paper does not state its averaging time.
 |---|---|---|
 | spectral, 256³ (KZB 2011) | 306.69 | 1.2542 |
 | scheme B 64³ / 128³ / 256³ (KZB 2011) | 306.99 / 306.45 / 304.72 | 1.2459 / 1.2532 / 1.2575 |
-| LMhdX 64³, $\Delta t=0.025$ | 333.4 (+8.7 %) | 1.2415 (−1.0 %) |
-| LMhdX 64³, $\Delta t=0.0125$, 100 time units | 334.7 (+9.1 %) | 1.2431 (−0.9 %) |
+| HARTMAX 64³, $\Delta t=0.025$ | 333.4 (+8.7 %) | 1.2415 (−1.0 %) |
+| HARTMAX 64³, $\Delta t=0.0125$, 100 time units | 334.7 (+9.1 %) | 1.2431 (−0.9 %) |
 
 $U_{cl}$ is within the plan's 1.5 % but just below the finite-difference
 spread. $Re_\tau$ is **not** within the plan's 2 %. It is 8.7 % high, far

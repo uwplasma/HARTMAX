@@ -10,12 +10,12 @@ import jax
 import numpy as np
 import pytest
 
-import lmhdx
-from lmhdx import Problem, Solver, duct
-from lmhdx.fields import Func, Uniform
-from lmhdx.grid import Grid, axis
-from lmhdx.problem import Sides, Wall
-from lmhdx.units import WallLayer
+import hartmax
+from hartmax import Problem, Solver, duct
+from hartmax.fields import Func, Uniform
+from hartmax.grid import Grid, axis
+from hartmax.problem import Sides, Wall
+from hartmax.units import WallLayer
 from validation.gci import grid_convergence
 from validation.shercliff import flow_rate, quadrant_flow_rate
 
@@ -45,7 +45,7 @@ def _measures(ha, cells, beta=(5.0, 3.0)):
     ``Re_tau`` the square root of ``Re`` (here 1e5, KZB 2012) times the shear rate at the wall's midplane.
     """
     problem = _duct(ha, cells, beta=beta)
-    found = lmhdx.solve(problem)
+    found = hartmax.solve(problem)
     u = np.asarray(found.velocity[0].data[0])
     dy, dz = (np.diff(faces) for faces in (problem.grid.y_faces, problem.grid.z_faces))
     mid = cells // 2
@@ -108,7 +108,7 @@ def test_kzb_2012_table_2_laminar_columns(ha):
 @pytest.mark.parametrize("ha, expected", [(300, 31.662), (500, 52.106), (1000, 102.88)])
 def test_shercliff_pressure_gradient_of_ni_2007(ha, expected):
     """Ni et al. 2007, Parts I-III: dp/dx of the insulating duct at Re 10, flow rate 4 (plan T2, 0.3 %)."""
-    found = lmhdx.solve(_duct(ha, 127, viscosity=0.1))
+    found = hartmax.solve(_duct(ha, 127, viscosity=0.1))
     assert float(found.pressure_gradient) == pytest.approx(expected, rel=3e-3)
     assert float(found.flow_rate) == pytest.approx(4.0, rel=1e-12)
 
@@ -118,14 +118,14 @@ def test_shercliff_pressure_gradient_of_ni_2007(ha, expected):
 )
 def test_hunt_pressure_gradient_of_ni_2007(ha, conductance, expected):
     """Ni et al. 2007: dp/dx of Hunt's duct with conducting Hartmann walls at Re 10 (plan T3, 0.1 %)."""
-    found = lmhdx.solve(_duct(ha, 127, conductance=conductance, viscosity=0.1))
+    found = hartmax.solve(_duct(ha, 127, conductance=conductance, viscosity=0.1))
     assert float(found.pressure_gradient) == pytest.approx(expected, rel=1e-3)
 
 
 def test_the_inertia_free_pressure_gradient_scales_with_the_inverse_reynolds_number():
     """Ni et al. 2007 Tables 3-4: Hunt, Ha 300, c 0.05, dp/dx 374.897 / 37.490 / 7.498 / 3.749 at Re 10-1000."""
     for reynolds, expected in ((10, 374.897), (100, 37.490), (500, 7.498), (1000, 3.749)):
-        found = lmhdx.solve(_duct(300, 127, conductance=0.05, viscosity=1.0 / reynolds))
+        found = hartmax.solve(_duct(300, 127, conductance=0.05, viscosity=1.0 / reynolds))
         assert float(found.pressure_gradient) == pytest.approx(expected, rel=1e-3)
 
 
@@ -134,7 +134,7 @@ def test_the_laminar_duct_friction_factor_at_reynolds_3000(ha, f_exact, f_dns):
     """Zikanov et al. 2014 (K27): f = 2 dp/dx at Re 3000 against the exact solution (5e-4) and the periodic DNS (1.5 %)."""
     friction = []
     for cells in _MESHES:
-        found = lmhdx.solve(_duct(ha, cells, beta=(3.0, 3.0), viscosity=1.0 / 3000.0))
+        found = hartmax.solve(_duct(ha, cells, beta=(3.0, 3.0), viscosity=1.0 / 3000.0))
         friction.append(2.0 * float(found.pressure_gradient))
     study = grid_convergence(*friction, *_RATIOS)
     assert 1.95 < study.order < 2.05 and study.extrapolated == pytest.approx(f_exact, rel=5e-4)
@@ -156,7 +156,7 @@ def test_the_friction_error_falls_with_the_cells_in_the_hartmann_layer_at_second
     exact, ha = 1.0 / quadrant_flow_rate(100, 48), 100.0
     errors = {}
     for beta in (2.0, 2.5, 3.0):
-        found = lmhdx.solve(_duct(100, (96, 193), beta=(beta, 3.0)))
+        found = hartmax.solve(_duct(100, (96, 193), beta=(beta, 3.0)))
         cells = round(_hartmann_layer_cells(axis(96, -1.0, 1.0, beta=beta), ha), 1)
         errors[cells] = abs(float(found.pressure_gradient) / exact - 1.0)
     (few, mid, many), (e_few, e_mid, e_many) = zip(*sorted(errors.items()))
@@ -165,7 +165,7 @@ def test_the_friction_error_falls_with_the_cells_in_the_hartmann_layer_at_second
     assert e_few > e_mid > e_many
     # Refining a fixed stretching puts more cells in the layer and converges at the scheme's second order.
     drive = [
-        float(lmhdx.solve(_duct(100, cells, beta=(3.0, 3.0))).pressure_gradient) for cells in (64, 96, 144)
+        float(hartmax.solve(_duct(100, cells, beta=(3.0, 3.0))).pressure_gradient) for cells in (64, 96, 144)
     ]
     study = grid_convergence(*drive, 1.5)
     assert 1.9 < study.order < 2.1 and study.extrapolated == pytest.approx(exact, rel=5e-5)
@@ -180,10 +180,12 @@ def test_the_hunt_wall_derivative_meets_ni_2007_and_the_spectral_duct():
     solve is held to the spectral derivative at the mesh error of the pressure gradient itself (plan T3: 1.2e-3
     measured, 2e-3 allowed).
     """
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     mid = 0.075
     slope = float(
-        jax.grad(lambda c: lmhdx.solve(_duct(300, 127, conductance=c, viscosity=0.1)).pressure_gradient)(mid)
+        jax.grad(lambda c: hartmax.solve(_duct(300, 127, conductance=c, viscosity=0.1)).pressure_gradient)(
+            mid
+        )
     )
 
     def spectral(c):
@@ -200,11 +202,11 @@ def test_the_hunt_wall_derivative_meets_ni_2007_and_the_spectral_duct():
 
 def test_the_wall_derivative_converges_with_the_mesh_at_second_order():
     """The derivative, not only the drive, has the scheme's order: three meshes of ratio 1.5 (Ha 20, c 0.05)."""
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     runs = [
         jax.value_and_grad(
             lambda c, n=n: (
-                lmhdx.solve(_duct(20, n, conductance=c, beta=(3.0, 3.0), viscosity=0.1)).pressure_gradient
+                hartmax.solve(_duct(20, n, conductance=c, beta=(3.0, 3.0), viscosity=0.1)).pressure_gradient
             )
         )(0.05)
         for n in (49, 73, 109)
@@ -270,7 +272,7 @@ def test_walls_resolved_in_cells_converge_to_the_cell_centred_answer(y, fine, ce
     0.017346/0.017288/0.017267/0.017260 (cell-centred 32/64/96 0.017425/0.017310/0.017265);
     the lower one alone 0.023915/0.023831/0.023807/0.023799 (0.024118/0.023868/0.023777).
     """
-    found = lmhdx.solve(duct(20, 32, walls=dict(y=y)))
+    found = hartmax.solve(duct(20, 32, walls=dict(y=y)))
     assert found.residual < 1e-8
     assert _mean(found) == pytest.approx(fine, rel=0.006)
     assert _mean(found) == pytest.approx(cell_centred, rel=0.01)
@@ -287,7 +289,7 @@ def test_resolved_walls_on_both_axes_match_the_cell_centred_corners():
         y=Wall(layers=(WallLayer("hartmann wall", 4.0, 0.05, 8),)),
         z=Wall(layers=(WallLayer("side wall", 0.5, 0.05, 8),)),
     )
-    assert _mean(lmhdx.solve(duct(20, 32, walls=walls))) == pytest.approx(0.0123993, rel=0.001)
+    assert _mean(hartmax.solve(duct(20, 32, walls=walls))) == pytest.approx(0.0123993, rel=0.001)
 
 
 def test_thin_walls_conduct_on_both_axes():
@@ -296,7 +298,7 @@ def test_thin_walls_conduct_on_both_axes():
     Office, float64, mean velocity at Ha 20: core 32/64/96 0.022599/0.022526/0.022502, the
     cell-centred solver with 0.02-thick walls in 8 cells 0.022559 (64 cells).
     """
-    found = lmhdx.solve(duct(20, 32, walls=dict(y=Wall(0.05), z=Wall(0.05))))
+    found = hartmax.solve(duct(20, 32, walls=dict(y=Wall(0.05), z=Wall(0.05))))
     assert _mean(found) == pytest.approx(0.022559, rel=0.003)
 
 
@@ -308,15 +310,15 @@ def test_a_varying_field_converges_to_the_cell_centred_answer():
     def sheared(x, y, z, strength):
         return 0 * y, strength * (1.0 + 0.3 * z) + 0 * y, 0 * y
 
-    mean = _mean(lmhdx.solve(duct(20, 32).replace(B=Func(sheared, 20.0))))
+    mean = _mean(hartmax.solve(duct(20, 32).replace(B=Func(sheared, 20.0))))
     assert mean == pytest.approx(0.0387386, rel=0.007)
     assert mean == pytest.approx(0.0391165, rel=0.01)
 
 
 def test_an_axial_field_component_leaves_the_fully_developed_flow_alone():
     """``u x B`` of an axial flow has no ``B_x`` part, and the transverse force it adds is a gradient."""
-    plain = lmhdx.solve(duct(10, 12, cells_in_layer=2))
-    axial = lmhdx.solve(duct(10, 12, cells_in_layer=2).replace(B=Uniform(3.0, 10.0, 0.0)))
+    plain = hartmax.solve(duct(10, 12, cells_in_layer=2))
+    axial = hartmax.solve(duct(10, 12, cells_in_layer=2).replace(B=Uniform(3.0, 10.0, 0.0)))
     np.testing.assert_allclose(axial.velocity[0].data, plain.velocity[0].data, rtol=1e-9, atol=1e-12)
 
 
@@ -329,7 +331,7 @@ def test_an_odd_mesh_is_as_accurate_as_its_even_neighbours():
     exact = flow_rate(20.0, 48)
     errors = {}
     for cells in (31, 32):
-        found = lmhdx.solve(duct(20, cells))
+        found = hartmax.solve(duct(20, cells))
         assert found.velocity[0].data.shape[1:] == (cells, cells)
         errors[cells] = (_mean(found) - exact) / exact
     assert 0.0 < errors[31] < 0.0100
@@ -354,7 +356,7 @@ def test_a_duct_started_from_rest_runs_at_first_order_in_time():
     weights = np.asarray(problem.grid.cell_volumes())[0]
     means = []
     for dt in (0.02, 0.01, 0.005):
-        found = lmhdx.solve(problem, Solver(method="euler", dt=dt, steps=round(0.2 / dt)))
+        found = hartmax.solve(problem, Solver(method="euler", dt=dt, steps=round(0.2 / dt)))
         means.append(float((weights * np.asarray(found.velocity[0].data[0])).sum() / weights.sum()))
     assert 1.7 < (means[1] - means[0]) / (means[2] - means[1]) < 2.3
     assert means[2] == pytest.approx(_startup_mean(0.2), rel=0.01)

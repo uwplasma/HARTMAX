@@ -30,7 +30,7 @@ def _state_arrays(initial_vorticity, forcing, *coefficients):
 
 
 def require_finite(stage: str, **values) -> None:
-    """Raise :class:`~lmhdx.solver.NumericalFailure` naming the fields that are nonfinite."""
+    """Raise :class:`~hartmax.solver.NumericalFailure` naming the fields that are nonfinite."""
 
     failed = [name for name, value in values.items() if not bool(jnp.all(jnp.isfinite(jnp.asarray(value))))]
     if failed:
@@ -90,7 +90,7 @@ class Q2DProblem:
             raise ValueError("energy_budget_tolerance must be finite and positive")
         object.__setattr__(self, "initial_vorticity", vorticity)
         object.__setattr__(self, "forcing", forcing)
-        # True float32 contractions unless the user chose a precision; see lmhdx.enable_x64.
+        # True float32 contractions unless the user chose a precision; see hartmax.enable_x64.
         _pin_matmul_precision()
 
 

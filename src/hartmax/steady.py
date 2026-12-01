@@ -11,7 +11,7 @@ leaving a residual in velocity alone:
 with :math:`\\mathbb P` the discrete projection onto the divergence-free face
 fields and :math:`\\mathbf F` the Ni face-form Lorentz force of the potential
 that :math:`\\mathbf u` induces. A root of :math:`\\mathbf R` is a steady state
-of :func:`lmhdx.core3d.step`, and the projection keeps the iteration inside the
+of :func:`hartmax.core3d.step`, and the projection keeps the iteration inside the
 subspace the time stepper never leaves.
 
 Without advection the residual is affine,
@@ -123,7 +123,7 @@ def steady_residual(
 ) -> tuple[Field, Field, Field]:
     """Return the projected steady momentum residual of a velocity field.
 
-    Zero exactly when ``velocity`` is a fixed point of :func:`lmhdx.core3d.step`.
+    Zero exactly when ``velocity`` is a fixed point of :func:`hartmax.core3d.step`.
     ``forcing`` and ``field_scale`` are the continuous design inputs and may be
     traced; everything ``problem`` carries is static, because the factorizations
     read concrete arrays.
@@ -236,7 +236,7 @@ def _preconditioner(
     """One projection step: the conjugate-gradient and the Newton-GMRES preconditioner.
 
     ``viscous`` holds one solve per component, from :func:`_projection_solves`.
-    It ends in :func:`lmhdx.core3d.project`, whose copy of the first periodic face
+    It ends in :func:`hartmax.core3d.project`, whose copy of the first periodic face
     completes a solve that returns that duplicate face as zero.
 
     ``viscous`` has to be factorized at ``pseudo_step`` and not at the problem's
@@ -402,7 +402,7 @@ class _FieldLine:
         bands = np.where(inside, blocks[:, np.clip(rows, 0, size - 1), np.arange(size)], 0.0)
         lu = _factor_lines(np.einsum("km,krj->mrj", np.stack(coefficients), bands))
         dense = lu.shape[0] * widths.size**2 * 8 <= _LINE_INVERSE_BYTES
-        # Host arrays, read in solve through lmhdx._programs.host_array.
+        # Host arrays, read in solve through hartmax._programs.host_array.
         self.dense = dense and jax.default_backend() in _LINE_INVERSE_BACKENDS
         self.inverses = _velocity_inverses(lu) if self.dense else None
         self.lu = None if self.dense else lu
@@ -518,7 +518,7 @@ def _orthogonal_projection(
 ) -> tuple[Field, Field, Field]:
     """Project onto the constrained divergence-free fields, orthogonally in the face volume.
 
-    :func:`lmhdx.core3d.project` copies the first periodic face onto its duplicate,
+    :func:`hartmax.core3d.project` copies the first periodic face onto its duplicate,
     an oblique projection; both copies carry half the weight, so averaging them
     is the orthogonal one.
     """
@@ -692,7 +692,7 @@ def solve_steady_state(
     runs restarted GMRES. The drive and ``field_scale`` are differentiable
     through implicit linear solves; close over static ``problem`` and solver
     controls when using :func:`jax.jit`. ``walls`` is ``(conductance, layers)`` for
-    :meth:`~lmhdx.core3d.ChannelProblem.with_walls`: wall values that may be traced, so the
+    :meth:`~hartmax.core3d.ChannelProblem.with_walls`: wall values that may be traced, so the
     solution is differentiable in them (the problem's own wall fields then only fix which walls
     conduct); the potential factorization is built from them once, in the trace. Factorizations are assembled at trace
     time. Rejected roots raise eagerly or yield nonfinite fields and
@@ -814,7 +814,7 @@ def shape_key(problem: ChannelProblem) -> tuple:
 
 
 def _shareable(problem: ChannelProblem) -> bool:
-    """The problems whose programs read every array through :mod:`lmhdx._programs` (2b.1 stage 5).
+    """The problems whose programs read every array through :mod:`hartmax._programs` (2b.1 stage 5).
 
     Solid walls' PCG reads its arrays directly, so their problems trace each its own program.
     """
@@ -834,7 +834,7 @@ def shared_or_embedded(problem: ChannelProblem, build, *arguments):
     third faster warm on a CPU, because XLA folds them, so a single solve takes
     the first. Its trace notes the key of every host array the solve reads; the
     second problem of the shape traces the program once more with those arrays
-    as arguments (:class:`lmhdx._programs.ShapeProgram`), and every later one
+    as arguments (:class:`hartmax._programs.ShapeProgram`), and every later one
     builds its arrays on the host and runs that executable, with no trace.
     Programs that do not read every array that way trace each problem and share
     its lowered program (:func:`shape_program`). A shared program runs a warm
@@ -977,7 +977,7 @@ def channel_cross_section_weights(problem: ChannelProblem) -> jnp.ndarray:
     """Return the cross-section integration weights of a :class:`ChannelProblem`.
 
     Axis 0 is the flow axis of every channel this package builds (see
-    :func:`lmhdx.core3d.duct_problem`), so a cell's weight is its transverse
+    :func:`hartmax.core3d.duct_problem`), so a cell's weight is its transverse
     ``(y, z)`` area alone, independent of the axial spacing -- and
     a channel carries no fluid mask, so every transverse cell counts.
     """

@@ -3,7 +3,7 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lmhdx"
+name = "hartmax"
 version = "1.12.0"
 description = "JAX-native inductionless MHD toolkit for research, benchmarking, and differentiable simulation"
 readme = "README.md"
@@ -25,10 +25,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/uwplasma/LMhdX"
-Documentation = "https://lmhdx.readthedocs.io/"
-Issues = "https://github.com/uwplasma/LMhdX/issues"
-Source = "https://github.com/uwplasma/LMhdX"
+Homepage = "https://github.com/uwplasma/HARTMAX"
+Documentation = "https://hartmax.readthedocs.io/"
+Issues = "https://github.com/uwplasma/HARTMAX/issues"
+Source = "https://github.com/uwplasma/HARTMAX"
 
 [project.optional-dependencies]
 dev = [
@@ -55,14 +55,14 @@ visualization = [
 ]
 
 [project.scripts]
-lmhdx = "lmhdx.cli:main"
+hartmax = "hartmax.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["lmhdx*"]
+include = ["hartmax*"]
 
 [tool.setuptools.package-data]
-lmhdx = ["py.typed", "data/benchmarks/specs/*.toml", "data/benchmarks/references/*"]
+hartmax = ["py.typed", "data/benchmarks/specs/*.toml", "data/benchmarks/references/*"]
 
 [tool.pytest.ini_options]
 addopts = "-ra -q --strict-markers"
@@ -85,7 +85,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/lmhdx"]
+source = ["src/hartmax"]
 branch = true
 
 [tool.coverage.report]

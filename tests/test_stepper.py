@@ -13,8 +13,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx import core3d, ops
-from lmhdx.core3d import (
+from hartmax import core3d, ops
+from hartmax.core3d import (
     EULER,
     RK3,
     ChannelProblem,
@@ -27,7 +27,7 @@ from lmhdx.core3d import (
     velocity_offset,
     zero_velocity,
 )
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, tanh_faces, uniform_faces
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, tanh_faces, uniform_faces
 
 pytestmark = pytest.mark.numerical
 
@@ -462,7 +462,7 @@ def test_rk3_gives_the_derivative_standard_through_a_short_window():
 
 
 def test_a_marched_run_refuses_an_open_axis():
-    from lmhdx.problem import Open, Wall, channel_kernel, fringe_duct
+    from hartmax.problem import Open, Wall, channel_kernel, fringe_duct
 
     problem = fringe_duct(10.0, upstream=2.0, downstream=2.0, spacing=1.0, cells=8, cells_in_layer=2)
     kernel = channel_kernel(problem.replace(bc=(Open(np.ones((8, 8))), Wall(0.02), Wall(0.02))))[0]

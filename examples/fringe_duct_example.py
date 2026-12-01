@@ -2,7 +2,7 @@
 
 The duct carries a fixed flow rate from a uniform field ``Ha`` upstream through
 the fringe ``B_y = Ha (1 - sin(pi x / 2 x0)) / 2`` into a field-free outlet
-(ANL/FPP/TM-228). The inlet profile is LMhdX's own fully developed flow, so the
+(ANL/FPP/TM-228). The inlet profile is HARTMAX's own fully developed flow, so the
 upstream gradient is the fully developed one; the drop across the fringe is an
 output. The solve is the inertialess (Stokes-limit) steady flow, and the drop is
 differentiated with respect to the field strength.
@@ -18,7 +18,7 @@ from pathlib import Path
 import jax
 import numpy as np
 
-from lmhdx.axial import (
+from hartmax.axial import (
     charge_balance,
     fringe_duct,
     fully_developed_inlet,

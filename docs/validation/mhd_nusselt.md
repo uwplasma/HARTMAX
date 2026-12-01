@@ -1,8 +1,8 @@
 # MHD Nusselt campaign
 
-This page checks how well LMhdX predicts heat transfer in a duct with a
+This page checks how well HARTMAX predicts heat transfer in a duct with a
 magnetic field. The Nusselt number, the wall heat flux against the wall-to-bulk
-temperature difference, rises with the field as the flow flattens. LMhdX agrees
+temperature difference, rises with the field as the flow flattens. HARTMAX agrees
 with an independent spectral solve within 0.06 %, and with a published analysis
 at low and moderate Hartmann numbers.
 
@@ -35,7 +35,7 @@ Nusselt numbers are compared against two references:
   the package;
 - a published analysis, Bluck, Wolfendale & Marquis (2015).
 
-LMhdX runs on the 128-cell meshes of `duct_problem`. The thermal conditions
+HARTMAX runs on the 128-cell meshes of `duct_problem`. The thermal conditions
 are:
 - H1: a uniform axial heat input, the wall at one temperature around the
   section;
@@ -45,16 +45,16 @@ are:
 Each Nu is the wall flux averaged over the whole perimeter against the
 wall-to-bulk difference, on $D_h=2a$.
 
-**Two kinds of statement.** LMhdX against the spectral solve is verification.
+**Two kinds of statement.** HARTMAX against the spectral solve is verification.
 `tests/test_steady.py` gates one point, 48 cells at Ha 10, within 0.3 % of the
 spectral solve in each condition, and checks the stored spectral values at Ha 10.
 The published curves are a reading from a figure, reported with its uncertainty.
 `python -m validation.mhd_nusselt` regenerates every number on this page in
 about ten minutes on a laptop CPU. The record,
-`src/lmhdx/data/benchmarks/references/bluck2015-shercliff-nusselt.json`, holds
+`src/hartmax/data/benchmarks/references/bluck2015-shercliff-nusselt.json`, holds
 the spectral column, the definition of Nu and that command, beside the readings.
 
-| Ha on $a$ | H1 mean Nu on $D_h$: LMhdX / spectral | H2: LMhdX / spectral | T: LMhdX / spectral |
+| Ha on $a$ | H1 mean Nu on $D_h$: HARTMAX / spectral | H2: HARTMAX / spectral | T: HARTMAX / spectral |
 |--:|:--|:--|:--|
 | 1 | 3.6360 / 3.6352 | 3.1098 / 3.1091 | 2.9971 / 2.9968 |
 | 10 | 4.5249 / 4.5221 | 3.8006 / 3.7985 | 3.6034 / 3.6023 |
@@ -62,7 +62,7 @@ the spectral column, the definition of Nu and that command, beside the readings.
 | 100 | 6.0633 / 6.0616 | 5.0594 / 5.0577 | 4.4842 / 4.4845 |
 | 316 | 6.4877 / 6.4892 | 5.4381 / 5.4392 | 4.6840 / 4.6865 |
 
-**LMhdX against the spectral solve.**
+**HARTMAX against the spectral solve.**
 - They agree within 0.06 % in all three conditions.
 - The 128-cell value at Ha 100 is converged to 0.02 % (128 against 192 cells).
 - At Ha 0 the spectral solve gives the exact series in H1 and H2 (3.60795
@@ -82,7 +82,7 @@ manuscript's vector paths.
   suggests the authors' computed points, but the vertices are evidence of the
   drawn curve only. The readings, the calibration and the manuscript's SHA-256
   are in
-  `src/lmhdx/data/benchmarks/references/bluck2015-shercliff-nusselt.json` and
+  `src/hartmax/data/benchmarks/references/bluck2015-shercliff-nusselt.json` and
   `benchmarks/provenance.json`.
 - **A check.** The H1 curve's plateau reads 3.60678, against their tabulated
   Ha 0 value of 3.6068. The H2 plateau reads 3.0824, against their 3.0871.
@@ -114,7 +114,7 @@ Three uncertainties stay separate:
 Both curves fall below the spectral solve as Ha grows. The authors note that
 their series' hyperbolic terms overflow double precision at large Ha, and that
 they regroup them through logarithms, with the remaining error not quantified.
-The agreement of LMhdX and the spectral solve, both in-house, does not show
-that the publication is wrong there. So LMhdX is checked against both
+The agreement of HARTMAX and the spectral solve, both in-house, does not show
+that the publication is wrong there. So HARTMAX is checked against both
 references at low and moderate Ha, and above Ha ≈ 30 against the spectral solve
 alone.

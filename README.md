@@ -1,14 +1,14 @@
-# LMhdX
+# HARTMAX
 
-[![PyPI version](https://img.shields.io/pypi/v/lmhdx.svg)](https://pypi.org/project/lmhdx/)
+[![PyPI version](https://img.shields.io/pypi/v/hartmax.svg)](https://pypi.org/project/hartmax/)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
-[![License](https://img.shields.io/github/license/uwplasma/LMhdX)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/LMhdX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/LMhdX/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/readthedocs/lmhdx/latest?label=docs)](https://lmhdx.readthedocs.io/)
+[![License](https://img.shields.io/github/license/uwplasma/HARTMAX)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/HARTMAX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/HARTMAX/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/readthedocs/hartmax/latest?label=docs)](https://hartmax.readthedocs.io/)
 
 **Differentiable liquid-metal MHD in JAX, for the ducts of fusion blankets.**
 
-LMhdX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
+HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
 quasi-two-dimensional vortex dynamics. Every result is differentiable end to end, so a design study can take
 gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
@@ -18,24 +18,24 @@ the solvers and implicit derivatives.
 
 ## Install and run
 
-LMhdX needs Python 3.11, 3.12 or 3.13.
+HARTMAX needs Python 3.11, 3.12 or 3.13.
 
 ```console
-pip install lmhdx            # JAX runs on the CPU; for a GPU follow the JAX installation guide
-lmhdx examples/hartmann_case.toml
+pip install hartmax            # JAX runs on the CPU; for a GPU follow the JAX installation guide
+hartmax examples/hartmann_case.toml
 ```
 
 The same case from Python:
 
 ```python
-import lmhdx
+import hartmax
 
-solution = lmhdx.solve(lmhdx.duct(100.0, 48, wall_conductance=0.027))
+solution = hartmax.solve(hartmax.duct(100.0, 48, wall_conductance=0.027))
 print(float(solution.velocity[0].data.max()))
 ```
 
 `solve` takes a `Problem` and a `Solver`, and a TOML file builds the same objects. The
-[first run](https://lmhdx.readthedocs.io/en/latest/getting_started/first_run.html) walks through it and checks the
+[first run](https://hartmax.readthedocs.io/en/latest/getting_started/first_run.html) walks through it and checks the
 answer against the exact profile.
 
 ## What it does
@@ -55,16 +55,16 @@ answer against the exact profile.
 
 ![Hartmann layers, flow-rate error and mesh convergence](docs/_static/validation_ladder.webp)
 
-LMhdX is checked against exact solutions, independent spectral references, experiments and other codes, and its
-adjoints against finite differences. The [validation record](https://lmhdx.readthedocs.io/en/latest/validation/index.html)
+HARTMAX is checked against exact solutions, independent spectral references, experiments and other codes, and its
+adjoints against finite differences. The [validation record](https://hartmax.readthedocs.io/en/latest/validation/index.html)
 gives every result with its gate, what is still at the research stage, and the measured speed on a CPU and a GPU.
 
 ## Examples
 
 | Command | Physics |
 |---|---|
-| `lmhdx examples/hartmann_case.toml` | Hartmann duct from a TOML file |
-| `lmhdx examples/heated_duct.toml` | heated duct with buoyancy |
+| `hartmax examples/hartmann_case.toml` | Hartmann duct from a TOML file |
+| `hartmax examples/heated_duct.toml` | heated duct with buoyancy |
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
@@ -76,23 +76,23 @@ gives every result with its gate, what is still at the research stage, and the m
 
 ## Documentation
 
-The [documentation](https://lmhdx.readthedocs.io/) has
-[getting started](https://lmhdx.readthedocs.io/en/latest/getting_started/install.html) guides, step-by-step
-[tutorials](https://lmhdx.readthedocs.io/en/latest/tutorials/fully_developed.html), the
-[equations and numerical methods](https://lmhdx.readthedocs.io/en/latest/physics/numerics.html), the
-[validation](https://lmhdx.readthedocs.io/en/latest/validation/index.html) record and the
-[API reference](https://lmhdx.readthedocs.io/en/latest/reference/api.html).
+The [documentation](https://hartmax.readthedocs.io/) has
+[getting started](https://hartmax.readthedocs.io/en/latest/getting_started/install.html) guides, step-by-step
+[tutorials](https://hartmax.readthedocs.io/en/latest/tutorials/fully_developed.html), the
+[equations and numerical methods](https://hartmax.readthedocs.io/en/latest/physics/numerics.html), the
+[validation](https://hartmax.readthedocs.io/en/latest/validation/index.html) record and the
+[API reference](https://hartmax.readthedocs.io/en/latest/reference/api.html).
 
 ## Citing
 
-If you use LMhdX in published work, cite the release you used and the benchmark sources your case relies on.
+If you use HARTMAX in published work, cite the release you used and the benchmark sources your case relies on.
 [CITATION.cff](CITATION.cff) holds the details, GitHub's "Cite this repository" button exports them, and the
-[references page](https://lmhdx.readthedocs.io/en/latest/reference/bibliography.html) has a BibTeX entry.
+[references page](https://hartmax.readthedocs.io/en/latest/reference/bibliography.html) has a BibTeX entry.
 
 ## Contributing
 
 Install for development with `pip install -e ".[dev,docs]"`, then run the tests for your changes with
 `python scripts/run_full_test_suite.py --changed-from HEAD`. [CONTRIBUTING.md](CONTRIBUTING.md) describes the
 workflow, and the [plan](plan.md) shows what is in progress. Questions and bug reports go to the
-[issue tracker](https://github.com/uwplasma/LMhdX/issues). LMhdX was called LMX before 1.5, and `import lmx` is now
-`import lmhdx`.
+[issue tracker](https://github.com/uwplasma/HARTMAX/issues). HARTMAX was LMhdX from 1.5 and LMX before
+that; `import lmhdx` and `import lmx` are now `import hartmax`.

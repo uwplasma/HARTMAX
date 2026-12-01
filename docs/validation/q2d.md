@@ -1,8 +1,8 @@
 # Q2D literature anchors
 
-This page checks LMhdX's depth-averaged (Q2D) model against two published
+This page checks HARTMAX's depth-averaged (Q2D) model against two published
 experiments. The first is the onset of instability in a Kolmogorov-like flow
-(Tithof et al. 2017), where LMhdX finds the critical Reynolds number within
+(Tithof et al. 2017), where HARTMAX finds the critical Reynolds number within
 1.2 %. The second is the energy spectrum of a driven vortex lattice (Sommeria
 1986), where the spectrum's constant falls in the expected range only at the
 higher friction Reynolds numbers. These are validation rows 13 and 15.
@@ -13,14 +13,14 @@ this computes the row $q=0.465$ of the first table below:
 ```python
 from validation.q2d_campaigns import tithof_formula, tithof_neutral
 
-print(f"eq. (4.1) {float(tithof_formula(0.465)):.4f}, lmhdx.q2d {float(tithof_neutral(0.465)):.4f}")
+print(f"eq. (4.1) {float(tithof_formula(0.465)):.4f}, hartmax.q2d {float(tithof_neutral(0.465)):.4f}")
 ```
 
 ```text
-eq. (4.1) 7.6465, lmhdx.q2d 7.6940
+eq. (4.1) 7.6465, hartmax.q2d 7.6940
 ```
 
-Both campaigns run `lmhdx.q2d.evolve_q2d` from `validation/q2d_campaigns.py`
+Both campaigns run `hartmax.q2d.evolve_q2d` from `validation/q2d_campaigns.py`
 (`python -m validation.q2d_campaigns tithof` or `sommeria`), on the latest stack
 (Python 3.14, JAX 0.11.2, SOLVAX 0.28.2, float64, CPU).
 
@@ -36,7 +36,7 @@ $\alpha=0.064\,\mathrm{s^{-1}}$, $\nu=3.26\times10^{-6}\,\mathrm{m^2/s}$ and
 magnet width $w=1.27$ cm, so $\kappa=\pi/w$ and $\alpha/(\nu\kappa^2)=0.3208$.
 The Reynolds number is $Re=Uw/\nu$, with $U$ the rms speed.
 
-`lmhdx.q2d` solves the $\beta=1$ model (other $\beta$ rescale velocity and
+`hartmax.q2d` solves the $\beta=1$ model (other $\beta$ rescale velocity and
 forcing). The campaign:
 - takes a box of one forcing period in $y$ and $2\pi/(q\kappa)$ in $x$;
 - starts from the exact steady flow plus a $10^{-8}$ perturbation in the modes
@@ -46,7 +46,7 @@ forcing). The campaign:
 - finds the neutral $Re$ as the zero of the growth rate by the secant rule, to
   $2\times10^{-4}$.
 
-| q | Eq. (4.1) Re_n | lmhdx.q2d Re_n | difference |
+| q | Eq. (4.1) Re_n | hartmax.q2d Re_n | difference |
 |---|---|---|---|
 | 0.400 | 7.7880 | 7.8182 | +0.39 % |
 | 0.440 | 7.6672 | 7.7071 | +0.52 % |

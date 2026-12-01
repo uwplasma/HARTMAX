@@ -8,7 +8,7 @@ adjoints under the volume and face weights of :func:`cell_inner_product` and
 potential solve depends on: it is what makes the projection idempotent and keeps
 the Lorentz force from doing spurious work in the core of a high-Hartmann duct.
 
-Ghost cells carry the wall condition (see :mod:`lmhdx.grid`), so a wall face is
+Ghost cells carry the wall condition (see :mod:`hartmax.grid`), so a wall face is
 differenced with the same expression as an interior face. The ghost cell mirrors
 the width of the wall cell, which places its centre one wall-cell width outside
 and makes that single expression reproduce both the prescribed-value and the
@@ -90,8 +90,8 @@ Velocities live on their own faces, so a transverse component is averaged to the
 cell centre and then carried to the face where the electromotive force is
 needed. The Lorentz force travels the same path backwards: each face current is
 averaged to the cell centre, and the force is carried from there to the velocity
-faces. Both paths use :func:`lmhdx.ops.face_average` and its transpose
-:func:`lmhdx.ops.face_average_adjoint`, so the force map is exactly minus the
+faces. Both paths use :func:`hartmax.ops.face_average` and its transpose
+:func:`hartmax.ops.face_average_adjoint`, so the force map is exactly minus the
 adjoint of the electromotive map in the volume-weighted inner products. That is
 the discrete form of :math:`\int \mathbf u\cdot(\mathbf J\times\mathbf B)
 = -\int \mathbf J\cdot(\mathbf u\times\mathbf B)`: the Lorentz force does
@@ -508,7 +508,7 @@ def _centred_axis_laplacian(field: Field, axis: int, condition: BoundaryConditio
     """Flux balance along an axis on which the field is cell centred.
 
     Written as a flux difference rather than a second difference, so the metric
-    of the axis enters through :meth:`lmhdx.grid.Grid.axis_measures` and the same
+    of the axis enters through :meth:`hartmax.grid.Grid.axis_measures` and the same
     stencil is ``(1/r) d/dr (r d/dr)`` on a polar grid. The two forms are
     identical where the measures are one and the widths, which is Cartesian.
     """
@@ -732,7 +732,7 @@ def _wide(data, axis: int, condition: BoundaryCondition, grid, *, layers: int, d
     """Return ``data`` with ``layers`` ghost entries at each end of ``axis``.
 
     A velocity field on a periodic axis repeats its first face at the end, so the
-    wrap has to skip that duplicate; :func:`lmhdx.grid.pad` assumes the cell-centred
+    wrap has to skip that duplicate; :func:`hartmax.grid.pad` assumes the cell-centred
     layout and cannot tell the two apart. Away from a periodic axis the second
     ghost is the mirror of the first, and only the limiter ratio ever reads it.
     """
@@ -829,8 +829,8 @@ def face_electromotive_force(
     ``velocity`` holds the three face-normal components in the marker-and-cell
     layout and ``magnetic_field`` the three cell-centred components. Both
     transverse velocity components are averaged to cell centres with
-    :func:`lmhdx.ops.face_average_adjoint` and carried to the target face with
-    :func:`lmhdx.ops.face_average`, the transpose of the path
+    :func:`hartmax.ops.face_average_adjoint` and carried to the target face with
+    :func:`hartmax.ops.face_average`, the transpose of the path
     :func:`lorentz_force` and the momentum update take back, so the
     electromotive force is evaluated where the current flux needs it.
     """
@@ -945,7 +945,7 @@ def lorentz_force(
     which never forms a cell-centred current vector and evaluates the magnetic
     field on the faces, so it stays correct where the field varies. The
     face-to-centre arm is half a cell, so the sum over the two faces of one axis
-    is :func:`lmhdx.ops.face_average_adjoint` of the current times the face field:
+    is :func:`hartmax.ops.face_average_adjoint` of the current times the face field:
     the transpose of the interpolation :func:`face_electromotive_force` uses.
     """
     grid = currents[0].grid

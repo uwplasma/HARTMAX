@@ -2,7 +2,7 @@
 # Fully developed heat transfer
 
 A duct can be periodic in its flow direction, with the velocity and the heat sources uniform along
-it. Its temperature then settles into a fixed cross-section shape, and LMhdX solves for that shape
+it. Its temperature then settles into a fixed cross-section shape, and HARTMAX solves for that shape
 once on the cross-section, with no time stepping. This page covers the H1 and H2 conditions, the
 uniform wall temperature (T) and the pipe. The [evidence tables](../../validation/developed_heat.md)
 give every result in full.
@@ -74,13 +74,13 @@ profile $(T-T_w)/(T_b-T_w)$ and $Nu_T=\Lambda D_hA/P_w$, which is $\Lambda D_h^2
 is held.
 
 ```python
-import lmhdx
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
-from lmhdx.steady import solve_steady_state
-from lmhdx.thermal import ThermalProblem, developed_wall_temperature, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces
+from hartmax.steady import solve_steady_state
+from hartmax.thermal import ThermalProblem, developed_wall_temperature, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 periodic, wall, held = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN), thermal_boundary("temperature")
 grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(32, -1.0, 1.0), uniform_faces(32, -1.0, 1.0))
 flow = ChannelProblem(grid, (periodic, wall, wall), forcing=(1.0, 0.0, 0.0))  # one periodic axial cell
@@ -108,9 +108,9 @@ cells, and slug flow is exact.
 (thermal-developed-pipe)=
 ## The pipe
 
-**The pipe.** On the polar grid of `lmhdx.pipe`, both developed solves use the polar Poisson
+**The pipe.** On the polar grid of `hartmax.pipe`, both developed solves use the polar Poisson
 factorization. The wall is the outer radius alone, and $D_h=2R$. The flow comes from `solve_pipe`,
-placed on the axial faces. A pipe forms its currents in `lmhdx.pipe`, not in the core, so the
+placed on the axial faces. A pipe forms its currents in `hartmax.pipe`, not in the core, so the
 developed solves refuse Joule heat and a pipe's `ThermalProblem` needs `joule_heating=False`:
 
 ```python
@@ -118,13 +118,13 @@ import dataclasses
 
 import jax.numpy as jnp
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, zero_velocity
-from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field
-from lmhdx.pipe import pipe_problem, solve_pipe
-from lmhdx.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem, zero_velocity
+from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field
+from hartmax.pipe import pipe_problem, solve_pipe
+from hartmax.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 pipe = pipe_problem(hartmann=0.0, radial=32, azimuthal=16)  # radius, azimuth and one axial cell
 periodic, wall = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
 flow = ChannelProblem(pipe.grid, (wall, periodic, periodic))

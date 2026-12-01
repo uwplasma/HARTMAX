@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all or selected LMhdX tests in parallel within a declared budget.
+"""Run all or selected HARTMAX tests in parallel within a declared budget.
 
 A tier selects evidence markers and a shard selects files; combining them runs
 one evidence tier over one file group, which keeps each pull-request job inside
@@ -213,10 +213,10 @@ def _tests_for_changes(paths: tuple[str, ...]) -> tuple[str, ...]:
     for path in paths:
         if path.startswith("tests/") and path.endswith(".py"):
             selected.append(path)
-        elif path.startswith("src/lmhdx/data/benchmarks/"):
+        elif path.startswith("src/hartmax/data/benchmarks/"):
             selected.append("tests/test_freemhd.py")
-        elif path.startswith("src/lmhdx/") and path.endswith(".py"):
-            module = path.removeprefix("src/lmhdx/").removesuffix(".py")
+        elif path.startswith("src/hartmax/") and path.endswith(".py"):
+            module = path.removeprefix("src/hartmax/").removesuffix(".py")
             if module in _CHANGE_TESTS:
                 selected.extend(_CHANGE_TESTS[module])
             else:
@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         _tests_for_changes(_changed_files(args.changed_from)) if args.changed_from else args.tests
     )
     if args.changed_from and not selected_tests:
-        print(f"LMhdX change gate: no Python tests affected since {args.changed_from}")
+        print(f"HARTMAX change gate: no Python tests affected since {args.changed_from}")
         return 0
 
     junit_path = os.path.abspath(args.junit_xml)
@@ -338,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     if coverage:
         command.extend(
             [
-                "--cov=src/lmhdx",
+                "--cov=src/hartmax",
                 "--cov-branch",
                 "--cov-report=term-missing:skip-covered",
                 f"--cov-report=xml:{args.coverage_xml}",
@@ -372,11 +372,11 @@ def main(argv: list[str] | None = None) -> int:
 
     started = time.monotonic()
     print(
-        f"LMhdX full test gate: workers={workers}, budget={args.budget_seconds:.0f}s, coverage={coverage}",
+        f"HARTMAX full test gate: workers={workers}, budget={args.budget_seconds:.0f}s, coverage={coverage}",
         flush=True,
     )
     if args.changed_from:
-        print(f"LMhdX change gate selected: {', '.join(selected_tests)}", flush=True)
+        print(f"HARTMAX change gate selected: {', '.join(selected_tests)}", flush=True)
     try:
         completed = subprocess.run(
             command,
@@ -387,16 +387,16 @@ def main(argv: list[str] | None = None) -> int:
     except subprocess.TimeoutExpired:
         elapsed = time.monotonic() - started
         print(
-            f"LMhdX full test gate exceeded its {args.budget_seconds:.0f}s budget after {elapsed:.1f}s",
+            f"HARTMAX full test gate exceeded its {args.budget_seconds:.0f}s budget after {elapsed:.1f}s",
             file=sys.stderr,
         )
         return 124
 
     elapsed = time.monotonic() - started
-    print(f"LMhdX full test gate completed in {elapsed:.1f}s", flush=True)
+    print(f"HARTMAX full test gate completed in {elapsed:.1f}s", flush=True)
     if elapsed > args.warning_seconds:
         print(
-            f"LMhdX full test gate exceeded its {args.warning_seconds:.0f}s warning budget",
+            f"HARTMAX full test gate exceeded its {args.warning_seconds:.0f}s warning budget",
             file=sys.stderr,
         )
     return int(completed.returncode)

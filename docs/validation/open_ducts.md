@@ -2,7 +2,7 @@
 
 This page holds the evidence for the open duct and the open pipe of [Ducts with an inlet and an
 outlet](../physics/open_ducts.md), rows 6, 7 and 24 of the [validation matrix](index.md). The duct runs through the ANL
-fringe against TM-228 and LMhdX's [core-flow model](../physics/coreflow.md). The pipe runs through the ALEX B1 magnet
+fringe against TM-228 and HARTMAX's [core-flow model](../physics/coreflow.md). The pipe runs through the ALEX B1 magnet
 against the measurement.
 
 ```{image} ../_static/open_ducts.webp
@@ -35,8 +35,8 @@ end faces by 3e-7 (row 28 asks for 0.5 %).
 (validation-open-ducts-fringe)=
 ## The excess on the three-dimensional core
 
-`lmhdx.axial.fringe_duct` is the core-flow gate's geometry at finite Hartmann number. The excess is
-$\Delta p-\Delta p_{FD}$ over $[-6,2]$. Here $\Delta p_{FD}$ is LMhdX's own fully developed gradient at the local
+`hartmax.axial.fringe_duct` is the core-flow gate's geometry at finite Hartmann number. The excess is
+$\Delta p-\Delta p_{FD}$ over $[-6,2]$. Here $\Delta p_{FD}$ is HARTMAX's own fully developed gradient at the local
 field, integrated with 24 Gauss points over the ramp. All runs used one A4000.
 
 | Ha | mesh | $\Delta p$ | $\Delta p_{FD}$ | excess | CG iterations | warm |
@@ -92,12 +92,12 @@ Re 33 run stalled past Re 31.35.
   gradient itself is small.
 
 The full campaign notes are in [numerics.md at
-b97ad3a](https://github.com/uwplasma/LMhdX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/numerics.md#inertia-on-the-open-axis-the-inertial-share-19d).
+b97ad3a](https://github.com/uwplasma/HARTMAX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/numerics.md#inertia-on-the-open-axis-the-inertial-share-19d).
 
 (validation-open-ducts-layers)=
 ## The layers' conductance (rows 7 and 24)
 
-LMhdX's fully developed gradient lies above Walker's thin-wall value $1/(1+1/c_t+1/(3c_s))$ at every finite Ha.
+HARTMAX's fully developed gradient lies above Walker's thin-wall value $1/(1+1/c_t+1/(3c_s))$ at every finite Ha.
 Counting the Hartmann layers as a conductance $1/Ha$ added to $c_t$ and inverting Walker's formula for the side walls
 gives $c_{s,\mathrm{eff}} = c + k\,Ha^{-1/2}$, the classical side-layer flux.
 
@@ -149,9 +149,9 @@ model difference, not a waiver.
 (validation-open-ducts-pipe)=
 ## The ALEX pipe (row 6)
 
-Buoyancy drives the observables of Mistrangelo et al. 2025, and LMhdX does not package its reference values. So
+Buoyancy drives the observables of Mistrangelo et al. 2025, and HARTMAX does not package its reference values. So
 row 6 runs on the ALEX B1 pipe (Ha 6600, N 10700, $c=0.027$, a thin conducting wall).
-`lmhdx/data/benchmarks/references/alex-b1-pipe.csv` packages the measured field table and the digitized excess pressure
+`hartmax/data/benchmarks/references/alex-b1-pipe.csv` packages the measured field table and the digitized excess pressure
 gradient, with an uncertainty of 0.002. The Stokes limit applies, since $N=10700$ under the magnet and the duct's
 inertial share at $N=1000$ is 0.4 %.
 
@@ -174,7 +174,7 @@ the drop in the field scale matches central differences to 2.8e-10.
 | 6600 | 48 × 64 × 140 (spacing 0.125) | 11,437 | 740 s | 0.02665 | −3.3 % | 2.44 / 5.13 |
 
 - The cross-section is converged. Doubling the azimuth or going to 64 radial cells moves no station by more than 3e-5.
-- Upstream, LMhdX gives 0.0266 against 0.0250 measured, inside the 0.002 uncertainty. The integrated excess is within
+- Upstream, HARTMAX gives 0.0266 against 0.0250 measured, inside the 0.002 uncertainty. The integrated excess is within
   3.3 %, against a frozen gate of 10 %.
 - Station by station the section mean is outside the data, with a weighted RMS of 2.4 against the frozen 1 and an
   $L_\infty$ of 5.1 against 2. Upstream of the pole edge the model peaks at $x=-3$ (0.0279 against 0.0220), where the

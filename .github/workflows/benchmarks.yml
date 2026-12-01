@@ -14,7 +14,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-lmhdx
+      - uses: ./.github/actions/setup-hartmax
 
       - name: Run benchmark suite
         env:

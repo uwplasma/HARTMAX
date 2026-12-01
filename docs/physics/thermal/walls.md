@@ -2,11 +2,11 @@
 # Conduction through solid walls
 
 ```{image} ../../_static/mistrangelo.webp
-:alt: LMhdX with conducting steel walls against the six codes of Mistrangelo et al. 2025
+:alt: HARTMAX with conducting steel walls against the six codes of Mistrangelo et al. 2025
 :align: center
 ```
 
-*LMhdX with conducting steel walls against the six codes of Mistrangelo et al. (2025). The [benchmark record](../../validation/mistrangelo.md) explains each panel.*
+*HARTMAX with conducting steel walls against the six codes of Mistrangelo et al. (2025). The [benchmark record](../../validation/mistrangelo.md) explains each panel.*
 
 Solid walls conduct and store heat around the fluid, as in Mistrangelo et al.'s heated duct (ADR 0009
 D36). This page gives the conjugate equation, its discretization and solve, and what the tests check.
@@ -93,12 +93,12 @@ outer bottom, as the ledger test runs it:
 import jax.numpy as jnp
 import numpy as np
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, SolidWall, zero_velocity
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.thermal import ThermalProblem, advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
+import hartmax
+from hartmax.core3d import ChannelProblem, SolidWall, zero_velocity
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.thermal import ThermalProblem, advance_thermal, build_thermal_step, initial_thermal_state, thermal_boundary
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 cells, axial = 6, 8
 fluid = Grid(uniform_faces(axial, 0.0, 1.0), uniform_faces(cells, -1.0, 1.0), uniform_faces(cells, -1.0, 1.0))
 opening = BoundaryCondition(DIRICHLET, lower=np.ones((cells, cells)), upper_kind=NEUMANN)

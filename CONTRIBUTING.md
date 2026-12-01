@@ -1,6 +1,6 @@
-# Contributing to LMhdX
+# Contributing to HARTMAX
 
-Contributions are welcome when they preserve LMhdX's central rule: evidence comes
+Contributions are welcome when they preserve HARTMAX's central rule: evidence comes
 before a validation, differentiability, or performance claim.
 
 ## Before changing code
@@ -16,8 +16,8 @@ before a validation, differentiability, or performance claim.
 ## Development setup
 
 ```bash
-git clone https://github.com/uwplasma/LMhdX.git
-cd LMhdX
+git clone https://github.com/uwplasma/HARTMAX.git
+cd HARTMAX
 uv venv
 uv pip install -e '.[dev,docs]'
 ```
@@ -62,13 +62,13 @@ remain in the portable gate.
 ## Support and security
 
 Use GitHub Discussions or an issue for installation questions, reproducible
-bugs, and proposed capabilities. Include the LMhdX commit, Python/JAX versions,
+bugs, and proposed capabilities. Include the HARTMAX commit, Python/JAX versions,
 platform and device, the smallest reproducer, expected and observed behavior,
 and relevant residual or conservation diagnostics. Research-stage features are
 supported only within their documented evidence envelope.
 
 Report vulnerabilities through GitHub's private security-advisory interface for
-`uwplasma/LMhdX`; never publish exploit details, credentials, or private data in an
+`uwplasma/HARTMAX`; never publish exploit details, credentials, or private data in an
 issue. Security fixes target the latest release and `main`. Treat user-provided
 TOML, NPZ, CSV, JSON, VTK, and external-solver data as untrusted input.
 
@@ -82,7 +82,7 @@ definition justifies it, with before-and-after evidence retained.
 The specialised B1/B2 lane and the extruded fringing solver are kept at the tag
 `lmx-b2-lane-v1` (plan decision D2, step 4.6), with their tests; they are not on
 `main`. Specifications, reference data and provenance stay in
-`src/lmhdx/data/benchmarks` and `benchmarks/provenance.json`, and
+`src/hartmax/data/benchmarks` and `benchmarks/provenance.json`, and
 `validation/freemhd.py` (at most 600 lines) runs the FreeMHD comparison. The
 tag is not a production-validation claim or a release.
 

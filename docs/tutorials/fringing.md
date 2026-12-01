@@ -1,13 +1,13 @@
 # A duct leaving a magnet
 
 Where a duct leaves a magnet, the field falls along the duct, and the flow and
-the pressure change with it. LMhdX solves such a duct with an inlet and an
-outlet along its first axis (`lmhdx.axial`). This page sets up the ANL fringe
+the pressure change with it. HARTMAX solves such a duct with an inlet and an
+outlet along its first axis (`hartmax.axial`). This page sets up the ANL fringe
 of ANL/FPP/TM-228, solves it, checks its balances and differentiates its
 pressure drop, as `python examples/fringe_duct_example.py` does.
 
 The boundary conditions follow HIMAG, FreeMHD, GridapMHD and the 2025 six-code
-benchmark. The inlet takes LMhdX's own fully developed profile at the inlet
+benchmark. The inlet takes HARTMAX's own fully developed profile at the inlet
 field, solved on the duct's cross-section and scaled to the imposed flow rate.
 The pressure drop is an output. At the outlet the
 axial gradient of the velocity is zero and `p = 0`. Neither end carries a
@@ -23,7 +23,7 @@ downstream, and the duct has buffers of uniform field before and after the fring
 Lengths are in duct half-widths.
 
 ```python
-from lmhdx.axial import fringe_duct, pressure_drop, solve_open_duct, station_flow_rates
+from hartmax.axial import fringe_duct, pressure_drop, solve_open_duct, station_flow_rates
 
 problem = fringe_duct(
     hartmann=20.0,
@@ -61,11 +61,11 @@ print(pressure_drop(solution.pressure, -3.0, 3.0))
 *(a) The field this page imposes. (b) The pressure along the duct, which the solve above gives. (c) Where the excess goes at high Ha, from the [open-duct evidence](../validation/open_ducts.md). Drawn by `python scripts/make_showcase_figures.py --only fringe`.*
 
 In the Stokes limit the solve is one preconditioned conjugate-gradient solve,
-and LMhdX raises if it misses its residual. Check the balances before reading a
+and HARTMAX raises if it misses its residual. Check the balances before reading a
 pressure.
 
 ```python
-from lmhdx.axial import charge_balance, mass_balance
+from hartmax.axial import charge_balance, mass_balance
 
 print(float(solution.residual_norm / solution.initial_residual_norm))  # <= 1e-9
 print(float(mass_balance(solution.velocity)), float(charge_balance(solution, problem)))  # round-off
@@ -138,13 +138,13 @@ in {ref}`the open-duct evidence <validation-open-ducts-inertia>` gives the measu
   within 1 % with the inertialess core-flow model (`validation.coreflow`, TM-228
   eqs. 4a–4c) once the model includes the layers' conductance
   (`coreflow.layer_conductances`; c 0.1, Ha 2×10⁴), and within 4–5 % at
-  c 0.02. Both models are LMhdX's, so this is a consistency check, not a
+  c 0.02. Both models are HARTMAX's, so this is a consistency check, not a
   validation.
 - TM-228's uncorrected 0.0178 is the inertialess thin-layer asymptote for Ha
-  going to infinity, which no 3-D solve reaches. LMhdX's fits for Ha going to
+  going to infinity, which no 3-D solve reaches. HARTMAX's fits for Ha going to
   infinity give 0.0183–0.0211, 3–18 % above it. That is a fit band, not a 1 %
   check.
-- LMhdX solves a circular pipe with an open axis (`fringe_pipe`,
+- HARTMAX solves a circular pipe with an open axis (`fringe_pipe`,
   `solve_open_pipe` of `validation/open_pipe.py`) in the Stokes limit only.
   There is no thick or layered wall.
 

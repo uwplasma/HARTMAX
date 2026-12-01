@@ -2,7 +2,7 @@
 
 The strongest check here is the last one. A periodic duct driven by a constant
 body force reaches the fully developed state, which
-:func:`lmhdx.solve` solves in one CG solve; the time loop
+:func:`hartmax.solve` solves in one CG solve; the time loop
 reaching it by projection steps checks the step against the steady solve, and
 `validation.shercliff` checks both against code that shares none of them.
 """
@@ -14,8 +14,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import lmhdx
-from lmhdx.core3d import (
+import hartmax
+from hartmax.core3d import (
     EULER,
     RK3,
     ChannelProblem,
@@ -28,7 +28,7 @@ from lmhdx.core3d import (
     velocity_offset,
     zero_velocity,
 )
-from lmhdx.grid import (
+from hartmax.grid import (
     CENTER,
     NEUMANN,
     PERIODIC,
@@ -39,7 +39,7 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.ops import divergence, face_gradient
+from hartmax.ops import divergence, face_gradient
 from validation.shercliff import flow_rate
 
 # Physics validation rather than unit checks: the channel cases integrate to a
@@ -292,8 +292,8 @@ def test_a_constant_field_given_as_arrays_is_the_uniform_field_bit_for_bit():
 
 def test_a_uniform_field_and_conductivity_are_broadcast_not_captured():
     """Under tracing both are broadcast scalars: captured, they were six cell-sized constants per step."""
-    from lmhdx.core3d import _attribute_value, _constant, _imposed_field
-    from lmhdx.ops import face_conductivity, face_electromotive_force
+    from hartmax.core3d import _attribute_value, _constant, _imposed_field
+    from hartmax.ops import face_conductivity, face_electromotive_force
 
     problem = _problem(_duct(), magnetic_field=(0.0, 20.0, 0.0))
     scalar = problem.scalar_conditions
@@ -310,7 +310,7 @@ def test_a_uniform_field_and_conductivity_are_broadcast_not_captured():
 
 
 def test_a_varying_field_is_validated_and_keeps_the_problem_static():
-    from lmhdx.core3d import ImposedField
+    from hartmax.core3d import ImposedField
 
     grid = _duct(ny=4, nz=4)
     along = np.linspace(1.0, 2.0, grid.shape[0])[:, None, None] * np.ones(grid.shape)
@@ -380,7 +380,7 @@ def _identical(first, second) -> bool:
 
 
 def test_the_step_is_the_force_and_momentum_stages_it_is_built_from():
-    from lmhdx.core3d import (
+    from hartmax.core3d import (
         _advance_momentum,
         _lorentz_from_currents,
         electric_state,
@@ -402,7 +402,7 @@ def test_the_step_is_the_force_and_momentum_stages_it_is_built_from():
 
 def test_an_extra_force_density_enters_beside_the_forcing():
     """Zero is the step bit for bit; a uniform one is more forcing, divided by the same density."""
-    from lmhdx.core3d import _advance_momentum, electric_state, face_lorentz_force
+    from hartmax.core3d import _advance_momentum, electric_state, face_lorentz_force
 
     problem = _stage_cases()[1][0]
     velocity, factorization = _random_velocity(problem), problem.factorization()
@@ -457,7 +457,7 @@ def test_a_pressure_gradient_force_leaves_the_fluid_at_rest(scheme, field, dt, m
     ``D u = 0`` exactly, explicit or implicit viscosity, one stage of Euler or three of RK3, and returns the pressure that
     balances the force.
     """
-    from lmhdx.core3d import _step
+    from hartmax.core3d import _step
 
     problem = _box_problem(field, dt)
     grid = problem.grid
@@ -487,8 +487,8 @@ def test_the_stage_solves_its_saddle_system_next_to_walls(implicit):
     Random old velocity and force, walls across ``y`` and ``z``, an oblique field and stretched cells.
     The spectral multiplier is exact for the periodic ``x`` axis only, so the implicit stage iterates.
     """
-    from lmhdx.core3d import _advance_momentum
-    from lmhdx.ops import staggered_laplacian
+    from hartmax.core3d import _advance_momentum
+    from hartmax.ops import staggered_laplacian
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), tanh_faces(6, -1.0, 1.0, 1.3), uniform_faces(5, -1.0, 1.0))
     problem = ChannelProblem(
@@ -550,7 +550,7 @@ def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it(
     An exactly zero right-hand side has the tolerance ``rtol |rhs| = 0`` in SOLVAX, which a round-off guess never
     meets: the solve returned NaN, so the guess is dropped there and the stage returns rest.
     """
-    from lmhdx.core3d import _advance_momentum
+    from hartmax.core3d import _advance_momentum
 
     grid = Grid(uniform_faces(4, 0.0, 1.0), tanh_faces(6, -1.0, 1.0, 1.3), uniform_faces(5, -1.0, 1.0))
     problem = ChannelProblem(
@@ -734,7 +734,7 @@ def test_a_manufactured_flow_converges_at_second_order_with_convection_on(advect
 
 # --- Reconciliation with the production solver and an independent reference ---
 #
-# `lmhdx.solve(lmhdx.duct(...))` solves the same duct as one steady CG solve: the half-width
+# `hartmax.solve(hartmax.duct(...))` solves the same duct as one steady CG solve: the half-width
 # is one, the pressure gradient `-dp/dx` enters the momentum equation divided by the density, exactly as
 # `ChannelProblem.forcing` does, and `viscosity` is the kinematic one.
 #
@@ -775,7 +775,7 @@ def _duct_mean_velocity(cells: int, hartmann: float, *, resolve_layers: bool = F
 
 def _production_duct(cells: int, hartmann: float) -> np.ndarray:
     """Solve the same duct through the production fully developed route."""
-    return np.asarray(lmhdx.solve(lmhdx.duct(hartmann, cells)).velocity[0].data[0])
+    return np.asarray(hartmax.solve(hartmax.duct(hartmann, cells)).velocity[0].data[0])
 
 
 def test_the_hydrodynamic_duct_reconciles_with_the_production_solver():
@@ -829,18 +829,18 @@ def test_the_duct_helper_resolves_the_layers_it_names():
 
 
 def test_the_public_solve_reaches_the_new_core():
-    """`lmhdx.solve` dispatches a ChannelProblem to the certified steady solve of :mod:`lmhdx.steady`.
+    """`hartmax.solve` dispatches a ChannelProblem to the certified steady solve of :mod:`hartmax.steady`.
 
     The certificate is relative: the final residual is within ten times the
     tolerance of the residual at rest. An insulating Stokes duct is one CG solve,
     which stops at the tolerance rather than overshooting it as Newton does, so
     an absolute bound would test the route instead of the contract.
     """
-    from lmhdx.core3d import zero_velocity
-    from lmhdx.steady import steady_residual
+    from hartmax.core3d import zero_velocity
+    from hartmax.steady import steady_residual
 
-    problem = lmhdx.core3d.duct_problem(hartmann=5.0, cells=16)
-    solution = lmhdx.solve(problem)
+    problem = hartmax.core3d.duct_problem(hartmann=5.0, cells=16)
+    solution = hartmax.solve(problem)
     at_rest = steady_residual(zero_velocity(problem), problem)
     scale = max(float(np.sqrt(sum(np.sum(np.asarray(field.data) ** 2) for field in at_rest))), 1.0)
     assert float(np.mean(np.asarray(solution.velocity[0].data))) > 0.0
@@ -861,7 +861,7 @@ def _charge(problem: ChannelProblem, potential: Field, walls):
     """Charge balance at rest and sheet residuals; ``walls=None`` is the replaced first-order closure."""
     from test_em import thin_wall_flux
 
-    from lmhdx.ops import face_conductivity, face_current, thin_wall_current, wall_insulated
+    from hartmax.ops import face_conductivity, face_current, thin_wall_current, wall_insulated
 
     scalar = problem.scalar_conditions
     sigma = Field(jnp.full(problem.grid.shape, float(problem.conductivity)), (CENTER,) * 3, problem.grid)
@@ -911,8 +911,8 @@ def test_the_wall_potential_converges_at_second_order(stretch):
 
 def test_a_thin_wall_conserves_charge_and_keeps_the_solve_symmetric():
     """Per cell and per sheet element, with a solve map self-adjoint in the cell volumes."""
-    from lmhdx.core3d import _solve_potential
-    from lmhdx.ops import cell_inner_product
+    from hartmax.core3d import _solve_potential
+    from hartmax.ops import cell_inner_product
 
     problem = duct_problem(hartmann=20.0, cells=24, wall_conductance=0.05)
     factorization = problem.factorization()
@@ -939,7 +939,7 @@ def test_a_thin_wall_conserves_charge_and_keeps_the_solve_symmetric():
 
 def test_two_conducting_walls_meet_in_a_charge_conserving_corner():
     """What one sheet delivers to the corner the other receives, and the corner edge conducts nothing."""
-    from lmhdx.core3d import _solve_potential
+    from hartmax.core3d import _solve_potential
 
     faces = (uniform_faces(5, 0.0, 1.0), tanh_faces(12, -1.0, 1.0, 1.3), tanh_faces(10, -1.0, 1.0, 1.3))
     problem = _problem(Grid(*faces), wall_conductance=(0.0, 0.05, 0.08), conductivity=2.0)
@@ -974,7 +974,7 @@ def test_the_thin_wall_solve_is_not_slower_than_the_krylov_route():
 
     import solvax
 
-    from lmhdx.core3d import _solve_potential
+    from hartmax.core3d import _solve_potential
 
     problem = duct_problem(hartmann=100.0, cells=48, wall_conductance=0.05)
     factorization, source = problem.factorization(), _mean_free(problem, 0)
@@ -1034,7 +1034,7 @@ def _sections(ends=_SYMMETRIC, cells: int = 12, conductivity: float = 3.0):
     """One periodic cell of a square duct, its walls resolved on both axes as ``wall_layers`` and as the same
     cells of ``solid_walls``: each end ``(ratio, cells, thickness)`` or ``None``, the ratio over the fluid's
     ``conductivity``, which the solid walls take as an absolute value."""
-    from lmhdx.core3d import SolidWall
+    from hartmax.core3d import SolidWall
 
     base = dataclasses.replace(
         duct_problem(hartmann=20.0, cells=cells, cells_in_layer=3), conductivity=conductivity
@@ -1068,7 +1068,7 @@ def test_solid_walls_carry_the_currents_of_the_same_walls_resolved_in_cells(ends
     or of unequal cells with one end insulated: PCG on the extended grid gives the resolved path's potential,
     currents and powers, corners included (both take the nearer wall's material), and the Lorentz work is minus
     the dissipation in fluid and walls."""
-    from lmhdx.core3d import energy_budget, face_currents
+    from hartmax.core3d import energy_budget, face_currents
 
     problems = _sections(ends)
     velocity = _noise(problems[0])
@@ -1089,7 +1089,7 @@ def test_solid_walls_carry_the_currents_of_the_same_walls_resolved_in_cells(ends
 
 
 def test_a_section_in_solid_walls_develops_the_flow_of_its_resolved_walls():
-    from lmhdx.steady import channel_flow_rate, solve_steady_state
+    from hartmax.steady import channel_flow_rate, solve_steady_state
 
     rates = [
         float(channel_flow_rate(problem, solve_steady_state(problem).velocity[0].data[0]))
@@ -1102,8 +1102,8 @@ def test_thinner_solid_walls_tend_to_the_thin_wall_model_at_their_conductance():
     """Hunt's duct at Ha 20: Hartmann walls alone, so no corners, of conductance ratio ``c = sigma_w t / (sigma a)
     = 0.05``, thinned from a/10 to a/40 at that ``c``, approach the thin-wall model's flow rate at second order in
     ``t``: 4.3e-3, 1.1e-3 and 2.8e-4."""
-    from lmhdx.core3d import SolidWall
-    from lmhdx.steady import channel_flow_rate, solve_steady_state
+    from hartmax.core3d import SolidWall
+    from hartmax.steady import channel_flow_rate, solve_steady_state
 
     def rate(problem):
         return float(channel_flow_rate(problem, solve_steady_state(problem).velocity[0].data[0]))
@@ -1126,7 +1126,7 @@ def test_the_charge_balance_closes_in_the_walls_and_none_leaves_them():
     """The currents through the fluid and its solid walls, on the extended grid. The charge right-hand side's volume
     mean, which the gauge would remove, is rounding: no real source is absorbed. The divergence vanishes in every
     cell, fluid and wall, to the solve's 1e-13; the walls carry current; and the insulated outer faces carry none."""
-    from lmhdx.core3d import SolidWall, _motional, _solid_wall_solve
+    from hartmax.core3d import SolidWall, _motional, _solid_wall_solve
 
     wall = SolidWall(0.1, 2, 1.0, 1.0, 2.0)
     problem = ChannelProblem(
@@ -1166,7 +1166,7 @@ def test_a_solid_wall_s_electrical_conductivity_is_a_leaf_of_the_charge_solve():
     Taylor remainder falls at second order, it satisfies the JVP/VJP identity, it meets its own central difference
     on a finer mesh, and a new value does not recompile. The steady solve builds its walls as constants: a gradient
     of its pressure drop in them is planned with the wall-conductance work, and a traced conductivity is refused."""
-    from lmhdx.core3d import SolidWall, _motional, _solid_wall_currents
+    from hartmax.core3d import SolidWall, _motional, _solid_wall_currents
 
     traces = []
 
@@ -1225,8 +1225,8 @@ def test_solid_walls_meet_ni_2007_table_3_hunts_duct_at_ha_300():
     solve). On 48 cells the thin-wall model is 0.66 % below it, converging from 1.6 % on 32. Solid walls of that
     c, a/10, a/20 and a/40 thick, sit 2.3 %, 0.64 % and 0.16 % below the thin-wall model, approaching it at second
     order in the thickness."""
-    from lmhdx.core3d import SolidWall
-    from lmhdx.steady import channel_flow_rate, solve_steady_state
+    from hartmax.core3d import SolidWall
+    from hartmax.steady import channel_flow_rate, solve_steady_state
 
     table = 5854.302
 
@@ -1252,7 +1252,7 @@ def test_solid_walls_lift_the_one_axial_cell_limit_and_conserve_charge_in_3d():
     varying along it, the fluid's charge balance closes near the direct solves' rounding, the walls dissipate what
     the Lorentz work does not leave in the fluid, the Lorentz force differentiates in the field's scale both
     ways, and steps run."""
-    from lmhdx.core3d import SolidWall, electric_state, energy_budget, face_currents
+    from hartmax.core3d import SolidWall, electric_state, energy_budget, face_currents
 
     grid = _duct(10, 10, 4)
     x = np.asarray(grid.centers[0])[:, None, None] * np.ones(grid.shape)
@@ -1298,8 +1298,8 @@ def test_solid_walls_are_checked_and_the_benchmark_s_charge_takes_few_iterations
     """What a flow's solid walls refuse, how a thermal problem takes them, and the benchmark's charge: steel at
     the pinned 1.2457 times the PbLi's conductivity, 2/23 of the half-width thick on four sides, converges to
     1e-13 in 10 PCG iterations on a random compatible right-hand side, its solution of zero mean."""
-    from lmhdx.core3d import SolidWall, _solid_wall_solve
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.core3d import SolidWall, _solid_wall_solve
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     base = duct_problem(hartmann=20.0, cells=12, cells_in_layer=3)
     bare, wall = SolidWall(0.1, 2, 1.0, 1.0), SolidWall(0.1, 2, 1.0, 1.0, 2.0)
@@ -1349,7 +1349,7 @@ def test_solid_walls_are_checked_and_the_benchmark_s_charge_takes_few_iterations
 
 
 def _buoyant(grid: Grid, flow_conditions, *, density: float = 1.0, field=(0.0, 0.0, 0.0)):
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     flow = ChannelProblem(
         grid, flow_conditions, density=density, forcing=(0.0, 0.0, 0.0), dt=1.0e-2, magnetic_field=field
@@ -1362,8 +1362,8 @@ def _buoyant(grid: Grid, flow_conditions, *, density: float = 1.0, field=(0.0, 0
 
 
 def _buoyant_step(thermal, temperature):
-    from lmhdx.core3d import _advance_momentum
-    from lmhdx.thermal import _buoyancy
+    from hartmax.core3d import _advance_momentum
+    from hartmax.thermal import _buoyancy
 
     flow = thermal.flow
     rest = zero_velocity(flow)
@@ -1416,7 +1416,7 @@ def _benard_growth(rayleigh: float, dt: float, chandrasekhar: float = 0.0, windo
     taken between ``t = window - 1`` and ``window``, after the faster modes have decayed and long before
     saturation.
     """
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -1489,7 +1489,7 @@ def _roll_growth(field: str | None, chandrasekhar: float, damping: str, dt: floa
     the run's departure from the conduction state at rest, rescaled to 1e-7 every interval, and its rate the
     velocity's over the last of 24 intervals of 0.13 (still converging by under 1e-4).
     """
-    from lmhdx.thermal import (
+    from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
         build_thermal_step,
@@ -1535,7 +1535,7 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
     """A roll invariant along the field drives no current: its growth is the field-free rate.
 
     The Chebyshev reference (:func:`validation.thermal.convection_growth_rate`) gives 1.58004 at ``Pr`` 0.02, ``Ra``
-    2e4, ``k d`` 3.117, with or without a field along the roll's axis; LMhdX's 16 x 16 layer gives 1.58247 (+0.15 %).
+    2e4, ``k d`` 3.117, with or without a field along the roll's axis; HARTMAX's 16 x 16 layer gives 1.58247 (+0.15 %).
     At ``Q`` 1e4, ``dt sigma B^2/rho`` 0.25, ``magnetic_damping="explicit"`` gives the field-free rate to 1e-6, and
     the default implicit shift, whose balancing potential force lags a step, 1.32855: 16 % slower. Mistrangelo et
     al.'s Case 2 ran (step 5.4f) at 0.27 and 0.34.
@@ -1565,7 +1565,7 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
 
 
 def _thermal_run(thermal, temperature, velocity, source: float, steps: int):
-    from lmhdx.thermal import build_thermal_step, initial_thermal_state
+    from hartmax.thermal import build_thermal_step, initial_thermal_state
 
     thermal_step = jax.jit(build_thermal_step(thermal, dtype=jnp.float64))
     state = initial_thermal_state(thermal, temperature, velocity)
@@ -1581,7 +1581,7 @@ def test_a_carried_and_diffused_wave_converges_at_first_order():
 
     Upwinding at Courant 0.5 and backward Euler both err by O(h) at a fixed Courant number.
     """
-    from lmhdx.thermal import ThermalProblem
+    from hartmax.thermal import ThermalProblem
 
     errors = []
     for cells in (32, 64, 128):
@@ -1603,7 +1603,7 @@ def test_the_coupled_step_converges_at_first_order_in_time():
 
     Against a run at dt/32 on the same mesh, to t = 0.2 (ADR 0008, V16).
     """
-    from lmhdx.thermal import ThermalProblem, thermal_boundary
+    from hartmax.thermal import ThermalProblem, thermal_boundary
 
     grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(8, -1.0, 1.0), uniform_faces(8, -1.0, 1.0))
     y = np.asarray(grid.centers[1])[None, :, None]
@@ -1642,7 +1642,7 @@ def test_the_summed_lorentz_force_is_the_boundary_term_and_the_current_is_diverg
     mesh, for a random velocity and a skew field. A walled axis has no end-face current, so its force sums to
     zero; a periodic axis carries the net current times its length.
     """
-    from lmhdx.core3d import _lorentz_from_currents, face_currents
+    from hartmax.core3d import _lorentz_from_currents, face_currents
 
     x = BoundaryCondition(PERIODIC) if periodic else WALL
     grid = Grid(

@@ -1,4 +1,4 @@
-# A heated duct with buoyancy and Joule heating, run with `lmhdx examples/heated_duct.toml`.
+# A heated duct with buoyancy and Joule heating, run with `hartmax examples/heated_duct.toml`.
 # A table is a constructor call: [problem] is Problem(**table), [solver] is Solver(**table), and
 # `table.key=value` on the command line overrides a key, e.g. `solver.steps=20 problem.B.value=[0, 20, 0]`.
 schema_version = 3

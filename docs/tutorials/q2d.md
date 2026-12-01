@@ -2,7 +2,7 @@
 
 Under a strong transverse magnetic field, a conducting flow becomes nearly
 two-dimensional, and its depth average obeys the Sommeria--Moreau (SM82) model.
-LMhdX evolves the periodic vorticity of that model, with viscous diffusion and a
+HARTMAX evolves the periodic vorticity of that model, with viscous diffusion and a
 linear friction from the Hartmann layers. This page decays a field of vortices,
 as `python examples/q2d_turbulence_demo.py` does, then differentiates the
 evolution.
@@ -11,11 +11,11 @@ evolution.
 
 {ref}`The Q2D model <q2d-model>` gives the equations, and {ref}`the spectral IFRK4 step <q2d-ifrk4>` the time step.
 
-Import JAX's NumPy and LMhdX.
+Import JAX's NumPy and HARTMAX.
 
 ```python
 import jax.numpy as jnp
-import lmhdx
+import hartmax
 ```
 
 Build a smooth vortex field of several scales on a periodic 64 × 64 grid of
@@ -37,7 +37,7 @@ Set the viscosity, the Hartmann friction and the time step, and keep every
 fourth frame.
 
 ```python
-problem = lmhdx.q2d.Q2DProblem(
+problem = hartmax.q2d.Q2DProblem(
     initial_vorticity,
     length=length,
     viscosity=2.0e-3,
@@ -51,7 +51,7 @@ problem = lmhdx.q2d.Q2DProblem(
 Run it and print the final kinetic energy.
 
 ```python
-result = lmhdx.solve(problem)
+result = hartmax.solve(problem)
 assert result.converged
 print(result.status, f"{float(result.diagnostics.kinetic_energy_final):.5f}")
 ```
@@ -72,7 +72,7 @@ MP4 when FFmpeg is installed.
 
 The inputs:
 - `Q2DProblem` accepts any two-dimensional initial-vorticity array and a
-  vorticity source of the same shape. `lmhdx.q2d.make_q2d_case(...)` builds a
+  vorticity source of the same shape. `hartmax.q2d.make_q2d_case(...)` builds a
   Taylor--Green decay case of one mode.
 - Lengths, viscosity, friction, time and forcing must use one consistent unit
   system.
@@ -93,7 +93,7 @@ import jax
 
 
 def objective(friction):
-    vorticity, velocity_x, velocity_y = lmhdx.q2d.evolve_q2d(
+    vorticity, velocity_x, velocity_y = hartmax.q2d.evolve_q2d(
         problem.initial_vorticity,
         viscosity=problem.viscosity,
         hartmann_friction=friction,
@@ -138,7 +138,7 @@ relative $L_2=2.38\times10^{-6}$ and $L_\infty=3.67\times10^{-6}$.
   one A4000, $256^2$ takes 0.863 ms per step in true float32.
 - The CPU reports there are from the uncontrolled 2026-09-07 run and record no
   precision, so this page quotes no Q2D CPU/GPU ratio.
-- LMhdX sets the precision to `'highest'` when you build a `Q2DProblem`, unless
+- HARTMAX sets the precision to `'highest'` when you build a `Q2DProblem`, unless
   you have already chosen one.
 
 These figures hold for this workload and hardware only. Timings exclude

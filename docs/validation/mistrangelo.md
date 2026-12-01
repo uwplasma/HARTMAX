@@ -2,7 +2,7 @@
 
 Mistrangelo et al. (Nucl. Fusion 65, 2025, 116006) ran six codes on the same problem. PbLi flows through a duct with
 2 mm steel walls, heated from below over 60 cm, through a magnet whose field falls off toward both ends. There is no
-experiment, so the benchmark is code against code. LMhdX runs the whole duct with the fringing field, conducting walls,
+experiment, so the benchmark is code against code. HARTMAX runs the whole duct with the fringing field, conducting walls,
 inertia, buoyancy and heat conduction through the steel.
 
 ```{image} ../_static/mistrangelo.webp
@@ -10,7 +10,7 @@ inertia, buoyancy and heat conduction through the steel.
 :align: center
 ```
 
-*LMhdX against the band the six codes span (grey) over the heated zone (shaded). (a) Case 1 on the finest mesh.
+*HARTMAX against the band the six codes span (grey) over the heated zone (shaded). (a) Case 1 on the finest mesh.
 (b, c) Case 2 without a perturbation and with one, at two time steps.
 `python scripts/make_showcase_figures.py --only mistrangelo` draws it from `docs/_static/data/mistrangelo.json`.*
 
@@ -27,27 +27,27 @@ large the disturbances feeding them are, and the paper does not say what its cod
   10⁻⁴ u₀. Nu, the axis temperature and the wall temperature then lie in the codes' band, and the result is the same
   at 15 ms and 3.75 ms: the onset moves by 1.5 cm.
 - Each tenfold change in that size moves the onset about 3.6 cm (the seed table under Case 2's results).
-- Without it, LMhdX's flow is clean to double precision, so the rolls start late (at x ≈ 0.27 m with 15 ms steps) or
+- Without it, HARTMAX's flow is clean to double precision, so the rolls start late (at x ≈ 0.27 m with 15 ms steps) or
   not at all (3.75 ms). Over the heater's second half Nu is then about half the codes'.
 
-We report the perturbed runs as LMhdX's Case 2. They show consistency with the codes under a disturbance we chose,
+We report the perturbed runs as HARTMAX's Case 2. They show consistency with the codes under a disturbance we chose,
 not validation. We have asked the authors what their codes used, and time-dependent buoyant convection stays a
 research-stage capability until they answer.
 
 ## Set it up
 
 `validation/mistrangelo_duct.py` builds both cases from the frozen specification,
-`src/lmhdx/data/benchmarks/specs/mistrangelo2025.toml`. This runs a coarse Case 2 on a laptop CPU:
+`src/hartmax/data/benchmarks/specs/mistrangelo2025.toml`. This runs a coarse Case 2 on a laptop CPU:
 
 ```python
 import jax.numpy as jnp
 
-import lmhdx
-from lmhdx.grid import CENTER, Field
-from lmhdx.thermal import advance_thermal, build_thermal_step
+import hartmax
+from hartmax.grid import CENTER, Field
+from hartmax.thermal import advance_thermal, build_thermal_step
 from validation import mistrangelo_duct as duct
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 # 16 fluid cells across (4 in each layer), 2 cells per wall, 5 cm along the core
 thermal, state = duct.case2(cells=16, cells_in_layer=4, wall_cells=2, spacing=0.05, dt=0.05)
 step = build_thermal_step(thermal, dtype=jnp.float64)
@@ -95,7 +95,7 @@ What the setup fixes, and what it had to infer:
 Seven runs were made, M1, M2 and M3 with the outlet at 1.5 m, M1 and M2 with it at 2.25 m, M1 at half the time step,
 and M1 with every solver's stopping tolerance 100 times looser. All were steady in the heated zone, with the heat
 balance closed to 1e-11 of its largest term (5e-10 with the looser tolerances). A point passes if its distance outside
-the codes' band, widened by the digitizing uncertainty, is within LMhdX's own uncertainty U, which is at most half the
+the codes' band, widened by the digitizing uncertainty, is within HARTMAX's own uncertainty U, which is at most half the
 band's width and in practice set by the mesh change.
 
 | Figure | Quantity | Points | Inside the band, M3 | Points not passing, M1 / M2 / M3 / M1L2 / M2L2 | Gate |
@@ -121,7 +121,7 @@ Why the five miss:
 - **Figure 13, the +z jet at x = 0.** Its peak stays about 0.7 % above the widened band after extrapolation. About a
   third of it comes from the mesh. The rest follows the steel's conductivity ratio, pinned to the printed gradient, and
   a weaker buoyant asymmetry between the two jets than the codes show.
-- **Figure 19 upstream of x = −1 m.** LMhdX's inflow is the developed profile, so almost no transverse motion arrives
+- **Figure 19 upstream of x = −1 m.** HARTMAX's inflow is the developed profile, so almost no transverse motion arrives
   from upstream. The band there is one code's, most likely from its inlet, which the specification leaves to each
   code.
 
@@ -181,7 +181,7 @@ The next table gives every banded figure as the share of its points within the w
 
 What remains with the disturbance:
 - Nu at the heater's end, x = 0.28–0.36 m, up to 0.55 below the widened band.
-- The potential (Figures 31 and 32) is about 2 µV low everywhere, out of 117 µV. The offset is a constant, since LMhdX
+- The potential (Figures 31 and 32) is about 2 µV low everywhere, out of 117 µV. The offset is a constant, since HARTMAX
   fixes the potential's mean over the whole duct. A uniform +2 µV puts every point of Figures 31–33 in the widened band.
 - The heater's leading edge (Figure 28) and the jets (Figure 26), as in Case 1, and E_t upstream (Figure 35), where
   only a disturbance at the inlet acts. A disturbance of 10⁻² u₀ there brings E_t within 0.3 decades.
@@ -248,12 +248,12 @@ average. The paper puts the jets' maximum at 0.935 a, and the section has 0.929 
 
 ### The digitized figures and their bands
 
-`python scripts/digitize_mistrangelo.py DIR` writes `src/lmhdx/data/benchmarks/references/mistrangelo2025-case1.json`
+`python scripts/digitize_mistrangelo.py DIR` writes `src/hartmax/data/benchmarks/references/mistrangelo2025-case1.json`
 (90 KB) and `-case2.json` (77 KB) from the paper's figure images (CC BY 4.0). Each is within 0.53 px of every extracted
 pixel column and carries its digitizing uncertainty, 2.3–2.5 px. A band is the envelope of the codes chosen to agree,
 not a confidence interval, and `validation.mistrangelo.band_misfit` measures the distance outside it, widened by that
 uncertainty. Every code's full curve is in `mistrangelo2025-case1-extraction.zip` and `-case2-extraction.zip` of
-[mistrangelo2025-references](https://github.com/uwplasma/LMhdX/releases/tag/mistrangelo2025-references), with the
+[mistrangelo2025-references](https://github.com/uwplasma/HARTMAX/releases/tag/mistrangelo2025-references), with the
 SHA-256s in `benchmarks/provenance.json`.
 
 | Case 1 figure | Quantity | Left out of the band | Why (page) | Chosen by |
@@ -318,14 +318,14 @@ writes its record.
 
 Each campaign was declared before it ran (D12). The declarations, run-by-run results and diagnostics are at these
 commits:
-- [Case 1, gated, and the edge study](https://github.com/uwplasma/LMhdX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/validation/mistrangelo.md)
+- [Case 1, gated, and the edge study](https://github.com/uwplasma/HARTMAX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/validation/mistrangelo.md)
   (#327, #331), and Case 2's main and seeded runs on the same page (#331).
-- [Case 2's time-step study](https://github.com/uwplasma/LMhdX/blob/50ea1644b97daaf74d36e1b30a732690e175cf05/docs/validation/mistrangelo.md)
+- [Case 2's time-step study](https://github.com/uwplasma/HARTMAX/blob/50ea1644b97daaf74d36e1b30a732690e175cf05/docs/validation/mistrangelo.md)
   (#338): the explicit Lorentz force, the quarter step, the sub-stepped terms, the linearised disturbance and the seeded
   run at 3.75 ms.
 
 The records and run scripts are release assets of
-[LMhdX Research Assets v2](https://github.com/uwplasma/LMhdX/releases/tag/lmhdx-research-assets-v2) (ADR 0009 D38):
+[HARTMAX Research Assets v2](https://github.com/uwplasma/HARTMAX/releases/tag/hartmax-research-assets-v2) (ADR 0009 D38):
 
 | File | SHA-256 |
 |:--|:--|

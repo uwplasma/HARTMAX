@@ -1,7 +1,7 @@
 """Q2D literature campaigns: validation rows 13 (Sommeria 1986) and 15 (Tithof et al. 2017).
 
 ``python -m validation.q2d_campaigns tithof`` and ``... sommeria`` rerun the tables in
-``docs/validation/q2d.md``. Both use only ``lmhdx.q2d.evolve_q2d``.
+``docs/validation/q2d.md``. Both use only ``hartmax.q2d.evolve_q2d``.
 
 Row 15. Tithof, Suri, Pallantla, Grigoriev and Schatz (J. Fluid Mech. 828, 837, 2017,
 Section 4.2) linearise the Kolmogorov-like flow ``u_s ~ sin(kappa y)`` of
@@ -15,7 +15,7 @@ Section 4.2) linearise the Kolmogorov-like flow ``u_s ~ sin(kappa y)`` of
 whose minimum for beta = 1 is ``Re_c = 7.60`` at ``q_c = 0.465`` for the experiment's
 ``alpha = 0.064 1/s``, ``nu = 3.26e-6 m^2/s`` and magnet width ``w = 1.27 cm`` (so
 ``kappa = pi/w``). ``Re = U w / nu`` with ``U`` the rms speed. The model with
-``beta = 1`` is the one ``lmhdx.q2d`` solves (``beta`` rescales the velocity and the
+``beta = 1`` is the one ``hartmax.q2d`` solves (``beta`` rescales the velocity and the
 forcing), so the campaign steps the exact steady flow plus a small perturbation of
 wavenumber ``q kappa`` and reads the growth rate off the perturbation norm.
 
@@ -49,8 +49,8 @@ def tithof_growth(re, q, friction=TITHOF_FRICTION, *, cells=16, dt=0.02, window=
     """Growth rate of the wavenumber-``q`` perturbation of the sinusoidal flow at ``Re`` (nu = kappa = 1)."""
     import jax.numpy as jnp
 
-    from lmhdx import enable_x64
-    from lmhdx.q2d import evolve_q2d
+    from hartmax import enable_x64
+    from hartmax.q2d import evolve_q2d
 
     enable_x64()
     length = (2 * np.pi / q, 2 * np.pi)
@@ -116,8 +116,8 @@ def lattice_spectrum(
     """Run the steady vortex lattice and return ``(E(k), Pi(k), u_rms, eps_in)`` averaged over the last ``average``."""
     import jax.numpy as jnp
 
-    from lmhdx import enable_x64
-    from lmhdx.q2d import evolve_q2d
+    from hartmax import enable_x64
+    from hartmax.q2d import evolve_q2d
 
     enable_x64()
     n = cells
@@ -176,7 +176,7 @@ def inverse_cascade_constant(energy, flux, band=(3, 6)):
 
 
 def _tithof_table():
-    print("| q | Eq. (4.1) Re_n | lmhdx.q2d Re_n | difference |\n|---|---|---|---|")
+    print("| q | Eq. (4.1) Re_n | hartmax.q2d Re_n | difference |\n|---|---|---|---|")
     re_c, q_c, rows = tithof_critical()
     for q, formula, measured in rows:
         print(f"| {q:.3f} | {formula:.4f} | {measured:.4f} | {measured / formula - 1:+.2%} |")

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-import lmhdx
-from lmhdx.config import load
+import hartmax
+from hartmax.config import load
 from scripts.audit_architecture import (
     _checkout_size,
     architecture_budget_errors,
@@ -113,16 +113,16 @@ def test_explicit_precision_in_fresh_process(x64):
     code = """
 import jax
 import jax.numpy as jnp
-import lmhdx
+import hartmax
 initial = jax.config.x64_enabled
 assert initial == EXPECTED
 assert jax.config.jax_default_matmul_precision is None
-lmhdx.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32))
+hartmax.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32))
 assert jax.config.x64_enabled == initial
 assert jax.config.jax_default_matmul_precision == "highest"
-lmhdx.configure(dtype="float32")
+hartmax.configure(dtype="float32")
 assert jax.config.x64_enabled == initial
-lmhdx.configure(dtype="float64")
+hartmax.configure(dtype="float64")
 assert jax.config.x64_enabled and jnp.asarray(1.).dtype == jnp.float64
 """.replace("EXPECTED", str(x64 == "true"))
     subprocess.run(
@@ -139,20 +139,20 @@ assert jax.config.x64_enabled and jnp.asarray(1.).dtype == jnp.float64
 @pytest.mark.parametrize("choice", ["0", "cache"])
 def test_x64_enables_the_shared_disk_cache_by_default_and_import_sets_no_xla_flag(tmp_path, choice):
     code = """
-import os, jax, jaxlib, platform, lmhdx
+import os, jax, jaxlib, platform, hartmax
 assert "XLA_FLAGS" not in os.environ and jax.config.jax_compilation_cache_dir is None
-lmhdx.enable_x64()
+hartmax.enable_x64()
 assert "XLA_FLAGS" not in os.environ
 unsafe = platform.system() == "Darwin" and tuple(map(int, jaxlib.__version__.split(".")[:2])) < (0, 10)
-enabled = os.environ["LMHDX_COMPILATION_CACHE"] != "0" and not unsafe
-assert (jax.config.jax_compilation_cache_dir == os.environ["LMHDX_COMPILATION_CACHE"]) == enabled
+enabled = os.environ["HARTMAX_COMPILATION_CACHE"] != "0" and not unsafe
+assert (jax.config.jax_compilation_cache_dir == os.environ["HARTMAX_COMPILATION_CACHE"]) == enabled
 assert jax.config.jax_compilation_cache_max_size == (2**31 if enabled else -1)
 # JAX reads and writes a size-bounded cache only through filelock; without it every entry fails.
 import importlib.util
 assert importlib.util.find_spec("filelock") is not None
-lmhdx.configure(gpu_gemm=True)
+hartmax.configure(gpu_gemm=True)
 assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=false"
-lmhdx.configure(gpu_gemm=True)
+hartmax.configure(gpu_gemm=True)
 assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=false"
 """
     environment = {
@@ -160,7 +160,7 @@ assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=false"
         for key, value in os.environ.items()
         if key != "XLA_FLAGS" and not key.startswith(("JAX_COMPILATION_CACHE", "JAX_PERSISTENT_CACHE"))
     }
-    environment["LMHDX_COMPILATION_CACHE"] = choice if choice == "0" else str(tmp_path / choice)
+    environment["HARTMAX_COMPILATION_CACHE"] = choice if choice == "0" else str(tmp_path / choice)
     subprocess.run([sys.executable, "-c", code], check=True, timeout=90, env=environment)
 
 
@@ -233,10 +233,10 @@ def test_every_test_file_reaches_the_combined_coverage():
         (".github/workflows/ci.yml", "true", "false", "false", "false"),
         (".github/workflows/docs.yml", "true", "false", "true", "false"),
         (".github/workflows/external-validation.yml", "true", "false", "false", "true"),
-        (".github/actions/setup-lmhdx/action.yml", "true", "false", "true", "true"),
-        ("src/lmhdx/units.py", "true", "false", "true", "false"),
-        ("src/lmhdx/q2d.py", "true", "false", "true", "false"),
-        ("src/lmhdx/cli.py", "true", "false", "true", "false"),
+        (".github/actions/setup-hartmax/action.yml", "true", "false", "true", "true"),
+        ("src/hartmax/units.py", "true", "false", "true", "false"),
+        ("src/hartmax/q2d.py", "true", "false", "true", "false"),
+        ("src/hartmax/cli.py", "true", "false", "true", "false"),
         ("validation/freemhd.py", "true", "false", "false", "true"),
         ("tests/test_grid.py", "true", "false", "false", "false"),
         ("scripts/run_full_test_suite.py", "false", "true", "false", "false"),
@@ -252,7 +252,7 @@ def test_ci_scope_and_superseded_work_policy(tmp_path, changed, full, targeted, 
             [
                 "git",
                 "-c",
-                "user.name=LMhdX test",
+                "user.name=HARTMAX test",
                 "-c",
                 "user.email=test@example.invalid",
                 "-c",
@@ -335,9 +335,9 @@ def test_precision_setup_pins_true_float32_contractions_and_keeps_a_user_choice(
     import jax.numpy as jnp
 
     setups = {
-        "enable_x64": lmhdx.enable_x64,
-        "ChannelProblem": lambda: lmhdx.core3d.duct_problem(hartmann=20.0, cells=24),
-        "Q2DProblem": lambda: lmhdx.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32)),
+        "enable_x64": hartmax.enable_x64,
+        "ChannelProblem": lambda: hartmax.core3d.duct_problem(hartmann=20.0, cells=24),
+        "Q2DProblem": lambda: hartmax.q2d.Q2DProblem(jnp.zeros((8, 8), dtype=jnp.float32)),
     }
     initial = jax.config.jax_default_matmul_precision
     try:
@@ -350,7 +350,7 @@ def test_precision_setup_pins_true_float32_contractions_and_keeps_a_user_choice(
             assert jax.config.jax_default_matmul_precision == "tensorfloat32", name
 
         jax.config.update("jax_default_matmul_precision", None)
-        lmhdx.enable_x64()
+        hartmax.enable_x64()
         left, right = jax.random.uniform(jax.random.PRNGKey(0), (2, 32, 32, 32), dtype=jnp.float64)
 
         def contract(a, b):
@@ -384,11 +384,11 @@ def test_architecture_inventory_is_deterministic_without_timing() -> None:
 
 def test_change_gate_selects_affected_tests_and_fails_closed() -> None:
     assert _tests_for_changes(("docs/index.md", "plan.md", "plan-log.md")) == ()
-    assert _tests_for_changes(("src/lmhdx/axial.py",)) == (
+    assert _tests_for_changes(("src/hartmax/axial.py",)) == (
         "tests/test_axial.py",
         "tests/test_example_runner.py",
     )
-    assert _tests_for_changes(("src/lmhdx/q2d.py", "examples/q2d_vortex.py")) == (
+    assert _tests_for_changes(("src/hartmax/q2d.py", "examples/q2d_vortex.py")) == (
         "tests/test_q2d.py",
         "tests/test_q2d_identities.py",
         "tests/test_example_runner.py",
@@ -400,18 +400,18 @@ def test_change_gate_selects_affected_tests_and_fails_closed() -> None:
 def test_stable_root_api_is_small_lazy_and_resolvable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert set(lmhdx.__all__) == EXPECTED_ROOT_API
-    assert EXPECTED_ROOT_API <= set(dir(lmhdx))
-    assert all(callable(getattr(lmhdx, name)) for name in lmhdx.__all__)
-    assert not [name for name in lmhdx.__all__ if not inspect.getdoc(getattr(lmhdx, name))]
+    assert set(hartmax.__all__) == EXPECTED_ROOT_API
+    assert EXPECTED_ROOT_API <= set(dir(hartmax))
+    assert all(callable(getattr(hartmax, name)) for name in hartmax.__all__)
+    assert not [name for name in hartmax.__all__ if not inspect.getdoc(getattr(hartmax, name))]
     api_reference = Path("docs/reference/api.md").read_text()
-    assert all(f"`{name}`" in api_reference for name in lmhdx.__all__)
+    assert all(f"`{name}`" in api_reference for name in hartmax.__all__)
 
     import jax
 
     updates = []
-    monkeypatch.setattr("lmhdx._programs.jax.config.update", lambda *args: updates.append(args))
-    cache = lmhdx.enable_compilation_cache(
+    monkeypatch.setattr("hartmax._programs.jax.config.update", lambda *args: updates.append(args))
+    cache = hartmax.enable_compilation_cache(
         tmp_path / "jax-cache", min_compile_time_secs=2.0, min_entry_size_bytes=4096, share_across_values=True
     )
     assert cache.is_dir()
@@ -425,17 +425,17 @@ def test_stable_root_api_is_small_lazy_and_resolvable(
 
 
 def test_advanced_api_uses_owning_module() -> None:
-    assert not hasattr(lmhdx, "solve_open_duct")
-    assert not hasattr(lmhdx, "WallLayer") and lmhdx.units.WallLayer
-    assert lmhdx.__version__ == __import__("importlib.metadata").metadata.version("lmhdx")
-    from lmhdx.axial import solve_open_duct
+    assert not hasattr(hartmax, "solve_open_duct")
+    assert not hasattr(hartmax, "WallLayer") and hartmax.units.WallLayer
+    assert hartmax.__version__ == __import__("importlib.metadata").metadata.version("hartmax")
+    from hartmax.axial import solve_open_duct
 
     assert callable(solve_open_duct)
 
 
 def test_unknown_root_attribute_has_standard_error() -> None:
     with pytest.raises(AttributeError, match="not_an_api"):
-        lmhdx.not_an_api
+        hartmax.not_an_api
 
 
 def test_architecture_inventory_ignores_generated_egg_info(
@@ -462,9 +462,9 @@ def test_root_import_is_lazy_and_within_budget() -> None:
 def test_numerical_modules_do_not_import_optional_visualization() -> None:
     code = """
 import sys
-import lmhdx.cli
-import lmhdx.config
-import lmhdx.solver
+import hartmax.cli
+import hartmax.config
+import hartmax.solver
 assert not any(name == 'matplotlib' or name.startswith('matplotlib.') for name in sys.modules)
 assert not any(name == 'PIL' or name.startswith('PIL.') for name in sys.modules)
 """
@@ -474,18 +474,18 @@ assert not any(name == 'PIL' or name.startswith('PIL.') for name in sys.modules)
 def test_wheel_audit_rejects_nonpackage_payload(tmp_path: Path) -> None:
     wheel = tmp_path / "lmx-test.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
-        archive.writestr("lmhdx/__init__.py", "")
-        archive.writestr("lmhdx/py.typed", "")
+        archive.writestr("hartmax/__init__.py", "")
+        archive.writestr("hartmax/py.typed", "")
         archive.writestr("lmx-1.dist-info/METADATA", "")
         archive.writestr("benchmarks/raw.bin", b"large output")
     assert inspect_wheel(wheel)["forbidden_members"] == ["benchmarks/raw.bin"]
-    assert "outside lmhdx/" in architecture_budget_errors(build_inventory(), wheel=wheel)[0]
+    assert "outside hartmax/" in architecture_budget_errors(build_inventory(), wheel=wheel)[0]
 
 
 def test_root_api_is_pep561_marked_and_fully_annotated() -> None:
-    assert (Path("src/lmhdx") / "py.typed").is_file()
-    for name in lmhdx.__all__:
-        value = getattr(lmhdx, name)
+    assert (Path("src/hartmax") / "py.typed").is_file()
+    for name in hartmax.__all__:
+        value = getattr(hartmax, name)
         if not (inspect.isfunction(value) or inspect.isclass(value)):
             continue
         signature = inspect.signature(value)
@@ -510,7 +510,7 @@ def test_sdist_audit_rejects_repository_tests(tmp_path: Path) -> None:
 
 def test_curated_examples_use_submodules_and_linear_scripts_are_editable() -> None:
     inventory = build_inventory()["inventory"]
-    stable = set(lmhdx.__all__)
+    stable = set(hartmax.__all__)
     for item in inventory["curated_examples"]:
         path = Path(item["path"])
         if path.suffix != ".py":
@@ -518,7 +518,7 @@ def test_curated_examples_use_submodules_and_linear_scripts_are_editable() -> No
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
         imports = (
-            node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module == "lmhdx"
+            node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module == "hartmax"
         )
         root_imports = {alias.name for node in imports for alias in node.names}
         assert root_imports <= stable, f"{path} imports unsupported root APIs: {root_imports - stable}"
@@ -571,9 +571,9 @@ def test_curated_examples_declare_user_facing_contracts(tmp_path: Path) -> None:
 
 def test_the_readme_duct_solves_in_a_fresh_process_without_enabling_x64():
     code = """
-import jax, lmhdx
+import jax, hartmax
 assert not jax.config.x64_enabled
-solution = lmhdx.solve(lmhdx.core3d.duct_problem(hartmann=20.0, cells=32, wall_conductance=0.027))
+solution = hartmax.solve(hartmax.core3d.duct_problem(hartmann=20.0, cells=32, wall_conductance=0.027))
 assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 """
     environment = {key: value for key, value in os.environ.items() if key != "JAX_ENABLE_X64"}
@@ -616,8 +616,8 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
     """The 1.x names went in 2.0; only the plan, its log, the ADRs and the migration guide still say them."""
     removed = re.compile(
         r"make_(?:hartmann|shercliff|hunt)_case|solve_fully_developed|CaseSpec|RunConfig"
-        r"|lmhdx\.(?:cases|io|fully_developed|coreflow)\b|load_run_config|write_solution_outputs"
-        r"|hartmann_validation|MagneticFieldSpec|LMHDX_XLA_DEFAULTS"
+        r"|hartmax\.(?:cases|io|fully_developed|coreflow)\b|load_run_config|write_solution_outputs"
+        r"|hartmann_validation|MagneticFieldSpec|HARTMAX_XLA_DEFAULTS"
     )
     allowed = (
         "plan.md",
@@ -643,10 +643,10 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
 def test_gpu_gemm_adds_its_xla_flag_once_and_keeps_the_users(monkeypatch: pytest.MonkeyPatch, caplog):
     flag = "--xla_gpu_enable_triton_gemm=false"
     monkeypatch.delenv("XLA_FLAGS", raising=False)
-    with caplog.at_level("INFO", logger="lmhdx"):
-        lmhdx.configure(gpu_gemm=True)
-        lmhdx.configure(gpu_gemm=True)
+    with caplog.at_level("INFO", logger="hartmax"):
+        hartmax.configure(gpu_gemm=True)
+        hartmax.configure(gpu_gemm=True)
     assert os.environ["XLA_FLAGS"] == flag and caplog.text.count("XLA_FLAGS gained") == 1
     monkeypatch.setenv("XLA_FLAGS", "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false")
-    lmhdx.configure(gpu_gemm=True)
+    hartmax.configure(gpu_gemm=True)
     assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false"

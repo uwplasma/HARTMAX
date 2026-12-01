@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.grid import (
+from hartmax.grid import (
     CENTER,
     FACE,
     POLAR,

@@ -1,14 +1,14 @@
 cff-version: 1.2.0
-message: "If you use LMhdX in published work, cite the software and the benchmark sources used by your case."
-title: "LMhdX: JAX-native inductionless liquid-metal magnetohydrodynamics"
+message: "If you use HARTMAX in published work, cite the software and the benchmark sources used by your case."
+title: "HARTMAX: JAX-native inductionless liquid-metal magnetohydrodynamics"
 type: software
 authors:
   - family-names: Jorge
     given-names: Rogerio
 version: 1.12.0
 date-released: 2026-11-13
-repository-code: "https://github.com/uwplasma/LMhdX"
-url: "https://lmhdx.readthedocs.io/"
+repository-code: "https://github.com/uwplasma/HARTMAX"
+url: "https://hartmax.readthedocs.io/"
 license: MIT
 keywords:
   - magnetohydrodynamics
@@ -17,7 +17,7 @@ keywords:
   - differentiable simulation
   - fusion engineering
 abstract: >-
-  LMhdX solves incompressible, inductionless liquid-metal MHD in fully developed
+  HARTMAX solves incompressible, inductionless liquid-metal MHD in fully developed
   duct cross-sections, periodic quasi-two-dimensional flow, and three-dimensional
   ducts and pipes on a staggered core, including ducts with an inlet and an
   outlet through a field that varies along them. It

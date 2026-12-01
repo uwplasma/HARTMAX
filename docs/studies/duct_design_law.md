@@ -2,7 +2,7 @@
 
 A duct that carries a fixed flow across a strong magnetic field is cheapest to pump when it is deep along the field
 and narrow across it. At a fixed cross-section area one aspect ratio costs least, and a one-line law gives it. This
-page finds that optimum with LMhdX, sizes one blanket duct with it, and screens shapes for a heated duct.
+page finds that optimum with HARTMAX, sizes one blanket duct with it, and screens shapes for a heated duct.
 
 **The law.** Let $a$ be the half-width along the field, $b = \beta a$ the half-width across it, and
 $Ha = B a\sqrt{\sigma/\mu}$. At a fixed flow rate and a fixed cross-section area, the insulated duct of least pumping
@@ -17,7 +17,7 @@ friction law, $\Delta p/L = \mu V Ha / [a^2 (1 - \alpha/(\beta\sqrt{Ha}) - 1/Ha)
 the side layers remove two fifths of the flow, $s^* = 2.5\alpha$, which gives 2.13 with Smolentsev's (2021)
 $\alpha = 0.852$ and 2.06 with the $\alpha = 0.825$ of Müller & Bühler. The optimum's pumping power is 9 % below the
 equal-area square duct's at $Ha^* = 14$, 61 % below at 1,229 and 73 % below at 6,109. Nishio et al. (2025) computed
-the same interior minimum, and their numbers imply $s^* \approx 2.08$. LMhdX adds the finite-$Ha$ values, a check
+the same interior minimum, and their numbers imply $s^* \approx 2.08$. HARTMAX adds the finite-$Ha$ values, a check
 against an independent solver and three-dimensional solves, and the tilted field.
 
 ## Run it
@@ -59,10 +59,10 @@ from dataclasses import replace
 
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-from lmhdx.steady import channel_flow_rate, solve_compiled
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.steady import channel_flow_rate, solve_compiled
 
 enable_x64()
 CELLS, CELLS_IN_LAYER = 48, 6
@@ -212,16 +212,16 @@ The whole workflow is one script, which needs none of the earlier blocks. It tak
 import jax.numpy as jnp
 import numpy as np
 
-import lmhdx
-from lmhdx.core3d import ChannelProblem, zero_velocity
-from lmhdx.steady import channel_flow_rate
-from lmhdx.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid
-from lmhdx.grid import uniform_faces, wall_resolving_faces
-from lmhdx.steady import solve_compiled
-from lmhdx.thermal import ThermalProblem, build_thermal_step, developed_heat, initial_thermal_state
-from lmhdx.thermal import load_attribution, thermal_boundary, validate_developed_inputs, validate_thermal_inputs
+import hartmax
+from hartmax.core3d import ChannelProblem, zero_velocity
+from hartmax.steady import channel_flow_rate
+from hartmax.grid import CENTER, DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid
+from hartmax.grid import uniform_faces, wall_resolving_faces
+from hartmax.steady import solve_compiled
+from hartmax.thermal import ThermalProblem, build_thermal_step, developed_heat, initial_thermal_state
+from hartmax.thermal import load_attribution, thermal_boundary, validate_developed_inputs, validate_thermal_inputs
 
-lmhdx.enable_x64()
+hartmax.enable_x64()
 
 # Pb-17Li at 573 K, held constant: Martelli et al. (2019), Table 1.
 RHO, CP, K, MU, SIGMA = 9838.0, 189.8, 20.40, 2.153e-3, 8.835e5  # kg/m^3, J/(kg K), W/(m K), Pa s, S/m
@@ -579,7 +579,7 @@ The study's own limits:
   each threshold in its own definition. The two reported designs stay feasible under the corrected filter, which does
   not show they stay optimal.
 - The study optimizes the aspect ratio by derivative-free bracketing on rebuilt meshes. Gradients in the design
-  variables come with LMhdX 2.0. A blanket design would add the gross channel pitch, the total heat removal and the
+  variables come with HARTMAX 2.0. A blanket design would add the gross channel pitch, the total heat removal and the
   coverage as constraints.
 
 On LMhdX 1.11.0 the four designs reproduce stage3-v1's results.json exactly. The releases list each asset's SHA-256:

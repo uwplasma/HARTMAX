@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-import lmhdx
+import hartmax
 
 # Inputs: the Hartmann number, the cells across the duct and where the files go.
 OUTPUT_DIR = Path("artifacts/examples/hartmann")
@@ -19,13 +19,13 @@ HARTMANN_NUMBER = 20.0
 CELLS = 24
 
 # Set up the duct (half-width one, unit properties, unit pressure gradient, field along y).
-lmhdx.configure(dtype="float64")
-problem = lmhdx.duct(HARTMANN_NUMBER, CELLS)
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(HARTMANN_NUMBER, CELLS)
 
 # Run: one certified conjugate-gradient solve on the staggered core; the Output writes the record,
 # the ParaView file and the summary.
 print(f"Solving the Hartmann duct at Ha = {HARTMANN_NUMBER:g} on {CELLS} x {CELLS} cells...", flush=True)
-solution = lmhdx.solve(problem, output=lmhdx.Output(str(OUTPUT_DIR)))
+solution = hartmax.solve(problem, output=hartmax.Output(str(OUTPUT_DIR)))
 print(f"  residual {float(solution.residual):.2e}, flow rate {float(solution.flow_rate):.6g}", flush=True)
 
 # Compare the profile along y at the mid-plane z = 0 with 1 - (cosh(Ha y) - 1) / (cosh Ha - 1).

@@ -1,7 +1,7 @@
 """Code verification of the thermal step: manufactured solutions term by term and all at once, against exact fields
 that share none of the step's operators.
 
-Each runs :func:`lmhdx.thermal.build_thermal_step`, the path of a run in time (Mistrangelo's Case 2):
+Each runs :func:`hartmax.thermal.build_thermal_step`, the path of a run in time (Mistrangelo's Case 2):
 
 - :data:`TERMS` holds one manufactured solution per term of the step, with only that term's source besides the time
   derivative and the incompressibility the step always enforces, and ``"coupled"``, every term at once. Units
@@ -24,9 +24,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem, SolidWall, zero_velocity
-from lmhdx.grid import (
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem, SolidWall, zero_velocity
+from hartmax.grid import (
     CENTER,
     NEUMANN,
     PERIODIC,
@@ -36,7 +36,7 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.thermal import (
+from hartmax.thermal import (
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
@@ -351,11 +351,11 @@ def vortex_decay(
     cells_in_layer: int = 12,
     step_rate: float = 0.02,
 ) -> tuple[float, float]:
-    """Return LMhdX's decay rate of ``u_z = U(y) cos(k x)``, ``k = pi/2``, between insulating Hartmann walls and the
+    """Return HARTMAX's decay rate of ``u_z = U(y) cos(k x)``, ``k = pi/2``, between insulating Hartmann walls and the
     exact one of :func:`validation.shercliff.vortex_decay_rate`, in ``sigma B^2/rho``.
 
     Units ``a = rho = sigma = B = 1``, so ``nu = 1/Ha^2`` and ``dt = step_rate``. Walls at ``y = -1, 1`` on
-    :func:`lmhdx.grid.wall_resolving_faces`; periodic ``x`` over one wavelength in ``cells_along`` cells, periodic ``z``
+    :func:`hartmax.grid.wall_resolving_faces`; periodic ``x`` over one wavelength in ``cells_along`` cells, periodic ``z``
     on two. Advection is exactly zero for this flow. The rate is fitted to ``ln E`` over the last half of the decay
     after ``t = 10``, past the Hartmann layers' transient, with ``E = sum u_z^2 dy``.
     """

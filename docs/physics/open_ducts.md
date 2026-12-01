@@ -8,7 +8,7 @@
 
 *(a) The ANL fringe field. (b) The pressure along a duct through it at Ha 20, as the fringe tutorial sets it up. (c) The excess pressure drop of the fringe on the 3-D core against the core-flow model, with TM-228's thin-layer asymptotes dashed. Drawn by `python scripts/make_showcase_figures.py --only fringe`.*
 
-`lmhdx.axial` gives the staggered core an inflow-outflow axis, the first, for a duct that runs through a varying field
+`hartmax.axial` gives the staggered core an inflow-outflow axis, the first, for a duct that runs through a varying field
 such as a magnet's fringe. It solves the inertialess limit or, by marching or Newton's method, the steady flow with
 inertia. `validation/open_pipe.py` does the same for the pipe. The evidence is on
 [Open ducts: the ANL fringe and the ALEX pipe](../validation/open_ducts.md), and the
@@ -19,9 +19,9 @@ inertia. `validation/open_pipe.py` does the same for the pipe. The evidence is o
 
 The conditions are those of HIMAG, FreeMHD, GridapMHD and the 2025 six-code benchmark (plan D26).
 
-- At the inlet the velocity is LMhdX's own fully developed profile at the inlet field, solved on the same
+- At the inlet the velocity is HARTMAX's own fully developed profile at the inlet field, solved on the same
   cross-section and scaled to the imposed flow rate. It is array-valued Dirichlet data on the inlet face
-  (`lmhdx.grid.BoundaryCondition(kind, lower=profile, upper_kind=...)`).
+  (`hartmax.grid.BoundaryCondition(kind, lower=profile, upper_kind=...)`).
 - At the outlet every velocity component has zero axial gradient, and $p=0$.
 - At both ends no normal current flows, so $\partial\varphi/\partial n=(\mathbf u\times\mathbf B)\cdot\mathbf n$.
   Removing the potential's mean fixes its gauge.
@@ -122,7 +122,7 @@ axis.
   averages to the faces. The Lorentz force is minus its adjoint, with Walker's thin wall through the polar
   fast-diagonal factorization (a sheet node per azimuthal mode, which also conducts axially).
 - So the Stokes operator is symmetric and negative definite in the face-volume inner product by construction. The
-  solve is one preconditioned CG, with the fully developed pipe of `lmhdx.pipe.solve_pipe` as the lift and component
+  solve is one preconditioned CG, with the fully developed pipe of `hartmax.pipe.solve_pipe` as the lift and component
   Helmholtz solves as the preconditioner. The polar factorization treats Neumann at both axial ends as singular, as it
   does a periodic axis.
 

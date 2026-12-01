@@ -19,7 +19,7 @@ import json
 import time
 from pathlib import Path
 
-from lmhdx.axial import fringe_duct, pressure_drop, solve_open_duct
+from hartmax.axial import fringe_duct, pressure_drop, solve_open_duct
 
 # Inputs: field, flow, mesh, and outputs. Lengths are in duct half-widths.
 OUTPUT_DIR = Path("artifacts/examples/open_duct_inertia")

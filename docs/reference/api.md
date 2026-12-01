@@ -1,20 +1,20 @@
 # Python API
 
 `enable_x64` explicitly enables JAX float64 arrays process-wide. Call it before
-constructing meshes or tracing functions; importing LMhdX does not change precision.
+constructing meshes or tracing functions; importing HARTMAX does not change precision.
 `enable_x64`, `ChannelProblem` and `Q2DProblem` also set JAX's
 `jax_default_matmul_precision` to `'highest'` when it is unset. Float32 matrix
 products on Ampere GPUs then run in float32 rather than TensorFloat-32, which
 was 3e-4 from float64 on an RTX A4000. A value you set yourself, in
 `jax.config` or through `JAX_DEFAULT_MATMUL_PRECISION`, is kept.
 `Solver(dtype="float32")` or `"float64"` (default) selects the precision of a solve and calls
-`lmhdx.configure`; float32 is qualified only for the tested low-Hartmann cases, not high-Hartmann validation.
+`hartmax.configure`; float32 is qualified only for the tested low-Hartmann cases, not high-Hartmann validation.
 See JAX's [dtype and x64 contract](https://docs.jax.dev/en/latest/101/default_dtypes.html).
 
 ```python
-import lmhdx
+import hartmax
 
-result = lmhdx.solve(lmhdx.duct(2, 32), lmhdx.Solver(dtype="float32"))
+result = hartmax.solve(hartmax.duct(2, 32), hartmax.Solver(dtype="float32"))
 ```
 
 The package root is the small, stable convenience surface. Advanced workflows
@@ -25,16 +25,16 @@ live in the module that owns their concepts.
 | Area | Names |
 |---|---|
 | Problems | `Problem`, `Solver`, `Output`, `solve` |
-| Presets | `duct`, `channel`, `fringe_duct` (`pipe` and `q2d` are in `lmhdx.problem`) |
+| Presets | `duct`, `channel`, `fringe_duct` (`pipe` and `q2d` are in `hartmax.problem`) |
 | Runtime | `configure`, `enable_x64`, `enable_compilation_cache`, `__version__` |
 
-Everything else is imported from its module: `Wall`, `Sides`, `Open`, `Thermal` from `lmhdx.problem`; `Uniform` from
-`lmhdx.fields`; `ChannelProblem`, `duct_problem`, `advance` from `lmhdx.core3d`; `solve_steady_state` from
-`lmhdx.steady`; `make_q2d_case`, `evolve_q2d`, `Q2DProblem` from `lmhdx.q2d`; `WallLayer`, the ratios and the units
-from `lmhdx.units`. The energy budget is in `lmhdx.core3d` and the analytical profiles in `validation/`.
+Everything else is imported from its module: `Wall`, `Sides`, `Open`, `Thermal` from `hartmax.problem`; `Uniform` from
+`hartmax.fields`; `ChannelProblem`, `duct_problem`, `advance` from `hartmax.core3d`; `solve_steady_state` from
+`hartmax.steady`; `make_q2d_case`, `evolve_q2d`, `Q2DProblem` from `hartmax.q2d`; `WallLayer`, the ratios and the units
+from `hartmax.units`. The energy budget is in `hartmax.core3d` and the analytical profiles in `validation/`.
 
 `solve(problem)` accepts a `Problem`, a `Q2D`, a `ThermalProblem`, a `ChannelProblem` or a `Q2DProblem`. A duct with
-an inlet and an outlet is solved by `lmhdx.axial.solve_open_duct`. A pipe with an inlet and an outlet on the polar grid
+an inlet and an outlet is solved by `hartmax.axial.solve_open_duct`. A pipe with an inlet and an outlet on the polar grid
 (`fringe_pipe` of `validation/open_pipe.py`) is solved in the Stokes limit by `solve_open_pipe` there.
 
 `duct_problem(hartmann=..., cells=..., wall_conductance=...)` builds a square
@@ -48,29 +48,29 @@ restart, progress, logging, and timing hooks in their owning modules.
 
 ## Problems, fields and the one verb
 
-`lmhdx.solve(problem, solver=None, output=None, start=None)` runs a `Problem` or a `Q2D`;
+`hartmax.solve(problem, solver=None, output=None, start=None)` runs a `Problem` or a `Q2D`;
 the guide is [Problems, solvers and one verb](../getting_started/problem.md).
-`lmhdx.configure` sets the runtime choices that importing the package leaves alone.
+`hartmax.configure` sets the runtime choices that importing the package leaves alone.
 
 ```{eval-rst}
-.. automodule:: lmhdx.problem
+.. automodule:: hartmax.problem
    :members:
-.. automodule:: lmhdx.fields
+.. automodule:: hartmax.fields
    :members: Uniform, Fringe, Table, Func
-.. automodule:: lmhdx.solver
+.. automodule:: hartmax.solver
    :members:
-.. automodule:: lmhdx.output
+.. automodule:: hartmax.output
    :members: Output, Start, read_record, write_record, write_vtk, write_pvd
-.. automodule:: lmhdx.config
+.. automodule:: hartmax.config
    :members: load, dumps, run, upgrade
-.. autofunction:: lmhdx.configure
-.. autofunction:: lmhdx.grid.axis
+.. autofunction:: hartmax.configure
+.. autofunction:: hartmax.grid.axis
 ```
 
 ## Units and wall models
 
 ```{eval-rst}
-.. automodule:: lmhdx.units
+.. automodule:: hartmax.units
    :members:
    :show-inheritance:
 ```
@@ -78,44 +78,44 @@ the guide is [Problems, solvers and one verb](../getting_started/problem.md).
 ## Ducts with an inlet and an outlet
 
 ```{eval-rst}
-.. automodule:: lmhdx.axial
+.. automodule:: hartmax.axial
    :members:
 ```
 
 ## Heat transport
 
 ```{eval-rst}
-.. automodule:: lmhdx.thermal
+.. automodule:: hartmax.thermal
    :members:
 ```
 
 ## Fast-diagonal Poisson and Helmholtz solvers
 
 ```{eval-rst}
-.. automodule:: lmhdx.poisson
+.. automodule:: hartmax.poisson
    :members:
    :exclude-members: PipeProblem, pipe_grid, pipe_problem, solve_pipe
 ```
 
 ## Fully developed pipe flow
 
-The pipe names remain importable from `lmhdx.poisson`, where they lived in 1.9.
+The pipe names remain importable from `hartmax.poisson`, where they lived in 1.9.
 
 ```{eval-rst}
-.. automodule:: lmhdx.pipe
+.. automodule:: hartmax.pipe
    :members:
 ```
 
 ## Quasi-two-dimensional flow
 
 ```{eval-rst}
-.. automodule:: lmhdx.q2d
+.. automodule:: hartmax.q2d
    :members:
 ```
 
 ## The command line
 
 ```{eval-rst}
-.. automodule:: lmhdx.cli
+.. automodule:: hartmax.cli
    :members:
 ```

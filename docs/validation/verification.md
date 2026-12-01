@@ -1,10 +1,10 @@
 # Code verification
 
-Verification asks whether LMhdX solves its equations correctly. As the mesh refines, the error against a known
+Verification asks whether HARTMAX solves its equations correctly. As the mesh refines, the error against a known
 solution must fall at the scheme's design order. Validation, on the other pages, asks whether those equations describe
 the flow.
 
-This page checks the time step, `lmhdx.thermal.build_thermal_step`, against solutions that share none of its operators:
+This page checks the time step, `hartmax.thermal.build_thermal_step`, against solutions that share none of its operators:
 a manufactured solution for each term and for all of them at once, and the exact decay of a vortex between insulating
 Hartmann walls. **Every term converges at second order in space. The step is first order in time, and
 with the explicit Lorentz force its time error does not grow with the field.**
@@ -84,12 +84,12 @@ collocation. `validation.verification.vortex_decay` runs it at Ha 20 with 48 cel
   onto the velocity's. Each average multiplies a wave by $\cos(k\Delta x/2)$. Case 2's rolls have 7 to 8 cells a
   wavelength.
 
-The same vortex between Case 2's steel walls needs a Hartmann channel with conducting walls, which LMhdX refuses
+The same vortex between Case 2's steel walls needs a Hartmann channel with conducting walls, which HARTMAX refuses
 until plan row H2.9. It returns with that work.
 
 ## Manufactured solutions elsewhere
 
-Other parts of LMhdX have their own, on the pages of the code they check:
+Other parts of HARTMAX have their own, on the pages of the code they check:
 - the thin conducting wall's potential, second order ({ref}`thin and resolved walls <numerics-walls>`);
 - the RK3 projection step on Shatrov and Gerbeth's manufactured flow, order 2.2–2.3
   ({ref}`The IMEX Runge-Kutta step <numerics-rk3>`);

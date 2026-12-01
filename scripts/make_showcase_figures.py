@@ -1,4 +1,4 @@
-"""Regenerate the README gallery assets from the public LMhdX API.
+"""Regenerate the README gallery assets from the public HARTMAX API.
 
 Run ``python scripts/make_showcase_figures.py``. Outputs go to ``docs/_static``:
 a 256^2 quasi-2D turbulence animation and poster, a Hunt-duct Hartmann-number
@@ -30,10 +30,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import Normalize  # noqa: E402
 
-import lmhdx  # noqa: E402
-from lmhdx.axial import open_duct  # noqa: E402
-from lmhdx.core3d import ChannelProblem, duct_problem, zero_velocity  # noqa: E402
-from lmhdx.grid import (  # noqa: E402
+import hartmax  # noqa: E402
+from hartmax.axial import open_duct  # noqa: E402
+from hartmax.core3d import ChannelProblem, duct_problem, zero_velocity  # noqa: E402
+from hartmax.grid import (  # noqa: E402
     CENTER,
     NEUMANN,
     PERIODIC,
@@ -43,8 +43,8 @@ from lmhdx.grid import (  # noqa: E402
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.steady import solve_steady_state  # noqa: E402
-from lmhdx.thermal import (  # noqa: E402
+from hartmax.steady import solve_steady_state  # noqa: E402
+from hartmax.thermal import (  # noqa: E402
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
@@ -68,7 +68,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     phase = np.exp(2j * np.pi * np.asarray(jax.random.uniform(jax.random.PRNGKey(seed), (n, n))))
     vorticity = np.fft.ifftn(amplitude * phase).real
     vorticity *= 4.0 / np.sqrt(np.mean(vorticity**2))
-    problem = lmhdx.q2d.Q2DProblem(
+    problem = hartmax.q2d.Q2DProblem(
         jnp.asarray(vorticity, dtype=jnp.float32),
         length=(length, length),
         viscosity=2.0e-4,
@@ -78,7 +78,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
         history_stride=stride,
         energy_budget_tolerance=5.0e-2,
     )
-    result = lmhdx.solve(problem)
+    result = hartmax.solve(problem)
     frames = np.asarray(result.vorticity_history)
     limit = float(np.percentile(np.abs(frames), 99.5))
     print(
@@ -140,8 +140,8 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     """Hunt duct profiles versus Ha: side-layer jets and their Ha^-1/2 thickness."""
     profiles, maps, peaks = {}, {}, []
     for ha in hartmann_numbers:
-        problem = lmhdx.duct(ha, cells, wall_conductance=0.05)
-        solution = lmhdx.solve(problem)
+        problem = hartmax.duct(ha, cells, wall_conductance=0.05)
+        solution = hartmax.solve(problem)
         faces_y, faces_z = (np.asarray(f) for f in problem.grid.faces[1:])
         y, z = 0.5 * (faces_y[1:] + faces_y[:-1]), 0.5 * (faces_z[1:] + faces_z[:-1])
         field = np.asarray(solution.velocity[0].data[0])
@@ -172,7 +172,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     ax_map.set_aspect("equal")
     fig.colorbar(image, ax=ax_map, shrink=0.85)
     ha_values, distances = (np.array(v) for v in zip(*peaks, strict=True))
-    ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, LMhdX")
+    ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, HARTMAX")
     guide = np.array([15.0, 1500.0])
     ax_scaling.loglog(
         guide,
@@ -195,7 +195,7 @@ def validation_ladder(
 ) -> None:
     """Rows 2-4 of the validation ladder, solved by the staggered core.
 
-    Every curve here is the steady solve of `lmhdx.steady` on a wall-resolving
+    Every curve here is the steady solve of `hartmax.steady` on a wall-resolving
     mesh (conjugate gradients for insulating walls, Newton-Krylov for the
     conducting ones), and every reference is `validation.shercliff`, which
     shares no operator, mesh or solver with the package. The point of the middle
@@ -205,7 +205,7 @@ def validation_ladder(
     from validation.shercliff import duct_flow
 
     # The gates here are parts in a thousand; float32 cannot express them.
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     profiles, errors, refinement = {}, {}, {}
     for hartmann in hartmann_numbers:
         for conductance in conductances:
@@ -245,7 +245,7 @@ def validation_ladder(
     wall = np.logspace(-1.5, 1.2, 60)
     axes[0].semilogx(wall, 1.0 - np.exp(-wall), "--", color="tab:red", lw=1.2, label=r"$1-e^{-\xi}$")
     axes[0].set_xlabel(r"$\xi = (1 + y/a)\,Ha$   (wall distance in layer widths)")
-    axes[0].set_ylabel("u / max u   (lines LMhdX, points spectral)")
+    axes[0].set_ylabel("u / max u   (lines HARTMAX, points spectral)")
     axes[0].set_title("Hartmann layers collapse", fontsize=11)
     axes[0].set_xlim(3.0e-2, 20.0)
     axes[0].legend(frameon=False, loc="lower right")
@@ -268,7 +268,7 @@ def validation_ladder(
 
     counts = np.array(sorted(refinement))
     values = np.array([refinement[count] for count in counts])
-    axes[2].loglog(counts, values, "o-", color="k", label="LMhdX, Ha = 20")
+    axes[2].loglog(counts, values, "o-", color="k", label="HARTMAX, Ha = 20")
     axes[2].loglog(
         counts, values[0] * (counts / counts[0]) ** -2.0, "--", color="tab:red", label="second order"
     )
@@ -280,13 +280,13 @@ def validation_ladder(
 
 
 def _duct_problem(cells: int, hartmann: float, conductance: float):
-    from lmhdx.core3d import duct_problem
+    from hartmax.core3d import duct_problem
 
     return duct_problem(hartmann=hartmann, cells=cells, wall_conductance=conductance)
 
 
 def _steady_duct(problem) -> tuple[float, np.ndarray]:
-    from lmhdx.steady import solve_steady_state
+    from hartmax.steady import solve_steady_state
 
     velocity = solve_steady_state(problem, pseudo_step=1.0e3, linear_restart=600).velocity[0].data
     volumes = np.asarray(problem.grid.cell_volumes())[0]
@@ -302,9 +302,9 @@ def _reference_rate(hartmann: float, conductance: float) -> float:
 
 def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) -> None:
     """A circular pipe across the Hartmann range: core, layers and flow rate."""
-    from lmhdx.pipe import flow_rate, pipe_problem, solve_pipe
+    from hartmax.pipe import flow_rate, pipe_problem, solve_pipe
 
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     profiles, rates, maps = {}, {}, None
     for hartmann in hartmann_numbers:
         problem = pipe_problem(hartmann=hartmann, radial=64, azimuthal=128)
@@ -355,7 +355,7 @@ def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) 
 
     values = np.array([rates[hartmann] for hartmann in hartmann_numbers])
     finite = np.array(hartmann_numbers) > 0.0
-    ax_rate.loglog(np.array(hartmann_numbers)[finite], values[finite], "o-", color="k", label="LMhdX")
+    ax_rate.loglog(np.array(hartmann_numbers)[finite], values[finite], "o-", color="k", label="HARTMAX")
     guide = np.array([10.0, 600.0])
     reference = np.array(hartmann_numbers)[finite][1]
     ax_rate.loglog(
@@ -373,11 +373,11 @@ def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) 
     _save_webp(fig, STATIC / "pipe_flow.webp")
 
 
-# Heat transfer (lmhdx.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
+# Heat transfer (hartmax.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
 # Journal style: STIX type, ticks inside boxed axes, panel letters. The series colors pass a check for
 # color-vision deficiency on adjacent pairs; exact and published references are drawn in ink.
 SERIES, INK, MUTED = ("#2a78d6", "#eb6834", "#1baf7a"), "#1a1a1a", "#6b6a66"
-OPEN = {"mfc": "white", "mew": 1.6}  # open markers for LMhdX over a reference line
+OPEN = {"mfc": "white", "mew": 1.6}  # open markers for HARTMAX over a reference line
 SOLID = {"projection": "3d", "computed_zorder": False}  # 3-D axes painted back to front
 ROW = {"right": 0.985, "top": 0.9, "bottom": 0.14}  # a row of three panels
 PAPER = {
@@ -399,7 +399,7 @@ def thermal_developed() -> None:
     """Developed Nusselt numbers against exact series, Shah & London's fit and the Hartmann closed form."""
     from validation.thermal import h1_series, plate_nusselt, shah_london_h1
 
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     aspects, counts = np.array([1.0, 0.75, 0.5, 1 / 3, 0.25, 1 / 6, 0.125]), np.array([8, 16, 32, 64])
     duct_fields = np.array([0.0, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0])
     plate_fields = np.array([1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 300.0, 1000.0])
@@ -428,14 +428,14 @@ def thermal_developed() -> None:
         rectangles={
             "aspect": aspects,
             "cells": 32,
-            "lmhdx": rectangles,
+            "hartmax": rectangles,
             "series": [h1_series(1, a) for a in aspects],
         },
-        square={"hartmann": duct_fields, "cells": 48, "lmhdx": square},
+        square={"hartmann": duct_fields, "cells": 48, "hartmax": square},
         plates={
             "hartmann": plate_fields,
             "cells": 128,
-            "lmhdx": plates,
+            "hartmax": plates,
             "closed_form": plate_nusselt(plate_fields),
         },
         convergence={"cells": counts, **errors},
@@ -470,7 +470,7 @@ def thermal_developed() -> None:
         axis.plot(alpha, exact, color=INK, lw=1.4, label="Exact double-sine series")
         axis.plot(alpha, fit, "--", color=SERIES[1], lw=1.4, label="Shah & London (1978) fit")
         axis.plot(
-            aspects, rectangles, "o", color=SERIES[0], ms=6.5, label="LMhdX, 32 cells across $b$", **OPEN
+            aspects, rectangles, "o", color=SERIES[0], ms=6.5, label="HARTMAX, 32 cells across $b$", **OPEN
         )
         axis.axhline(140.0 / 17.0, color=MUTED, lw=0.8, ls=":")
         axis.text(0.5, 140 / 17 + 0.08, "Parallel plates, 140/17", ha="center", color=MUTED, size=11.5)
@@ -482,8 +482,10 @@ def thermal_developed() -> None:
         axis = fig.add_subplot(bottom[0])
         line = np.logspace(-1, 3.3, 300)
         axis.semilogx(line, plate_nusselt(line), color=INK, lw=1.4, label="Plates, closed form")
-        axis.semilogx(plate_fields, plates, "s", color=SERIES[1], label="Plates, LMhdX", **OPEN)
-        axis.semilogx(duct_fields[1:], square[1:], "o-", color=SERIES[0], label="Square duct, LMhdX", **OPEN)
+        axis.semilogx(plate_fields, plates, "s", color=SERIES[1], label="Plates, HARTMAX", **OPEN)
+        axis.semilogx(
+            duct_fields[1:], square[1:], "o-", color=SERIES[0], label="Square duct, HARTMAX", **OPEN
+        )
         for value, text in (
             (140 / 17, "Plates, Ha → 0: 140/17"),
             (12.0, "Plates, slug flow: 12"),
@@ -517,7 +519,7 @@ def thermal_entrance(hartmann_numbers: tuple[float, ...] = (0.0, 10.0, 50.0)) ->
     """The thermal entrance of heated Hartmann plates, an open duct against the Graetz eigen-expansion."""
     from validation.thermal import graetz
 
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     with jax.default_device(jax.devices("cpu")[0]):
         cases = {hartmann: _entrance(hartmann) for hartmann in hartmann_numbers}
         long = _entrance(0.0, peclet=1600.0, extent=0.03)  # the expansion leaves out axial conduction
@@ -530,7 +532,7 @@ def thermal_entrance(hartmann_numbers: tuple[float, ...] = (0.0, 10.0, 50.0)) ->
         "entrance",
         nusselt="the plates' local Nu_x (uniform flux, the mean of the two walls), D_h = 4a, x+ = x/(D_h Pe)",
         pe400={"xplus": cases[0.0][0], **{f"Ha {ha:g}": nusselt for ha, (_, nusselt, *_) in cases.items()}},
-        pe1600_ha0={"xplus": long[0], "lmhdx": long[1]},
+        pe1600_ha0={"xplus": long[0], "hartmax": long[1]},
     )
 
     with plt.rc_context(PAPER):
@@ -552,7 +554,7 @@ def thermal_entrance(hartmann_numbers: tuple[float, ...] = (0.0, 10.0, 50.0)) ->
             axis.semilogx(xplus[3::6], nusselt[3::6], marker, color=color, label=f"Ha = {hartmann:g}", **OPEN)
         axis.semilogx(line, graetz(np.inf, line), "--", color=INK, lw=1.1, label="Slug flow, Ha → ∞")
         axis.semilogx([], [], color=MUTED, lw=1.4, label="Eigen-expansion (lines)")
-        axis.semilogx([], [], "o", color=MUTED, label="LMhdX open duct (symbols)", **OPEN)
+        axis.semilogx([], [], "o", color=MUTED, label="HARTMAX open duct (symbols)", **OPEN)
         axis.set(xlim=(1.5e-4, 0.12), ylim=(6, 42), xlabel=r"$x^+ = x/(D_h\,Pe)$", ylabel="Local $Nu_x$")
         axis.set_title("Thermal entrance of heated Hartmann plates")
         axis.legend(loc="upper right")
@@ -575,7 +577,7 @@ def thermal_onset(chandrasekhar_numbers: tuple[float, ...] = (0.0, 10.0, 100.0, 
     """Rayleigh-Benard onset in a vertical field against Chandrasekhar's eigenproblem."""
     from validation.thermal import CHANDRASEKHAR_TABLE, chandrasekhar_onset
 
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     curve = np.array([(q, *chandrasekhar_onset(q)) for q in np.concatenate(([0.0], np.logspace(0, 5, 31)))])
     rows, modes = [], {}
     with jax.default_device(jax.devices("cpu")[0]):
@@ -587,12 +589,12 @@ def thermal_onset(chandrasekhar_numbers: tuple[float, ...] = (0.0, 10.0, 100.0, 
                 onsets.append(0.97 * exact - below * 0.06 * exact / (above - below))
             onsets.append(2.0 * onsets[1] - onsets[0])  # first order in dt
             rows.append((q, exact, k, *onsets))
-            print(f"onset Q {q:g}: Ra_c {exact:.1f}; LMhdX at dt, dt/2, Richardson {np.round(onsets, 1)}")
+            print(f"onset Q {q:g}: Ra_c {exact:.1f}; HARTMAX at dt, dt/2, Richardson {np.round(onsets, 1)}")
     rows = np.array(rows)
     _save_record(
         "thermal_magnetoconvection",
         "onset",
-        columns=["Q", "Ra_c eigenproblem", "a_c", "LMhdX at dt0", "at dt0/2", "Richardson in dt"],
+        columns=["Q", "Ra_c eigenproblem", "a_c", "HARTMAX at dt0", "at dt0/2", "Richardson in dt"],
         dt0="0.05/(Q + Ra_c^(1/2)), the field vertical, along gravity",
         rows=rows,
     )
@@ -606,7 +608,7 @@ def thermal_onset(chandrasekhar_numbers: tuple[float, ...] = (0.0, 10.0, 100.0, 
         axis.plot(strong, np.pi**2 * strong, "--", color=MUTED, lw=1, label=r"$\pi^2 Q$, strong-field limit")
         table = np.transpose(CHANDRASEKHAR_TABLE)
         axis.plot(*table, "D", color=INK, mfc="none", ms=8, label="Chandrasekhar (1961) table")
-        axis.plot(rows[:, 0], rows[:, 5], "o", color=SERIES[0], label="LMhdX")
+        axis.plot(rows[:, 0], rows[:, 5], "o", color=SERIES[0], label="HARTMAX")
         axis.set_xscale("symlog", linthresh=1.0, linscale=0.35)
         axis.set_yscale("log")
         axis.set(xlim=(0, 1.2e5), ylim=(1.2e3, 2e6), xlabel="Chandrasekhar number $Q = Ha^2$")
@@ -643,7 +645,7 @@ def thermal_onset(chandrasekhar_numbers: tuple[float, ...] = (0.0, 10.0, 100.0, 
 
 
 def _roll_rate(cells, layer, *, field=None, q=0.0, re=0.0, ra=2e4, pr=0.02, courant=0.3, damping="implicit"):
-    """A roll's growth rate and phase speed in LMhdX's thermal step, by power iteration (the setting of
+    """A roll's growth rate and phase speed in HARTMAX's thermal step, by power iteration (the setting of
     :func:`validation.thermal.convection_growth_rate`, one wavelength at ``k d`` 3.117, two cells along ``y``). The
     disturbance is averaged along ``y`` at each rescaling: a roll along ``x`` on the two cells, which a field along
     ``x`` leaves undamped, would otherwise overtake the 2-D roll the reference describes."""
@@ -756,7 +758,7 @@ def _cavity(cells: int, rayleigh: float, pr: float = 0.71, stretch: float = 0.0)
 def thermal_buoyancy() -> None:
     """Buoyancy's checks in docs/physics/thermal/convection.md: roll growth rates against the Chebyshev eigenproblem, and de Vahl
     Davis's cavity (1983, his Table). Data only, about 25 minutes on a laptop GPU."""
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     rolls = []
     cases = [dict(cells=n, layer=n) for n in (8, 16, 32)]
     cases += [dict(cells=32, layer=32, field=f, q=100.0) for f in "xz"]
@@ -810,7 +812,7 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
 
     About twelve minutes on a laptop GPU (an RTX 3060, float64): the exact momentum stage iterates by the plates.
     """
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     # Free-fall units, with d, U_ff = sqrt(g beta Delta T d) and rho one; Q = sigma B^2 d^2 / (rho nu).
     field = np.sqrt(chandrasekhar * np.sqrt(prandtl / rayleigh))
     titles = ("No magnetic field", f"Horizontal field,  Q = {chandrasekhar:g}")
@@ -846,7 +848,7 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
 
 def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> None:
     """A duct heated through one side wall from a cold inlet: a Hunt duct's side-layer jet keeps it cool."""
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     cases = {0.0: _heated_duct(0.0, hartmann, peclet), 0.05: _heated_duct(0.05, hartmann, peclet)}
     peaks = {conductance: float(case["wall"][-1].max()) for conductance, case in cases.items()}
     jet, cooler = cases[0.05]["inlet"].max(), 1 - peaks[0.05] / peaks[0.0]
@@ -921,7 +923,7 @@ def _h1(flow, slug: bool = False):
 
 
 def _heated_plates(cells: int, hartmann: float, stretched: bool = True) -> float:
-    """Plates at ``y = +-a`` each taking in a unit flux, carrying LMhdX's own steady Hartmann flow."""
+    """Plates at ``y = +-a`` each taking in a unit flux, carrying HARTMAX's own steady Hartmann flow."""
     across = (
         wall_resolving_faces(cells, -1.0, 1.0, layer_thickness=1 / hartmann, cells_in_layer=6, max_ratio=None)
         if stretched
@@ -941,7 +943,7 @@ def _heated_plates(cells: int, hartmann: float, stretched: bool = True) -> float
 
 
 def _entrance(hartmann: float, peclet: float = 400.0, cells: int = 64, extent: float = 0.12):
-    """Plates heated from an inlet at T = 0, carrying LMhdX's developed Hartmann flow held in an open duct.
+    """Plates heated from an inlet at T = 0, carrying HARTMAX's developed Hartmann flow held in an open duct.
 
     Mean velocity, half gap and rho c_p are one, so ``k = 4/Pe``. Returns x+, the local Nu,
     ``k(T - T_b)/(q a)`` and the cell centres across the gap.
@@ -983,7 +985,7 @@ def _heated_duct(
 
 
 def _held_heat(grid, hartmann, c, walls, k, end, frames=1):
-    """Carry heat from a cold inlet on LMhdX's developed profile, mean velocity one, held in an open duct.
+    """Carry heat from a cold inlet on HARTMAX's developed profile, mean velocity one, held in an open duct.
 
     The field is along y with wall conductance ``c`` on the walls normal to it; ``walls`` are the thermal
     conditions of the two transverse axes and ``k`` the conductivity. Van Leer transport; Joule heat left
@@ -1333,7 +1335,7 @@ def _compact(value):
 
 
 def _save_record(name: str, only: str, **record) -> None:
-    """A figure's inputs and LMhdX results, to six digits, with the command that regenerates both."""
+    """A figure's inputs and HARTMAX results, to six digits, with the command that regenerates both."""
     path = STATIC / "data" / f"{name}.json"
     path.parent.mkdir(exist_ok=True)
     payload = {
@@ -1389,10 +1391,10 @@ def mistrangelo() -> None:
             )
             axis.axvspan(-0.3, 0.3, color="#f9f6ef", zorder=0, lw=0)
             if case == "case1":
-                axis.plot(*entry["M3L1"], color=SERIES[0], lw=1.6, label="LMhdX")
+                axis.plot(*entry["M3L1"], color=SERIES[0], lw=1.6, label="HARTMAX")
             else:
                 for name, color, style in runs:
-                    axis.plot(*entry[name], style, color=color, lw=1.6, label=f"LMhdX, {name}")
+                    axis.plot(*entry[name], style, color=color, lw=1.6, label=f"HARTMAX, {name}")
             axis.set(xlim=(-0.4, 0.5), ylim=limits, xlabel="x (m)", ylabel=label, title=title)
             axis.text(
                 0.0,
@@ -1485,9 +1487,9 @@ def open_ducts() -> None:
     """The open-duct pages' figure: the ANL fringe's field and the pressure along a duct through it (the fringe
     example, solved here in seconds), and the 3-D core's excess against Ha beside the core-flow model, from
     docs/_static/data/open_ducts.json."""
-    from lmhdx.axial import fringe_duct, solve_open_duct, station_pressure
+    from hartmax.axial import fringe_duct, solve_open_duct, station_pressure
 
-    lmhdx.enable_x64()
+    hartmax.enable_x64()
     problem = fringe_duct(hartmann=20.0, wall_conductance=0.02, half_length=3.0, upstream=6.0, downstream=3.0,
                           spacing=0.5, cells=12, cells_in_layer=3, flow_rate=4.0)  # fmt: skip
     centres, means = (np.asarray(v) for v in station_pressure(solve_open_duct(problem).pressure))

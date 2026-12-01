@@ -15,12 +15,12 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
-from lmhdx.ops import divergence
-from lmhdx.steady import solve_steady_state
-from lmhdx.units import (
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_resolving_faces
+from hartmax.ops import divergence
+from hartmax.steady import solve_steady_state
+from hartmax.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
     effective_pinhole_conductance_ratio,

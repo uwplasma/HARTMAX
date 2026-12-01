@@ -32,7 +32,7 @@ def test_portable_duct_tutorials_and_toml_first_run(tmp_path: Path):
     case_path.write_text(
         source.read_text().replace("../artifacts/examples/toml_hartmann", "artifacts/toml_hartmann")
     )
-    subprocess.run([sys.executable, "-m", "lmhdx", case_path], cwd=tmp_path, timeout=30, check=True)
+    subprocess.run([sys.executable, "-m", "hartmax", case_path], cwd=tmp_path, timeout=30, check=True)
     summary = json.loads(next((tmp_path / "artifacts").rglob("hartmann_ha20_toml_summary.json")).read_text())
     assert summary["method"] == "stokes"
     assert summary["residual"] < 1.0e-7
@@ -94,7 +94,7 @@ def test_duct_design_law_example_finds_the_studys_optima(tmp_path: Path):
     subprocess.run([sys.executable, script], cwd=tmp_path, timeout=180, check=True)
     summary = json.loads(next((tmp_path / "artifacts").rglob("duct_design_law_summary.json")).read_text())
 
-    # The Stage 2 study's optima on the same 48/6 cells (uwplasma/LMhdX#216).
+    # The Stage 2 study's optima on the same 48/6 cells (uwplasma/HARTMAX#216).
     law = {row["H"]: row for row in summary["design_law"]}
     assert law[100.0]["beta_star"] == pytest.approx(0.12336, rel=1e-3)
     assert law[300.0]["s_star"] == pytest.approx(2.0887, rel=1e-3)

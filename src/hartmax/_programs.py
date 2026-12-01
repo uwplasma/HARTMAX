@@ -114,7 +114,7 @@ def shape_program(function, *arguments):
 # so a program traced once per shape runs any problem of that shape without tracing it again.
 
 ROOT = ("problem",)
-_TRACE: contextvars.ContextVar = contextvars.ContextVar("lmhdx_problem_trace", default=None)
+_TRACE: contextvars.ContextVar = contextvars.ContextVar("hartmax_problem_trace", default=None)
 
 
 class Unbound(Exception):
@@ -396,7 +396,7 @@ def enable_compilation_cache(
     than loops that reuse one compiled function; the default keeps them embedded.
     """
 
-    target = Path(cache_dir or (Path.home() / ".cache" / "lmhdx" / "jax_compilation"))
+    target = Path(cache_dir or (Path.home() / ".cache" / "hartmax" / "jax_compilation"))
     target.mkdir(parents=True, exist_ok=True)
     jax.config.update("jax_compilation_cache_dir", str(target))
     jax.config.update("jax_persistent_cache_min_entry_size_bytes", min_entry_size_bytes)
@@ -467,7 +467,7 @@ def _code_stamp() -> str:
     stamp = (_STORE_FORMAT, jax.__version__, jaxlib.__version__, device.platform, device.device_kind, flags)
     stamp += (cpu_fingerprint(),)
     digest = hashlib.sha256(repr(stamp).encode() + device.client.platform_version.encode())
-    for package in ("lmhdx", "solvax"):
+    for package in ("hartmax", "solvax"):
         root = Path(importlib.import_module(package).__file__).parent
         for path in sorted(root.rglob("*.py")):
             digest.update(path.relative_to(root).as_posix().encode() + path.read_bytes())
@@ -484,7 +484,7 @@ def _store_path(key, suffix: str) -> Path | None:
         return None
     flags = repr((jax.config.jax_enable_x64, jax.config.jax_default_matmul_precision))
     digest = hashlib.sha256((_code_stamp() + flags).encode() + blob).hexdigest()
-    return Path(directory) / "lmhdx_shapes" / f"{digest}.{suffix}"
+    return Path(directory) / "hartmax_shapes" / f"{digest}.{suffix}"
 
 
 def _skeleton(tree):

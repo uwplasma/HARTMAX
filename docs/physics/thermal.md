@@ -1,6 +1,6 @@
 # Heat transport
 
-LMhdX carries heat through a liquid-metal duct while the metal flows. Heat spreads by conduction and
+HARTMAX carries heat through a liquid-metal duct while the metal flows. Heat spreads by conduction and
 moves with the flow. The electric currents heat the metal (Joule heating), and you can add a heat
 source of your own. Warm metal can rise by buoyancy, and the walls can hold a temperature, pass a
 heat flux, or conduct and store heat themselves.
@@ -64,7 +64,7 @@ conductive flux at its outlet, for example
 `thermal_boundary("temperature", T_in, upper_kind="heat_flux", conductivity=k)`.
 
 A positive `heat_flux` leaves the fluid at both ends. `thermal_boundary` stores it as the Neumann
-derivative that `lmhdx.grid.pad` applies, $q/k$ at the lower end and $-q/k$ at the upper.
+derivative that `hartmax.grid.pad` applies, $q/k$ at the lower end and $-q/k$ at the upper.
 
 ```{warning}
 A heat-flux condition is tied to the conductivity it was built with. After changing
@@ -148,7 +148,7 @@ transport's Courant limit; the Euler step refuses `cfl`. A step that ends non-fi
   cell. `validate_thermal_inputs` refuses a start above `advective_cfl_limit`, 0.8 for upwind (inside
   its derived bound of one) and 0.5 for van Leer (a tested range, not a derived bound). Conduction
   alone has no limit. For an evolving flow the validator checks only the start, so compare the
-  `advective_cfl` that each step reports with the limit, as `lmhdx case.toml` does.
+  `advective_cfl` that each step reports with the limit, as `hartmax case.toml` does.
 - **Buoyancy Courant number.** The step reports `buoyancy_courant` $=\Delta t\sqrt{\beta|\mathbf g|\,G}$,
   with $G$ the largest absolute face-normal gradient on any face. In the Bénard onset (#252) the critical
   Rayleigh number reads 1675.9 near 0.4 and 1675.6 near 0.025, flat to 0.02 % in the step and 1.9 %
@@ -210,7 +210,7 @@ For 1600 differentiated steps on 32 x 16 x 16 cells, one scan takes 418 MiB and 
 **Not included.** Thermal cells under a thin electrical wall (ADR 0009 D36); solid walls in the
 developed duct; solid walls and inflow-outflow axes from TOML (a run from TOML covers closed ducts);
 transport above second order; temperature-dependent properties; a steady solve of the coupled
-equations; and a `ThermalProblem` through `lmhdx.solve` (a `Problem` with `thermal=Thermal(...)`
+equations; and a `ThermalProblem` through `hartmax.solve` (a `Problem` with `thermal=Thermal(...)`
 runs the same step). A closed domain with net heating has no steady temperature. The step's measured
 cost is in [Run a heated duct](../how_to/heated_duct.md).
 

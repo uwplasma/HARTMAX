@@ -18,7 +18,7 @@ every half time unit, and the rate settles to five digits by the third rescaling
 
 The reference is Chandrasekhar's eigenproblem solved by Chebyshev collocation
 (`validation.thermal.chandrasekhar_onset`). It reproduces his tabulated values for $Q\le100$, as
-quoted by Basak & Kumar (2015), to within 0.01 %. On the exact momentum stage, LMhdX's onset does not
+quoted by Basak & Kumar (2015), to within 0.01 %. On the exact momentum stage, HARTMAX's onset does not
 depend on the time step, as $\Delta t_0$ and $\Delta t_0/2$ agree to 0.01 %. It lies 0.2 to 0.8 % below the reference across the
 tenfold rise of $Ra_c$, the error of the 32-cell layer mesh. The tests require the Bénard onset at
 $Q=0$ within 4 % of 1707.76.
@@ -78,8 +78,8 @@ An inflow-outflow duct carries its heat on a held or an evolving flow.
 - **Evolving** (ADR 0009 D37). Build the step without `hold_flow=True`. The flow advances through the
   stage that `axial.solve_open_duct` marches, with its inlet profile carried as a lift and D26's zero
   axial gradient at the outlet. With buoyancy, the outlet holds the hydrostatic pressure of its last
-  layer of cells, so a stratified outlet at rest stays at rest. LMhdX refuses gravity along the
-  open axis. `lmhdx.solve` starts on the steady flow (`start="steady"`) or on the inlet profile. The
+  layer of cells, so a stratified outlet at rest stays at rest. HARTMAX refuses gravity along the
+  open axis. `hartmax.solve` starts on the steady flow (`start="steady"`) or on the inlet profile. The
   step is first order in time. `tests/test_steady.py` measures the outlet's reach upstream, buoyant
   onset, returning flow, and a coupled manufactured solution, second order with van Leer transport.
 - **Returning flow.** Flow returning through the outlet comes from outside the model, so its
@@ -103,7 +103,7 @@ for its balance, not for a Nusselt number.
 **The thermal entrance.** Near the inlet the local Nusselt number falls along the duct toward its
 developed value. The test heats plates with a uniform flux downstream of an inlet at 0, in the held
 developed Hartmann flow with van Leer transport, and compares the local Nusselt number with the
-Graetz eigen-expansion (`validation.thermal.graetz`), which leaves out axial conduction. At $Pe=400$, on 64 cells across and 135 along, LMhdX stays within
+Graetz eigen-expansion (`validation.thermal.graetz`), which leaves out axial conduction. At $Pe=400$, on 64 cells across and 135 along, HARTMAX stays within
 1.3 % beyond $x^+=10^{-3}$ and 0.3 % beyond $10^{-2}$, at Ha 0, 10 and 50. Closer to the inlet the
 difference is axial conduction. At $Pe=1600$ the difference at $x^+=10^{-3}$ drops from 1.3 % to
 0.14 %, while refining the mesh leaves it unchanged.
@@ -131,4 +131,4 @@ flow the response is not affine in the load. In a plug flow with $\lambda=\rho_0
 fraction on 32 cells is 0.788 at $\lambda=5$, against an exact 0.801. The gap is first-order upwind diffusion, at $Pe_h/2 = 0.08$.
 
 The full open-duct text, with the plug-flow orders and the load's derivation, is
-[on the page at main's commit](https://github.com/uwplasma/LMhdX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/thermal.md#an-open-duct).
+[on the page at main's commit](https://github.com/uwplasma/HARTMAX/blob/b97ad3a8525a20502279961d5b4201d158d971e9/docs/physics/thermal.md#an-open-duct).

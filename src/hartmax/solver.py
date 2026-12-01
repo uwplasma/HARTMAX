@@ -1,19 +1,19 @@
 """One verb, ``solve(problem, solver=None, start=None)``, over the kernels that exist.
 
-:func:`solve` reads a :class:`lmhdx.problem.Problem` (or :class:`~lmhdx.problem.Q2D`) and calls
+:func:`solve` reads a :class:`hartmax.problem.Problem` (or :class:`~hartmax.problem.Q2D`) and calls
 the kernel it describes, so a concrete problem gives the older entry point's result bit for bit.
-``method`` maps to the kernels as follows: ``stokes`` is :func:`lmhdx.steady.solve_compiled`
-(:func:`lmhdx.axial.solve_open_duct` on an :class:`~lmhdx.problem.Open` axis,
-:func:`lmhdx.pipe.solve_pipe` on a polar grid), ``newton`` the same with advection on, ``march`` the
-open duct with advection on solved by the RK3 march instead of Newton (:func:`lmhdx.axial.solve_open_duct`), ``euler`` the
-projection step (:func:`lmhdx.core3d.advance`, or :func:`lmhdx.thermal.advance_thermal` with
-``Problem.thermal``), ``rk3`` the same step with the three-stage IMEX scheme (:data:`lmhdx.core3d.RK3`, a
-mechanical run) and ``ifrk4`` :func:`lmhdx.q2d.solve_q2d`. ``auto`` takes ``euler`` if ``steps``
-is given, else ``stokes`` or ``newton``, which on an open duct is ``march`` where :func:`lmhdx.axial.method_for`
+``method`` maps to the kernels as follows: ``stokes`` is :func:`hartmax.steady.solve_compiled`
+(:func:`hartmax.axial.solve_open_duct` on an :class:`~hartmax.problem.Open` axis,
+:func:`hartmax.pipe.solve_pipe` on a polar grid), ``newton`` the same with advection on, ``march`` the
+open duct with advection on solved by the RK3 march instead of Newton (:func:`hartmax.axial.solve_open_duct`), ``euler`` the
+projection step (:func:`hartmax.core3d.advance`, or :func:`hartmax.thermal.advance_thermal` with
+``Problem.thermal``), ``rk3`` the same step with the three-stage IMEX scheme (:data:`hartmax.core3d.RK3`, a
+mechanical run) and ``ifrk4`` :func:`hartmax.q2d.solve_q2d`. ``auto`` takes ``euler`` if ``steps``
+is given, else ``stokes`` or ``newton``, which on an open duct is ``march`` where :func:`hartmax.axial.method_for`
 says it is faster; ``implicit`` is reserved and raises.
 
 An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one chunk without an
-:class:`~lmhdx.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
+:class:`~hartmax.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
 
 :func:`jax.grad` through the leaves of a problem runs the implicit derivative of the steady solve.
 The factorizations are built on the host from the primal values, so :func:`jax.jit` is for the
@@ -78,16 +78,16 @@ class Solver:
     (default the transport scheme's own) or its buoyancy Courant number ``buoyancy_courant_limit`` (default
     none), or when the start's divergence exceeds ``divergence_tolerance``. ``cfl`` makes ``dt`` the largest
     step of a mechanical run and holds each step at that fraction of the scheme's central-transport limit
-    (:func:`lmhdx.core3d.advance`); its ``dt`` is an argument of the compiled run, so a new one does not compile.
+    (:func:`hartmax.core3d.advance`); its ``dt`` is an argument of the compiled run, so a new one does not compile.
     ``statistics`` integrates the plane averages of a mechanical run inside its scan, through every chunk; the
-    solution's ``statistics`` are then their means and covariances (:func:`lmhdx.core3d.turbulence_statistics`).
+    solution's ``statistics`` are then their means and covariances (:func:`hartmax.core3d.turbulence_statistics`).
     The sums start at the run's first step and are plain sums in the state's dtype: use float64 for variances far
     below their mean squared, and note a record written without them cannot be resumed with them. A heated run with
     solid walls refuses them.
     Only an unsteady projection run takes ``cfl``, a heated one under ``rk3`` (its Euler step refuses it), and it is
     held at the smaller of ``cfl`` times the RK3 limit and the heat transport's ``advective_cfl_limit``. Under ``cfl`` the
     log's ``end`` is the latest the run can reach, ``start + steps * dt``. ``magnetic_damping`` is an ``euler`` or
-    ``rk3`` run's Lorentz force (:class:`lmhdx.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
+    ``rk3`` run's Lorentz force (:class:`hartmax.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
     by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2 at ``dt``, so a mechanical
     run under ``cfl`` compiles again for a new ``dt``. Viscosity is implicit in either case.
     """
@@ -129,7 +129,7 @@ class Solver:
 
 
 class Case(NamedTuple):
-    """A problem with its solver, start and output, as :func:`lmhdx.config.load` reads them from a TOML file."""
+    """A problem with its solver, start and output, as :func:`hartmax.config.load` reads them from a TOML file."""
 
     problem: object
     solver: Solver | None = None
@@ -145,8 +145,8 @@ class Solution(NamedTuple):
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct (the body force, or the one that meets ``flow_rate``), ``flow_rate``
     the flux through the first x face, ``residual`` the kernel's residual norm, ``status`` how a marched
-    open duct ended (:data:`lmhdx.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
-    :class:`~lmhdx.output.Output` wrote to ``summary.json`` (None without one).
+    open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
+    :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
 
     fields: dict
@@ -279,7 +279,7 @@ class _Run(NamedTuple):
 
 
 def _header(problem, method: str) -> dict:  # noqa: C901
-    """The log's description of a run, as :meth:`lmhdx.output.StreamingSolverLogger.emit_header` takes it."""
+    """The log's description of a run, as :meth:`hartmax.output.StreamingSolverLogger.emit_header` takes it."""
     mode = "steady" if method in ("stokes", "newton", "march") else "transient"
     if isinstance(problem, Q2D):
         shape = (*problem.initial_vorticity.shape, 1)
@@ -324,7 +324,7 @@ def _drive(run: _Run, problem, solver: Solver, output: Output | None, record: St
     """Take ``solver.steps`` steps in chunks of ``output.every`` (one chunk without an output).
 
     Each chunk is checked against the run's limits before it is written; the first one past them stops the run,
-    which raises :class:`~lmhdx.solver.NumericalFailure` once the rejected state and the summary are written.
+    which raises :class:`~hartmax.solver.NumericalFailure` once the rejected state and the summary are written.
     Returns the end state, the history and the summary (None without an output). The history is that of every chunk
     without an output; with one it is the last chunk's, so that the run's memory does not grow with its length (the
     summary and ``{name}.jsonl`` hold the rest).
@@ -561,7 +561,7 @@ def _heated(
     hold_flow=False,
     scheme=EULER,
 ) -> Solution:
-    """Run a :class:`~lmhdx.thermal.ThermalProblem`, with solid walls or without, in chunks.
+    """Run a :class:`~hartmax.thermal.ThermalProblem`, with solid walls or without, in chunks.
 
     ``subject`` is what a record is the record of (the :class:`Problem`, or the ``ThermalProblem`` itself), and the
     temperature lives on the problem's ``thermal_grid``, the walls' cells included.
@@ -679,23 +679,23 @@ def _written(solution: Solution, problem, solver: Solver, method: str, output: O
 def solve(
     problem: object, solver: Solver | None = None, output: Output | None = None, start: object = None
 ) -> object:
-    """Solve ``problem`` with ``solver``; a :class:`lmhdx.core3d.ChannelProblem` or a :class:`lmhdx.q2d.Q2DProblem` goes to its kernel.
+    """Solve ``problem`` with ``solver``; a :class:`hartmax.core3d.ChannelProblem` or a :class:`hartmax.q2d.Q2DProblem` goes to its kernel.
 
-    A :class:`lmhdx.thermal.ThermalProblem`, which may have solid walls the :class:`Problem` has not, is an
+    A :class:`hartmax.thermal.ThermalProblem`, which may have solid walls the :class:`Problem` has not, is an
     unsteady run at its flow's ``dt`` with Joule heating alone, from rest at zero temperature, the ``"steady"``
-    flow or a given :class:`~lmhdx.thermal.ThermalState`; its temperature is on ``thermal_grid`` and so are the
+    flow or a given :class:`~hartmax.thermal.ThermalState`; its temperature is on ``thermal_grid`` and so are the
     ParaView cells, the velocity zero in a wall. An open duct's flow evolves with it, its rest being the inlet
-    profile carried along the duct and its steady flow :func:`lmhdx.axial.solve_open_duct`'s. A flow that evolves
+    profile carried along the duct and its steady flow :func:`hartmax.axial.solve_open_duct`'s. A flow that evolves
     gives its pressure, as a mechanical run does; a held flow does not.
 
     ``start`` is the initial state of an unsteady run: for a thermal run ``None`` (rest, at the
     problem's initial temperature), ``"steady"`` (the steady flow, temperature at rest) or a
-    :class:`lmhdx.thermal.ThermalState`; for a mechanical run a velocity or ``None``; for either
-    the path of a record, or a :class:`~lmhdx.output.Start`, which resumes the run that wrote it (bit for bit)
+    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity or ``None``; for either
+    the path of a record, or a :class:`~hartmax.output.Start`, which resumes the run that wrote it (bit for bit)
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.
 
-    With an :class:`~lmhdx.output.Output` the run writes its files (``Solution.summary`` is the summary); a
+    With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
     steady solve writes its fields once. Without one it does no I/O and ``jax.jit``, ``grad`` and ``vmap``
     apply as before.
     """

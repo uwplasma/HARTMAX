@@ -1,4 +1,4 @@
-"""FreeMHD and LMhdX on the ALEX B2 fringing-field duct, with provenance.
+"""FreeMHD and HARTMAX on the ALEX B2 fringing-field duct, with provenance.
 
 ``python -m validation.freemhd --output DIR`` writes the pinned FreeMHD B2
 input, checks the FreeMHD source snapshot against
@@ -9,11 +9,11 @@ stops after materializing and hashing the inputs, without Docker.
 
 The two sides are not the same state. FreeMHD runs the frozen two-update
 transient harness smoke from a uniform plug (Ha 2900, N 540, a 5x5 grid);
-LMhdX solves the steady inertialess core flow (TM-228, the ``N -> infinity``
+HARTMAX solves the steady inertialess core flow (TM-228, the ``N -> infinity``
 limit). Each side is gated only on its own execution: FreeMHD on the
-``[harness_smoke_execution]`` limits that apply to it, LMhdX on a finite
+``[harness_smoke_execution]`` limits that apply to it, HARTMAX on a finite
 solution, on flooring only where the tabulated field is below ``1/beta_max``
-and on a constant axial flux. The cross-code pressure difference and LMhdX
+and on a constant axial flux. The cross-code pressure difference and HARTMAX
 against the ALEX ``pressure_observable`` column are reported, not gated; the
 gated experimental comparison belongs to the steady 3-D solver.
 
@@ -42,7 +42,7 @@ from pathlib import Path, PurePosixPath
 
 import numpy as np
 
-_DATA = Path(__file__).resolve().parents[1] / "src" / "lmhdx" / "data" / "benchmarks"
+_DATA = Path(__file__).resolve().parents[1] / "src" / "hartmax" / "data" / "benchmarks"
 SPEC = _DATA / "specs" / "alex-b2-square.toml"
 REFERENCE = _DATA / "references" / "alex-b2-square.csv"
 CASE_ID = "B2-fringing-square"
@@ -361,7 +361,7 @@ def run_freemhd(input_dir: Path, output_dir: Path, image: str, nproc: int, timeo
     """Run the case in the pinned image; copy the log, controls and function-object tables out."""
 
     output_dir.mkdir(parents=True)
-    container = f"lmhdx-b2-{os.getpid()}-{time.time_ns()}"
+    container = f"hartmax-b2-{os.getpid()}-{time.time_ns()}"
     shell = f"""
 source /usr/lib/openfoam/openfoam2206/etc/bashrc
 set -euo pipefail
@@ -519,8 +519,8 @@ def core_flow_failures(observed: dict[str, object]) -> list[str]:
     return [gate for gate, ok in passed.items() if not ok]
 
 
-def _difference(lmhdx: dict, x_ref, reference) -> dict[str, float]:
-    delta = np.interp(x_ref, lmhdx["x_over_L"], lmhdx["pressure_observable"]) - np.asarray(reference)
+def _difference(hartmax: dict, x_ref, reference) -> dict[str, float]:
+    delta = np.interp(x_ref, hartmax["x_over_L"], hartmax["pressure_observable"]) - np.asarray(reference)
     return {"rms": float(np.sqrt(np.mean(delta**2))), "linf": float(np.max(np.abs(delta)))}
 
 
@@ -529,7 +529,7 @@ def run(args: argparse.Namespace) -> int:
     root.mkdir(parents=True, exist_ok=False)
     limits = load_spec()["harness_smoke_execution"]
     artifacts = {"spec": artifact_sha256(SPEC), "reference": artifact_sha256(REFERENCE)}
-    artifacts["lmhdx_coreflow"] = artifact_sha256(Path(__file__).with_name("coreflow.py"))
+    artifacts["hartmax_coreflow"] = artifact_sha256(Path(__file__).with_name("coreflow.py"))
     artifacts["freemhd_input"] = materialize_freemhd_input(root / "freemhd_input")
     skeleton = args.freemhd_install_dir / "cases" / "hunt_demo"
     if skeleton.is_dir():
@@ -546,8 +546,8 @@ def run(args: argparse.Namespace) -> int:
         (root / "preflight.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
         print(json.dumps(record, indent=2, sort_keys=True))
         return 0
-    lmhdx = solve_core_flow()
-    lmhdx["failures"] = core_flow_failures(lmhdx)
+    hartmax = solve_core_flow()
+    hartmax["failures"] = core_flow_failures(hartmax)
     seconds = run_freemhd(
         root / "freemhd_input", root / "freemhd_output", args.freemhd_image, args.nproc, args.timeout
     )
@@ -562,16 +562,20 @@ def run(args: argparse.Namespace) -> int:
     reference = load_reference()
     record |= {
         "freemhd": freemhd,
-        "lmhdx": lmhdx,
+        "hartmax": hartmax,
         "reported_not_gated": {
-            "lmhdx_minus_freemhd": _difference(lmhdx, freemhd["x_over_L"], freemhd["pressure_observable"]),
-            "lmhdx_minus_alex": _difference(lmhdx, reference["x_over_L"], reference["pressure_observable"]),
-            "reason": "FreeMHD is a two-update transient smoke from a plug; LMhdX is the steady inertialess core flow.",
+            "hartmax_minus_freemhd": _difference(
+                hartmax, freemhd["x_over_L"], freemhd["pressure_observable"]
+            ),
+            "hartmax_minus_alex": _difference(
+                hartmax, reference["x_over_L"], reference["pressure_observable"]
+            ),
+            "reason": "FreeMHD is a two-update transient smoke from a plug; HARTMAX is the steady inertialess core flow.",
         },
-        "execution_pass": not (lmhdx["failures"] or freemhd["failures"]),
+        "execution_pass": not (hartmax["failures"] or freemhd["failures"]),
     }
     (root / "record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-    failures = {"lmhdx": lmhdx["failures"], "freemhd": freemhd["failures"]}
+    failures = {"hartmax": hartmax["failures"], "freemhd": freemhd["failures"]}
     print(json.dumps({"failures": failures, "reported_not_gated": record["reported_not_gated"]}, indent=2))
     return 0 if record["execution_pass"] else 2
 
@@ -581,10 +585,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--preflight", action="store_true", help="materialize and hash the inputs; no Docker")
     parser.add_argument(
-        "--freemhd-image", default=os.environ.get("LMHDX_FREEMHD_IMAGE", "freemhd-install:latest")
+        "--freemhd-image", default=os.environ.get("HARTMAX_FREEMHD_IMAGE", "freemhd-install:latest")
     )
     for flag, default in (("install-dir", "freemhd_install"), ("source-repo", "lmx_external_codes/FreeMHD")):
-        variable = "LMHDX_FREEMHD_" + flag.upper().replace("-", "_")
+        variable = "HARTMAX_FREEMHD_" + flag.upper().replace("-", "_")
         parser.add_argument(f"--freemhd-{flag}", type=Path, default=Path(os.environ.get(variable, default)))
     parser.add_argument("--nproc", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=1200.0)

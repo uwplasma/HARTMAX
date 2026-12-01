@@ -1,6 +1,6 @@
 # FreeMHD comparison
 
-This page explains how LMhdX runs beside FreeMHD, an independent liquid-metal
+This page explains how HARTMAX runs beside FreeMHD, an independent liquid-metal
 MHD code built on OpenFOAM, on the ALEX B2 square duct in a fringing field.
 Each code passes or fails on its own checks. Their pressure difference is
 reported, not gated, because the two runs do not compute the same state.
@@ -11,7 +11,7 @@ To write and hash the inputs without Docker:
 python -m validation.freemhd --preflight --output artifacts/freemhd-b2
 ```
 
-FreeMHD is an external validator, not an LMhdX runtime dependency. One module,
+FreeMHD is an external validator, not an HARTMAX runtime dependency. One module,
 `validation/freemhd.py`, holds the whole comparison:
 
 1. it writes the FreeMHD B2 input: the block mesh, the foam dictionaries, the
@@ -29,15 +29,15 @@ FreeMHD is an external validator, not an LMhdX runtime dependency. One module,
 ## What is compared
 
 FreeMHD runs the frozen two-update transient smoke test from a uniform plug on
-a 5 x 5 grid, and LMhdX gives the steady inertialess core flow. So the
-cross-code pressure difference is reported, not gated, and so is LMhdX against
+a 5 x 5 grid, and HARTMAX gives the steady inertialess core flow. So the
+cross-code pressure difference is reported, not gated, and so is HARTMAX against
 the ALEX `pressure_observable` column. Each code passes or fails on its own
 gates:
 
 - FreeMHD must meet the `[harness_smoke_execution]` limits on step count, time
   step, Courant number, mass, current and interface-current balance, and
   interface current activity, and its log must have no fatal markers;
-- LMhdX must give a finite solution, floor `beta = 1/B` only where the
+- HARTMAX must give a finite solution, floor `beta = 1/B` only where the
   tabulated field is below `1/beta_max`, and keep the axial flux constant along
   the duct to a relative spread of `1e-4`. The CSV field is zero for
   `x/L >= 7.5`.
@@ -45,7 +45,7 @@ gates:
 The observable is the side-wall tap (`y = 0`, `|z| = 1`) minus the top tap
 (`y = a`, `z = 0`), in units `sigma U B0^2 L`, minus its mean over the plateau
 `x/L <= -7.5` or `x/L >= 5`. The core pressure is constant along field lines,
-so LMhdX takes the side tap at the first `z` cell centre and the top tap at the
+so HARTMAX takes the side tap at the first `z` cell centre and the top tap at the
 last one.
 
 ## Running it

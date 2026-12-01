@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import lmhdx
+import hartmax
 
 # Inputs: field, wall conductance ratio c = sigma_w t_w / (sigma a), cells and the target throughput.
 OUTPUT_DIR = Path("artifacts/examples/hunt")
@@ -19,14 +19,14 @@ TARGET_FLOW_RATE = 0.05
 DUCT_LENGTH = 2.5  # Fully developed segment length, not a complete blanket.
 
 # Set up the duct: the problem is linear, so a flow rate sets the drive exactly, Q = G * drive.
-lmhdx.configure(dtype="float64")
-problem = lmhdx.duct(
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(
     HARTMANN_NUMBER, CELLS, wall_conductance=WALL_CONDUCTANCE_RATIO, flow_rate=TARGET_FLOW_RATE
 )
 
 # Run: one certified conjugate-gradient solve; the flow check tests that the drive meets the target.
 print(f"Solving the Hunt duct at Ha = {HARTMANN_NUMBER:g}, c = {WALL_CONDUCTANCE_RATIO:g}...", flush=True)
-solution = lmhdx.solve(problem, output=lmhdx.Output(str(OUTPUT_DIR)))
+solution = hartmax.solve(problem, output=hartmax.Output(str(OUTPUT_DIR)))
 drive, flow_rate = float(solution.pressure_gradient), float(solution.flow_rate)
 conductance = flow_rate / drive
 flow_error = abs(flow_rate - TARGET_FLOW_RATE) / TARGET_FLOW_RATE

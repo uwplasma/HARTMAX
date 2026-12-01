@@ -1,7 +1,7 @@
 (numerics-time)=
 # Time stepping
 
-`lmhdx.core3d` advances the three-dimensional flow by a projection step, by implicit Euler or by a three-stage IMEX
+`hartmax.core3d` advances the three-dimensional flow by a projection step, by implicit Euler or by a three-stage IMEX
 Runge-Kutta scheme. The same step marches an open duct to its steady state and carries the heat transport's velocity.
 [Code verification](../../validation/verification.md) checks its time accuracy with the field on.
 
@@ -107,7 +107,7 @@ Steady solves and the open-duct march keep the shift.
 (numerics-trajectory)=
 ## Running the step as one compiled trajectory
 
-`lmhdx.core3d` compiles a whole run with `jax.lax.scan`, so the device runs ahead instead of waiting for the host
+`hartmax.core3d` compiles a whole run with `jax.lax.scan`, so the device runs ahead instead of waiting for the host
 every step. On a laptop CPU, 200 steps of a 4x16x16 duct take 3.58 s through a host loop and 0.44 s through the scan.
 `jax.checkpoint` wraps the step body, so reverse mode keeps one state per step and recomputes each step's interior.
 Diagnostics come out as scan outputs, so a run reports its divergence residual and kinetic-energy history without

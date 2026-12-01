@@ -126,7 +126,7 @@
         "smolentsev-vv",
         "freemhd"
       ],
-      "spec_path": "lmhdx/data/benchmarks/specs/alex-b1-pipe.toml",
+      "spec_path": "hartmax/data/benchmarks/specs/alex-b1-pipe.toml",
       "status": "specification-frozen; solver lane at tag lmx-b2-lane-v1",
       "tests": [],
       "tier": "B",
@@ -152,7 +152,7 @@
         "smolentsev-vv",
         "freemhd"
       ],
-      "spec_path": "lmhdx/data/benchmarks/specs/alex-b2-square.toml",
+      "spec_path": "hartmax/data/benchmarks/specs/alex-b2-square.toml",
       "status": "specification-frozen",
       "tests": [
         "tests/test_freemhd.py"
@@ -187,7 +187,7 @@
         "mistrangelo2025-case1",
         "mistrangelo2025-case2"
       ],
-      "spec_path": "lmhdx/data/benchmarks/specs/mistrangelo2025.toml",
+      "spec_path": "hartmax/data/benchmarks/specs/mistrangelo2025.toml",
       "status": "specification-frozen",
       "tests": [
         "tests/test_steady.py::test_the_magnetoconvection_specification_reproduces_its_printed_numbers",
@@ -220,7 +220,7 @@
       "availability": "repository",
       "id": "samper-table-i",
       "kind": "reference_data",
-      "path": "lmhdx/data/benchmarks/references/samper-table-i.toml",
+      "path": "hartmax/data/benchmarks/references/samper-table-i.toml",
       "sha256": "8140a5a19438baea503112be6247c4394fea0c4c7ce0f4bd75a81e74bc664105",
       "title": "High-Hartmann-number reference flow rates"
     },
@@ -262,7 +262,7 @@
       "availability": "repository",
       "id": "bluck2015-shercliff-nusselt",
       "kind": "reference_data",
-      "path": "lmhdx/data/benchmarks/references/bluck2015-shercliff-nusselt.json",
+      "path": "hartmax/data/benchmarks/references/bluck2015-shercliff-nusselt.json",
       "sha256": "6ad48ae86febca1b1ad10345372f71fd99e19debb12d9521d615cda64d4cf80d",
       "title": "Bluck et al. 2015, Figs. 4 and 6: the square duct's H1 and H2 Nusselt numbers, read from the vector paths"
     },
@@ -302,36 +302,36 @@
     {
       "availability": "repository",
       "digitizer": "scripts/digitize_mistrangelo.py",
-      "digitizer_sha256": "41111d5be7fb9a85f0e7d48863a4a7f5568a4d9e6da17ae1693e0672479d150e",
+      "digitizer_sha256": "eaec89580ccf9c09432ea4fdd4cf2842677792d0cdd4fe0ae82eb818d800fca1",
       "extracted": "2026-10-20, from the PDF of mistrangelo-2025 (its DOI and SHA-256 above) with pymupdf Document.extract_image(xref); each image's SHA-256 is in its record",
       "extraction": {
         "asset": "mistrangelo2025-case1-extraction.zip",
         "contents": "the 14 figure images, unmodified (CC BY 4.0, with the paper's attribution), and mistrangelo2025-case1-curves.json: every code's curve, one value per pixel column with nothing decimated, with each figure's calibration and image SHA-256",
         "curves_sha256": "7ad4329c357847afb147526290bba2a8967ae50a6eece12f6d239d676e64415c",
-        "release": "https://github.com/uwplasma/LMhdX/releases/tag/mistrangelo2025-references",
+        "release": "https://github.com/uwplasma/HARTMAX/releases/tag/mistrangelo2025-references",
         "sha256": "3c940a2a697735020f4b8247cce583d9e77c834fc2e6070b9d5da6ecd2beb822"
       },
       "id": "mistrangelo2025-case1",
       "kind": "reference_data",
-      "path": "lmhdx/data/benchmarks/references/mistrangelo2025-case1.json",
+      "path": "hartmax/data/benchmarks/references/mistrangelo2025-case1.json",
       "sha256": "32f7493c3e3fe8e3a0af2833d57dc99f37de66757370cdd7e1d1ad29f79787f7",
       "title": "Mistrangelo et al. 2025, Case 1: figures digitized by scripts/digitize_mistrangelo.py"
     },
     {
       "availability": "repository",
       "digitizer": "scripts/digitize_mistrangelo.py",
-      "digitizer_sha256": "41111d5be7fb9a85f0e7d48863a4a7f5568a4d9e6da17ae1693e0672479d150e",
+      "digitizer_sha256": "eaec89580ccf9c09432ea4fdd4cf2842677792d0cdd4fe0ae82eb818d800fca1",
       "extracted": "2026-10-20, from the PDF of mistrangelo-2025 (its DOI and SHA-256 above) with pymupdf Document.extract_image(xref); each image's SHA-256 is in its record",
       "extraction": {
         "asset": "mistrangelo2025-case2-extraction.zip",
         "contents": "the 13 figure images, unmodified (CC BY 4.0, with the paper's attribution), and mistrangelo2025-case2-curves.json: every code's curve, one value per pixel column with nothing decimated, with each figure's calibration and image SHA-256",
         "curves_sha256": "dc3aa29d1ce75fbf40520e3b41f6a186839aafbbe1e89e8d9be6f1fd09519806",
-        "release": "https://github.com/uwplasma/LMhdX/releases/tag/mistrangelo2025-references",
+        "release": "https://github.com/uwplasma/HARTMAX/releases/tag/mistrangelo2025-references",
         "sha256": "fb9c424d5e8487968952c6146b3eecad5edff5f06058ef65b3d7c2f1d739cd8a"
       },
       "id": "mistrangelo2025-case2",
       "kind": "reference_data",
-      "path": "lmhdx/data/benchmarks/references/mistrangelo2025-case2.json",
+      "path": "hartmax/data/benchmarks/references/mistrangelo2025-case2.json",
       "sha256": "37e92840f370468fbd5a295d2ff742d0c833c8e061e19c3bfe6f52c66984bf04",
       "title": "Mistrangelo et al. 2025, Case 2: figures digitized by scripts/digitize_mistrangelo.py"
     }

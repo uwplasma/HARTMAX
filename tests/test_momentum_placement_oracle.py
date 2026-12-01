@@ -10,7 +10,7 @@ produce and compares them on the properties a projection method depends on:
 * the discrete adjoint identity between gradient and divergence, because a
   projection is only idempotent when it holds;
 * symmetry under the cell volumes, because it decides whether the direct
-  factorization of :mod:`lmhdx.poisson` applies at all, and whether the adjoint
+  factorization of :mod:`hartmax.poisson` applies at all, and whether the adjoint
   solve of a derivative can reuse the forward factorization;
 * the discrete energy identity of the projection, which holds only when the
   projection is orthogonal.
@@ -24,9 +24,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.grid import CENTER, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
-from lmhdx.ops import cell_inner_product, divergence, face_gradient, face_inner_product
-from lmhdx.poisson import fast_diagonal_poisson
+from hartmax.grid import CENTER, NEUMANN, BoundaryCondition, Field, Grid, uniform_faces
+from hartmax.ops import cell_inner_product, divergence, face_gradient, face_inner_product
+from hartmax.poisson import fast_diagonal_poisson
 
 pytestmark = pytest.mark.unit
 
@@ -35,7 +35,7 @@ ORACLE = Grid(*(uniform_faces(8, 0.0, 1.0) for _ in range(3)))
 
 
 def _staggered_pressure_operator(grid: Grid) -> np.ndarray:
-    """Assemble divergence-of-gradient with the staggered operators of :mod:`lmhdx.ops`."""
+    """Assemble divergence-of-gradient with the staggered operators of :mod:`hartmax.ops`."""
     size = int(np.prod(grid.shape))
     columns = []
     for index in range(size):
@@ -124,7 +124,7 @@ def test_staggered_gradient_and_divergence_are_adjoint_while_collocated_is_not()
 
 
 def test_staggered_operator_is_symmetric_under_the_cell_volumes():
-    """Symmetry is what lets :mod:`lmhdx.poisson` factorize the operator directly."""
+    """Symmetry is what lets :mod:`hartmax.poisson` factorize the operator directly."""
     grid = ORACLE
     operator = _staggered_pressure_operator(grid)
     volumes = grid.cell_volumes().reshape(-1)

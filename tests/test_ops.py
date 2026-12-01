@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from lmhdx.core3d import (
+from hartmax.core3d import (
     ChannelProblem,
     SolidWall,
     conjugate_grid,
@@ -17,7 +17,7 @@ from lmhdx.core3d import (
     velocity_offset,
     zero_velocity,
 )
-from lmhdx.grid import (
+from hartmax.grid import (
     CENTER,
     DIRICHLET,
     FACE,
@@ -33,7 +33,7 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.ops import (
+from hartmax.ops import (
     _face_value,
     _lower_weight,
     advective_step_limit,
@@ -50,8 +50,8 @@ from lmhdx.ops import (
     outgoing_rate,
     staggered_laplacian,
 )
-from lmhdx.poisson import fast_diagonal_helmholtz, variable_helmholtz
-from lmhdx.thermal import (
+from hartmax.poisson import fast_diagonal_helmholtz, variable_helmholtz
+from hartmax.thermal import (
     ThermalProblem,
     _buoyancy,
     _joule_heating,
@@ -407,7 +407,7 @@ def test_the_staggered_laplacian_carries_the_polar_metric():
 
 def test_the_fast_diagonalization_assembly_refuses_a_polar_grid():
     """The `1/r^2` azimuthal term does not separate; `fast_diagonal_polar_poisson` does it instead."""
-    from lmhdx.poisson import assemble_axis_laplacian
+    from hartmax.poisson import assemble_axis_laplacian
 
     with pytest.raises(ValueError, match="fast diagonalization assumes"):
         assemble_axis_laplacian(_polar(4, 8), 0, BoundaryCondition(DIRICHLET))
@@ -716,7 +716,7 @@ def test_the_channel_rejects_an_unknown_advection_choice():
 @pytest.mark.parametrize("advection", ["central", "limited"])
 def test_a_step_with_transport_stays_divergence_free(advection):
     """Transport enters the predictor, so the projection still has to clean up after it."""
-    from lmhdx.ops import divergence
+    from hartmax.ops import divergence
 
     problem = _channel(advection)
     velocity = zero_velocity(problem)
@@ -1151,7 +1151,7 @@ def test_upwind_transport_makes_no_new_extremum_at_courant_0_8():
 def test_the_van_leer_face_value_is_exact_for_a_linear_temperature_on_a_stretched_grid():
     """``T = 2 + 3 y`` across the tanh-stretched walls: every face whose two neighbouring faces are interior reads
     ``2 + 3 y_f`` from either side, to 1e-12; the physical distances make the slopes exact."""
-    from lmhdx.thermal import _limited
+    from hartmax.thermal import _limited
 
     problem = dataclasses.replace(_thermal(STRETCHED, (WRAP, INSULATED, INSULATED)), advection="van_leer")
     y = np.asarray(STRETCHED.centers[1])
@@ -1227,7 +1227,7 @@ def test_the_limited_face_value_differentiates_where_it_is_smooth():
     the directional derivative matches central differences to 1e-7. The face value is only piecewise smooth, with
     kinks where a slope vanishes or changes sign and where the value is held between its cells; the transport has
     one more, where a face velocity changes sign."""
-    from lmhdx.thermal import _limited
+    from hartmax.thermal import _limited
 
     problem = dataclasses.replace(_thermal(STRETCHED, (WRAP, INSULATED, INSULATED)), advection="van_leer")
 
@@ -1608,7 +1608,7 @@ def test_without_a_shift_one_material_is_the_singular_fast_diagonal_inverse():
     so the solve adds ``a V (V . x)/sum V`` and removes the volume mean after. A compatible right-hand side gives the
     fast-diagonal Poisson inverse, in one iteration for one material, with zero mean. One with a net source is
     refused, NaN, rather than absorbed by the gauge, and ``defect`` reports the mean that would have been removed."""
-    from lmhdx.poisson import fast_diagonal_poisson
+    from hartmax.poisson import fast_diagonal_poisson
 
     charge = variable_helmholtz(STRETCHED, (WRAP, WALL, WALL), 2.0, None, 1.0)
     rhs = jnp.asarray(np.random.default_rng(7).standard_normal(STRETCHED.shape))
@@ -1686,9 +1686,9 @@ def test_a_float32_fast_diagonal_helmholtz_stays_definite_at_a_large_coefficient
 
     code = """
 import numpy as np
-from lmhdx.core3d import SolidWall, conjugate_grid
-from lmhdx.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, tanh_faces, uniform_faces
-from lmhdx.poisson import variable_helmholtz
+from hartmax.core3d import SolidWall, conjugate_grid
+from hartmax.grid import NEUMANN, PERIODIC, BoundaryCondition, Grid, tanh_faces, uniform_faces
+from hartmax.poisson import variable_helmholtz
 fluid = Grid(uniform_faces(2, 0.0, 1.0), *(tanh_faces(24, -1.0, 1.0, 2.0) for _ in range(2)))
 wall = SolidWall(2.0 / 23.0, 4, 18.3, 4.27)
 walled = conjugate_grid(fluid, ((None, None), (wall, wall), (wall, wall)))

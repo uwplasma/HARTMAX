@@ -17,11 +17,11 @@ from pathlib import Path
 import jax.numpy as jnp
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.axial import axial_faces, open_duct
-from lmhdx.core3d import ChannelProblem, SolidWall, face_currents, velocity_offset, zero_velocity
-from lmhdx.grid import PERIODIC, BoundaryCondition, Field, Grid, wall_resolving_faces
-from lmhdx.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
+from hartmax import enable_x64
+from hartmax.axial import axial_faces, open_duct
+from hartmax.core3d import ChannelProblem, SolidWall, face_currents, velocity_offset, zero_velocity
+from hartmax.grid import PERIODIC, BoundaryCondition, Field, Grid, wall_resolving_faces
+from hartmax.thermal import ThermalProblem, initial_thermal_state, thermal_boundary
 from validation.mistrangelo import (
     REFERENCES,
     REFERENCES_CASE2,
@@ -80,7 +80,7 @@ def case1(
     outer bottom surface takes ``q''`` over ``|x| <= 0.3`` m and its full outer width. The axial mesh has
     ``spacing`` over ``core`` and grows into the buffers out to ``span``; ``edge_spacing`` refines it toward the
     heated zone's two ends (:func:`edge_faces`). No Joule heat. ``case`` names the specification's case whose ``u0``
-    and ``q''`` it takes (:func:`case2`). ``magnetic_damping`` is the flow's (:class:`lmhdx.core3d.ChannelProblem`):
+    and ``q''`` it takes (:func:`case2`). ``magnetic_damping`` is the flow's (:class:`hartmax.core3d.ChannelProblem`):
     the campaigns of 5.4e and 5.4f ran ``"implicit"``. Returns the problem and its start.
     """
     enable_x64()
@@ -309,7 +309,7 @@ def case1_gate(runs: dict, references: Path = REFERENCES) -> dict:
     :func:`case1_observables`, for M1L1, M2L1, M3L1, M1L2, M2L2, ``M1L1-dt2`` and ``M1L1-tol``. At each of a gated
     figure's band points that every run covers, in the plotted coordinate (decades on a log axis):
     - the excess is :func:`band_misfit`, outside the codes' spread widened by the digitizing uncertainty;
-    - LMhdX's uncertainty ``U`` is the largest of the mesh changes (M1 to M2, M2 to M3), the outlet-length changes
+    - HARTMAX's uncertainty ``U`` is the largest of the mesh changes (M1 to M2, M2 to M3), the outlet-length changes
       (on M1 and on M2), the time-step and tolerance changes, and twice the spread of a main run's four
       sub-window means;
     - the point passes on a run if its excess is at most ``U`` and ``U`` is at most half the band's width there,

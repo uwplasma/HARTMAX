@@ -1,4 +1,4 @@
-# An insulating Hartmann duct, run with `lmhdx examples/hartmann_case.toml`.
+# An insulating Hartmann duct, run with `hartmax examples/hartmann_case.toml`.
 # A table is a constructor call: [problem] with `preset = "duct"` is duct(**table), [output] is Output(**table).
 schema_version = 3
 name = "hartmann_ha20_toml"

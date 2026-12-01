@@ -1,9 +1,9 @@
 """Mistrangelo et al. (2025): a heated conducting square duct in a fringing field (plan step 5.4, ADR 0009).
 
-The frozen specification is ``src/lmhdx/data/benchmarks/specs/mistrangelo2025.toml``. This module reads it,
+The frozen specification is ``src/hartmax/data/benchmarks/specs/mistrangelo2025.toml``. This module reads it,
 derives the PbLi properties pinned to the printed dimensionless groups, and runs 5.4a's first check, Case 1's
 developed flow in the uniform field. That flow is solved on a section one cell long, with the steel resolved in
-cells on both transverse axes, which LMhdX supports today. The paper's developed pressure gradient, -0.0863 in
+cells on both transverse axes, which HARTMAX supports today. The paper's developed pressure gradient, -0.0863 in
 ``sigma u0 B0^2`` (p. 8), then fixes the wall's conductivity ratio (:func:`infer_wall_ratio`). The ratio is
 pinned in the specification, beside the measured value it differs from by 5.3 %.
 
@@ -26,9 +26,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from lmhdx import enable_x64
-from lmhdx.core3d import ChannelProblem, SolidWall, zero_velocity
-from lmhdx.grid import (
+from hartmax import enable_x64
+from hartmax.core3d import ChannelProblem, SolidWall, zero_velocity
+from hartmax.grid import (
     CENTER,
     DIRICHLET,
     NEUMANN,
@@ -39,8 +39,8 @@ from lmhdx.grid import (
     uniform_faces,
     wall_resolving_faces,
 )
-from lmhdx.steady import channel_flow_rate, solve_steady_state
-from lmhdx.thermal import (
+from hartmax.steady import channel_flow_rate, solve_steady_state
+from hartmax.thermal import (
     ThermalProblem,
     advance_thermal,
     build_thermal_step,
@@ -69,7 +69,7 @@ __all__ = [
     "write_heated_zone",
 ]
 
-_DATA = Path(__file__).resolve().parents[1] / "src" / "lmhdx" / "data" / "benchmarks"
+_DATA = Path(__file__).resolve().parents[1] / "src" / "hartmax" / "data" / "benchmarks"
 SPEC = _DATA / "specs" / "mistrangelo2025.toml"
 PIN_MESH = {"cells": 96, "cells_in_layer": 12, "wall_cells": 10}  # the mesh the wall's ratio is pinned on
 _WALL = BoundaryCondition("neumann")

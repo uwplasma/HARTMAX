@@ -4,10 +4,10 @@ The axial axis is the first. Its conditions follow the published practice of
 HIMAG, FreeMHD, GridapMHD and the 2025 six-code benchmark, chosen so that every
 solve stays direct and every derivative implicit:
 
-* **Inlet.** The velocity is LMhdX's own fully developed profile at the inlet
+* **Inlet.** The velocity is HARTMAX's own fully developed profile at the inlet
   field, solved on the same cross-section and scaled to the imposed flow rate.
   It is array-valued Dirichlet data on the inlet face
-  (:class:`lmhdx.grid.BoundaryCondition`). The flow rate is exact and the pressure
+  (:class:`hartmax.grid.BoundaryCondition`). The flow rate is exact and the pressure
   drop is an output; there is no extra unknown.
 * **Outlet.** Zero axial gradient of every velocity component and ``p = 0``.
   The pressure operator is then non-singular, and the axial axis stays
@@ -21,13 +21,13 @@ a correction with a zero inlet face. The correction lives in a linear space on
 which the Stokes-limit operator is symmetric in the face-volume inner product,
 the two end faces owning half a cell each, so the solve is the same
 preconditioned conjugate-gradient solve as a periodic duct's
-(:func:`lmhdx.steady.solve_steady_state`) and differentiates the same way. Far
+(:func:`hartmax.steady.solve_steady_state`) and differentiates the same way. Far
 upstream of a field change the lift is the discrete solution, which is why the
 uniform region carries its fully developed gradient.
 
 With advection on, the steady problem is nonlinear and has two solvers,
 ``method="march"`` and ``method="newton"``, chosen by ``"auto"`` (:func:`method_for`). The march goes to the fixed
-point: the IMEX Runge-Kutta stepper of :mod:`lmhdx.core3d` (central transport, Crank-Nicolson
+point: the IMEX Runge-Kutta stepper of :mod:`hartmax.core3d` (central transport, Crank-Nicolson
 damping and viscosity, the exact constrained stage) advances the departure from the lift at a
 Courant-limited step, in chunks, until the physical steady residual falls to ``tolerance`` of the
 lift's. The march is a fixed point of the step, so its root is the root of the steady residual, whatever the

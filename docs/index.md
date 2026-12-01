@@ -1,12 +1,12 @@
-# LMhdX
+# HARTMAX
 
-LMhdX simulates liquid metal flowing through strong magnetic fields, the
+HARTMAX simulates liquid metal flowing through strong magnetic fields, the
 physics of fusion blanket channels. It solves fully developed ducts and pipes
 and checks them against analytical references. It also solves
 three-dimensional ducts and pipes, ducts with an inlet and an outlet in a field
 that changes along them, heat transfer, and a depth-averaged (Q2D) model with
-Hartmann-layer damping. LMhdX is written in JAX, so you can differentiate its
-solutions and run them on a CPU or a GPU. LMhdX builds the physics, and
+Hartmann-layer damping. HARTMAX is written in JAX, so you can differentiate its
+solutions and run them on a CPU or a GPU. HARTMAX builds the physics, and
 [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies the numerical solvers.
 
 ```{image} _static/validation_ladder.webp
@@ -14,12 +14,12 @@ solutions and run them on a CPU or a GPU. LMhdX builds the physics, and
 :align: center
 ```
 
-After `python -m pip install lmhdx`, a first duct takes three lines:
+After `python -m pip install hartmax`, a first duct takes three lines:
 
 ```python
-import lmhdx
+import hartmax
 
-solution = lmhdx.solve(lmhdx.duct(20.0, 24))   # Hartmann number 20, 24 x 24 cells
+solution = hartmax.solve(hartmax.duct(20.0, 24))   # Hartmann number 20, 24 x 24 cells
 print(float(solution.flow_rate))               # 0.15614...
 ```
 
@@ -34,7 +34,7 @@ field.
 :::{grid-item-card} Install and run
 :link: getting_started/install
 :link-type: doc
-Install LMhdX, select a JAX backend, and check the command line.
+Install HARTMAX, select a JAX backend, and check the command line.
 :::
 
 :::{grid-item-card} First duct solve
