@@ -10,7 +10,7 @@ traced.
 
 :func:`hartmax.solve` translates a problem to :class:`~hartmax.core3d.ChannelProblem`,
 :class:`~hartmax.thermal.ThermalProblem`, :class:`~hartmax.pipe.PipeProblem` or
-:class:`~hartmax.q2d.Q2DProblem`; the presets return the grids and fields of the older constructors.
+:class:`~hartmax.q2d.Q2DProblem`; the presets return the grids and fields of the kernel constructors.
 """
 
 from __future__ import annotations

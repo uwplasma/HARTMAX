@@ -1,7 +1,7 @@
-"""One verb, ``solve(problem, solver=None, start=None)``, over the kernels that exist.
+"""One verb, ``solve(problem, solver=None, start=None, output=None)``, over the kernels that exist.
 
 :func:`solve` reads a :class:`hartmax.problem.Problem` (or :class:`~hartmax.problem.Q2D`) and calls
-the kernel it describes, so a concrete problem gives the older entry point's result bit for bit.
+the kernel it describes, so a concrete problem gives that kernel's result bit for bit.
 ``method`` maps to the kernels as follows: ``stokes`` is :func:`hartmax.steady.solve_compiled`
 (:func:`hartmax.axial.solve_open_duct` on an :class:`~hartmax.problem.Open` axis,
 :func:`hartmax.pipe.solve_pipe` on a polar grid), ``newton`` the same with advection on, ``march`` the
@@ -71,9 +71,11 @@ class Solver:
 
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
-    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11). ``history`` is the stride of the thermal
+    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11); ``Solution.residual`` is the absolute
+    norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the thermal
     diagnostics returned (default every step; every step is checked against the limits) or of the Q2D frames (default none). ``precision`` is
-    ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``. A heated run is rejected, at its
+    ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``; :func:`solve` applies it, so a float32 run
+    needs ``Solver(dtype="float32")`` and ``hartmax.configure(dtype="float32")`` alone does not give one. A heated run is rejected, at its
     start or at the first step past them, when its advective Courant number exceeds ``advective_cfl_limit``
     (default the transport scheme's own) or its buoyancy Courant number ``buoyancy_courant_limit`` (default
     none), or when the start's divergence exceeds ``divergence_tolerance``. ``cfl`` makes ``dt`` the largest

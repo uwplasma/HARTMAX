@@ -366,7 +366,7 @@ _UPGRADED = (
     (dict(field="[0.0, 0.0, 0.0]"), (24, 24), (2.0, 2.0), (1.0, 1.0, 2.0), (0.0, 0.0, 0.0), "auto", (
         (1 / 12,) * 3, (1 / 12,) * 3)),
     (dict(properties="viscosity = 0.1", field="[0.0, 15.0, 0.0]", ny=40, nz=40, mode="transient"),
-     (40, 40), (2.0, 2.0), (1.0, 0.1, 2.0), (0.0, 15.0, 0.0), "implicit", (
+     (40, 40), (2.0, 2.0), (1.0, 0.1, 2.0), (0.0, 15.0, 0.0), "euler", (
         (0.001079886736153779, 0.0014382198844947736, 0.001915456840893337),
         (0.015389095207343662, 0.017098040953524962, 0.018996763650465542))),
 )  # fmt: skip
@@ -387,9 +387,16 @@ def test_a_schema_2_file_upgrades_to_the_kernel_the_old_loader_built(
     assert kernel.magnetic_field == field and kernel.wall_conductance == (0.0, 0.0, 0.0)
     assert case.problem.forcing == (2.0, 0.0, 0.0)
     assert case.solver.method == method and upgrade(old).startswith("# not carried over: [output]")
-    assert (case.solver.steps, case.solver.dt) == (
-        (7, 0.01) if method == "implicit" else (None, case.solver.dt)
+    assert (case.solver.steps, case.solver.dt) == ((7, 0.01) if method == "euler" else (None, case.solver.dt))
+
+
+def test_an_upgraded_transient_file_runs(tmp_path):
+    """Seven steps from rest stay below the free acceleration, forcing times time over density (2 x 0.07)."""
+    old = _write(
+        tmp_path, _case(properties="viscosity = 0.1", field="[0.0, 15.0, 0.0]", mode="transient"), "old.toml"
     )
+    peak = float(hartmax.solve(load(_write(tmp_path, upgrade(old), "new.toml"))).velocity[0].data.max())
+    assert 0.0 < peak < 0.14
 
 
 def test_the_upgraded_hartmann_example_solves_to_the_spectral_reference(tmp_path):

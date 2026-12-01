@@ -124,6 +124,15 @@ def test_the_duct_preset_is_the_older_duct_bit_for_bit(conductance):
     assert float(found.residual) == float(expected.residual_norm)
 
 
+@pytest.mark.parametrize("ha", [0.5, 1.0])
+def test_a_duct_below_hartmann_one_has_no_layer_to_resolve(ha):
+    """A layer as thick as the half-width is no layer: both constructors give the uniform mesh."""
+    faces = duct_problem(hartmann=ha, cells=12).grid.faces[1:]
+    for found, preset in zip(faces, duct(ha, 12).grid.faces[1:], strict=True):
+        np.testing.assert_allclose(found, uniform_faces(12, -1.0, 1.0), rtol=0, atol=1e-15)
+        np.testing.assert_array_equal(found, preset)
+
+
 def test_resolved_walls_are_the_older_wall_layers():
     new = duct(
         10,

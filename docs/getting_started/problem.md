@@ -83,6 +83,16 @@ longer. `hartmax.axial.method_for` makes this choice, and
 `Solver().resolve(problem)` tells you which method it picked. Both methods
 reach the same root and derivative to 1e-6.
 
+Three things to know about a `Solver`:
+
+- `tol` is relative to the drive and `Solution.residual` is the absolute norm, so compare the residual with
+  `tol` times the drive. A steady solve that misses `tol` raises.
+- `solve` applies `Solver.dtype`, which defaults to `"float64"`. For a float32 run pass
+  `Solver(dtype="float32")`; `hartmax.configure(dtype="float32")` alone does not give one.
+- To refine `duct`, raise `cells` and `cells_in_layer` together. With `cells_in_layer` left at 6 the layers stop
+  improving and the error stalls (Shercliff's duct at Ha 100: 0.70 % at 48 cells, 0.43 % at 96). Refining both
+  keeps second order.
+
 ## Derivatives
 
 You can differentiate with respect to:

@@ -958,20 +958,15 @@ def duct_problem(
     from . import enable_x64
 
     enable_x64()
-    if hartmann:
-        transverse = wall_resolving_faces(
-            cells, -1.0, 1.0, layer_thickness=1.0 / hartmann, cells_in_layer=cells_in_layer, max_ratio=None
+    # A layer as thick as the half-width (Ha <= 1) is no layer: that axis is uniform.
+    transverse, spanwise = (
+        wall_resolving_faces(
+            cells, -1.0, 1.0, layer_thickness=thickness, cells_in_layer=cells_in_layer, max_ratio=None
         )
-        spanwise = wall_resolving_faces(
-            cells,
-            -1.0,
-            1.0,
-            layer_thickness=1.0 / np.sqrt(hartmann),
-            cells_in_layer=cells_in_layer,
-            max_ratio=None,
-        )
-    else:
-        transverse = spanwise = uniform_faces(cells, -1.0, 1.0)
+        if thickness < 1.0
+        else uniform_faces(cells, -1.0, 1.0)
+        for thickness in ((1.0 / hartmann, 1.0 / np.sqrt(hartmann)) if hartmann else (np.inf, np.inf))
+    )
     return ChannelProblem(
         grid=Grid(uniform_faces(1, 0.0, 1.0), transverse, spanwise),
         conditions=(BoundaryCondition(PERIODIC), _INSULATING, _INSULATING),

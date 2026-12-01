@@ -46,8 +46,10 @@ def test_streaming_solver_logger_prints_live_solver_sections():
     logger.emit_header(name="duct", **_RUN, restart=RestartLogInfo(enabled=False))
     logger.emit_step(_sample_record())
     logger.emit_footer("duct", 0.1, 1e-6)
+    logger.emit_footer("unsteady", 0.1, None)  # a run in time has no residual, and prints none
 
     text = stream.getvalue()
+    assert "residual=1.000000e-06 elapsed" in text and "time=1.000000e-01 elapsed" in text
     assert "HARTMAX solver" in text
     assert "case=duct" in text
     assert "potential_residual=" in text
