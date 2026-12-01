@@ -1,4 +1,4 @@
-"""Ducts with an inlet and an outlet: the non-periodic axial direction (plan 1.9b, D26).
+"""Ducts with an inlet and an outlet: the non-periodic axial direction.
 
 The axial axis is the first. Its conditions follow the published practice of
 HIMAG, FreeMHD, GridapMHD and the 2025 six-code benchmark, chosen so that every
@@ -25,7 +25,7 @@ preconditioned conjugate-gradient solve as a periodic duct's
 upstream of a field change the lift is the discrete solution, which is why the
 uniform region carries its fully developed gradient.
 
-With advection on (plan 1.9d, H3) the steady problem is nonlinear and has two solvers,
+With advection on, the steady problem is nonlinear and has two solvers,
 ``method="march"`` and ``method="newton"``, chosen by ``"auto"`` (:func:`method_for`). The march goes to the fixed
 point: the IMEX Runge-Kutta stepper of :mod:`hartmax.core3d` (central transport, Crank-Nicolson
 damping and viscosity, the exact constrained stage) advances the departure from the lift at a
@@ -218,7 +218,7 @@ def fringe_duct(
 
     The field falls as ``B_y = Ha (1 - sin(pi x / 2 x0)) / 2`` over
     ``|x| <= half_length`` and is uniform outside; ``upstream`` and
-    ``downstream`` half-widths of buffer (D26: 15 and 10) separate the ramp from
+    ``downstream`` half-widths of buffer (15 and 10) separate the ramp from
     the ends. ``solenoidal=False`` is TM-228's field, ``B_y`` alone, which is
     divergence free. The conductance applies to all four walls, and the default
     flow rate is a unit mean velocity; half-width, density, viscosity and
@@ -282,7 +282,7 @@ def _solve(
     ``U dx / nu`` small: with :func:`fringe_duct`'s default buffer growth the
     downstream cells reach ``8 * spacing`` (cell Reynolds number 66 at Re 33),
     and at Ha 100 the iteration stalls between Re 31 and 33; with
-    ``growth=1.0`` it converges (plan 1.9d).
+    ``growth=1.0`` it converges.
     """
     axis = problem.open_axis
     if axis != 0:
@@ -372,6 +372,8 @@ def _steady_root(
     by :func:`solvax.root_solve` on the fixed point of one step, which carries the derivatives.
     """
     check, cfl, max_steps = controls
+    if problem.magnetic_damping != "implicit":  # a march's steps outrun an explicit damping
+        problem = dataclasses.replace(problem, magnetic_damping="implicit")
     lift, viscous = with_inflow(_lift(problem), problem), problem.viscous_factorizations(RK3)
     flat, unravel = ravel_pytree(jax.lax.stop_gradient(velocity))
     fixed, zero = jax.lax.stop_gradient(field_scale), (0.0, 0.0, 0.0)

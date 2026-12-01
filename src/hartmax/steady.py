@@ -284,7 +284,7 @@ def _isotropic_viscous(
 
 
 def _varying_field_rate(problem: ChannelProblem) -> float:
-    """The varying-field damping: ``(nu lambda_1)^(3/4) (sigma |B|^2 / rho)^(1/4)`` (plan 2b.4).
+    """The varying-field damping: ``(nu lambda_1)^(3/4) (sigma |B|^2 / rho)^(1/4)``.
 
     The peak Joule rate over-damps what the Lorentz force does not brake (a weak or
     absent field, axial odd-even modes its face averages cancel), which left the

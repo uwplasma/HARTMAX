@@ -9,6 +9,9 @@ Core references used by the implemented models and validation contracts include:
 - U. Müller and L. Bühler, *Magnetofluiddynamics in Channels and Containers*,
   Springer, 2001 — inductionless duct equations, wall effects, and canonical
   Hartmann/Shercliff/Hunt regimes.
+- B. F. Picologlou, C. B. Reed, P. V. Dauzvardis, and J. S. Walker, “Experimental and analytical investigations of
+  magnetohydrodynamic flows near the entrance to a strong magnetic field,” CONF-860652-31, Argonne National Laboratory,
+  1986, [OSTI 7163280](https://www.osti.gov/servlets/purl/7163280). The ALEX pipe's pressure taps.
 - T. Q. Hua, J. S. Walker, B. F. Picologlou, and C. B. Reed, “Three-dimensional
   MHD flows in rectangular ducts of liquid-metal-cooled blankets,” Argonne
   National Laboratory report ANL/FPP/TM-228, 1988,
@@ -57,8 +60,8 @@ Core references used by the implemented models and validation contracts include:
   the heat transfer problem in Shercliff flow,” *International Journal of Heat
   and Mass Transfer* 86, 2015, 542–549 (accepted manuscript in Imperial
   College's Spiral repository) — the published H1 and H2 Nusselt numbers of
-  the square insulating duct in the MHD Nusselt campaign of
-  `docs/physics/thermal.md`.
+  the square insulating duct in the
+  [MHD Nusselt campaign](../validation/mhd_nusselt.md).
 - I. Celik et al., “Procedure for estimation and reporting of uncertainty due
   to discretization in CFD applications,” *Journal of Fluids Engineering* 130,
   2008, [doi:10.1115/1.2960953](https://doi.org/10.1115/1.2960953) — the
@@ -159,3 +162,17 @@ Core references used by the implemented models and validation contracts include:
 
 Each numerical result should cite the HARTMAX version/commit and the specific
 benchmark source used for its physical claim.
+
+## Citing HARTMAX
+
+Cite the release you used. `CITATION.cff` in the repository holds the details, GitHub's "Cite this
+repository" button exports them, and this is the BibTeX entry:
+
+```bibtex
+@software{hartmax,
+  author = {Jorge, Rogerio},
+  title  = {HARTMAX: JAX-native inductionless liquid-metal magnetohydrodynamics},
+  url    = {https://github.com/uwplasma/HARTMAX},
+  license = {MIT}
+}
+```

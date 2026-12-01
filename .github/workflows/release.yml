@@ -63,10 +63,10 @@ jobs:
           hartmax.configure(dtype="float64")
           solution = hartmax.solve(hartmax.duct(5, 12, cells_in_layer=2))
           assert solution.residual < 1e-7
-          problem = hartmax.duct_problem(hartmann=5.0, cells=12, cells_in_layer=2)
+          problem = hartmax.core3d.duct_problem(hartmann=5.0, cells=12, cells_in_layer=2)
           value, derivative = jax.jit(jax.value_and_grad(
               lambda scale: jnp.mean(
-                  hartmax.solve_steady_state(problem, field_scale=scale).velocity[0].data
+                  hartmax.steady.solve_steady_state(problem, field_scale=scale).velocity[0].data
               )
           ))(jnp.asarray(1.0))
           assert jnp.isfinite(value)

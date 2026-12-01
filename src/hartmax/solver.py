@@ -10,7 +10,7 @@ projection step (:func:`hartmax.core3d.advance`, or :func:`hartmax.thermal.advan
 ``Problem.thermal``), ``rk3`` the same step with the three-stage IMEX scheme (:data:`hartmax.core3d.RK3`, a
 mechanical run) and ``ifrk4`` :func:`hartmax.q2d.solve_q2d`. ``auto`` takes ``euler`` if ``steps``
 is given, else ``stokes`` or ``newton``, which on an open duct is ``march`` where :func:`hartmax.axial.method_for`
-says it is faster; ``implicit`` is reserved for plan step H2.2 and raises.
+says it is faster; ``implicit`` is reserved and raises.
 
 An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one chunk without an
 :class:`~hartmax.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
@@ -61,7 +61,7 @@ class NumericalFailure(RuntimeError):
     summary = None
 
 
-_RESERVED = {"implicit": "H2.2"}
+_RESERVED = {"implicit"}
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
 
 
@@ -86,7 +86,10 @@ class Solver:
     solid walls refuses them.
     Only an unsteady projection run takes ``cfl``, a heated one under ``rk3`` (its Euler step refuses it), and it is
     held at the smaller of ``cfl`` times the RK3 limit and the heat transport's ``advective_cfl_limit``. Under ``cfl`` the
-    log's ``end`` is the latest the run can reach, ``start + steps * dt``.
+    log's ``end`` is the latest the run can reach, ``start + steps * dt``. ``magnetic_damping`` is an ``euler`` or
+    ``rk3`` run's Lorentz force (:class:`hartmax.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
+    by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2 at ``dt``, so a mechanical
+    run under ``cfl`` compiles again for a new ``dt``. Viscosity is implicit in either case.
     """
 
     method: str = "auto"
@@ -100,15 +103,14 @@ class Solver:
     advective_cfl_limit: float | None = None
     buoyancy_courant_limit: float | None = None
     divergence_tolerance: float = 1.0e-10
+    magnetic_damping: str = "implicit"
     cfl: float | None = None
     statistics: bool = False
 
     def resolve(self, problem) -> str:
         """Return the concrete method for ``problem``, refusing what the kernels cannot do."""
         if self.method in _RESERVED:
-            raise NotImplementedError(
-                f"method {self.method!r} arrives with plan step {_RESERVED[self.method]}"
-            )
+            raise NotImplementedError(f"method {self.method!r} is not implemented")
         if self.method not in _METHODS:
             raise ValueError(f"method must be one of {list(_METHODS)}, got {self.method!r}")
         q2d, method = isinstance(problem, Q2D), self.method
@@ -218,7 +220,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     unit = rate is not None
     if unit and problem.advection != "off":
         raise NotImplementedError(
-            "a flow rate sets the drive of a Stokes duct; constant-flux control is plan H2.3"
+            "a flow rate sets the drive of a Stokes duct; constant-flux control is not implemented"
         )
     if forcing is not None or is_traced(scale) or solver.tol is not None or walls is not None:
         tolerance = _tolerance(solver)
@@ -461,10 +463,10 @@ def _q2d(problem: Q2D, solver: Solver, output, record) -> Solution:
 
 def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER) -> Solution:
     # The kernel is built at solver.dt; only a run held by ``cfl`` takes its step as an argument of one program.
+    # An explicit Lorentz force keeps the kernel at solver.dt, the largest step, so its bound covers every step.
     controlled = solver.cfl is not None
-    kernel, forcing, scale, _, walls = channel_kernel(
-        problem, 1.0 if controlled else solver.dt, solver.precision
-    )
+    argument = controlled and solver.magnetic_damping == "implicit"
+    kernel, forcing, scale, _, walls = _timed_kernel(problem, solver, 1.0 if argument else solver.dt)
     if forcing is not None or is_traced(scale) or kernel.open_axis is not None or float(scale) != 1.0:
         raise NotImplementedError("an unsteady run takes a concrete drive and field, and no open axis")
     viscous = _viscous(kernel, scheme)
@@ -514,6 +516,14 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
 
 
+def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
+    """:func:`channel_kernel` at ``dt`` (default ``solver.dt``) for a run in time, with the solver's ``magnetic_damping``."""
+    kernel, *rest = channel_kernel(problem, solver.dt if dt is None else dt, solver.precision)
+    if solver.magnetic_damping != kernel.magnetic_damping:
+        kernel = dataclasses.replace(kernel, magnetic_damping=solver.magnetic_damping)
+    return (kernel, *rest)
+
+
 @functools.lru_cache(maxsize=8)
 def _thermal_program(heat_problem, dtype, hold_flow, scheme, cfl, checkpoint):
     """One compiled chunk per problem and options, so a run in chunks compiles once; the heat is an argument.
@@ -528,7 +538,7 @@ def _thermal_program(heat_problem, dtype, hold_flow, scheme, cfl, checkpoint):
 
 
 def _thermal(problem: Problem, solver: Solver, start, output, record, scheme=EULER) -> Solution:
-    kernel, forcing, scale, _, walls = channel_kernel(problem, solver.dt, solver.precision)
+    kernel, forcing, scale, _, walls = _timed_kernel(problem, solver)
     if forcing is not None or is_traced(scale) or float(scale) != 1.0:
         raise NotImplementedError("an unsteady run takes a concrete drive and field")
     thermal = problem.thermal

@@ -11,9 +11,10 @@ import numpy as np
 import pytest
 
 import hartmax
-from hartmax import Problem, Sides, Solver, Uniform, Wall, duct
-from hartmax.fields import Func
+from hartmax import Problem, Solver, duct
+from hartmax.fields import Func, Uniform
 from hartmax.grid import Grid, axis
+from hartmax.problem import Sides, Wall
 from hartmax.units import WallLayer
 from validation.gci import grid_convergence
 from validation.shercliff import flow_rate, quadrant_flow_rate

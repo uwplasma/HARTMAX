@@ -1,7 +1,7 @@
 """Small, lazy convenience API for HARTMAX.
 
-Research and advanced APIs live in their named modules, for example
-``hartmax.axial`` and ``hartmax.units``. Keeping the package root deliberately
+Everything else lives in its named module, for example ``hartmax.axial``,
+``hartmax.units`` and ``hartmax.q2d``. Keeping the package root deliberately
 small makes supported concepts discoverable and avoids importing JAX-heavy
 solver modules until a symbol is used.
 """
@@ -13,42 +13,16 @@ import os
 from importlib import import_module
 
 __all__ = [
+    "Problem",
+    "Solver",
+    "Output",
+    "solve",
+    "duct",
+    "channel",
+    "fringe_duct",
     "configure",
     "enable_x64",
     "enable_compilation_cache",
-    "make_q2d_case",
-    "evolve_q2d",
-    "Q2DProblem",
-    "solve",
-    "ChannelProblem",
-    "duct_problem",
-    "solve_steady_state",
-    "advance",
-    "WallLayer",
-    "dynamic_to_kinematic_viscosity",
-    "kinematic_to_dynamic_viscosity",
-    "hartmann_number",
-    "reynolds_number",
-    "interaction_parameter",
-    "magnetic_reynolds_number",
-    "magnetic_field_from_hartmann",
-    "wall_conductance_ratio",
-    "effective_pinhole_conductance_ratio",
-    "tangential_stack_conductance_ratio",
-    "normal_stack_leakage_ratio",
-    "equivalent_single_layer",
-    "nested_wall_layer_resolution_summary",
-    "Problem",
-    "Wall",
-    "Sides",
-    "Open",
-    "Thermal",
-    "Uniform",
-    "Solver",
-    "Output",
-    "channel",
-    "duct",
-    "fringe_duct",
 ]
 
 
@@ -138,50 +112,31 @@ def _cache_read_unsafe() -> bool:
 
 _EXPORTS = {
     "enable_compilation_cache": ("hartmax._programs", "enable_compilation_cache"),
-    "make_q2d_case": ("hartmax.q2d", "make_q2d_case"),
-    "evolve_q2d": ("hartmax.q2d", "evolve_q2d"),
-    "ChannelProblem": ("hartmax.core3d", "ChannelProblem"),
-    "duct_problem": ("hartmax.core3d", "duct_problem"),
-    "solve_steady_state": ("hartmax.steady", "solve_steady_state"),
-    "advance": ("hartmax.core3d", "advance"),
-    "Q2DProblem": ("hartmax.q2d", "Q2DProblem"),
     "solve": ("hartmax.solver", "solve"),
     "Problem": ("hartmax.problem", "Problem"),
-    "Wall": ("hartmax.problem", "Wall"),
-    "Sides": ("hartmax.problem", "Sides"),
-    "Open": ("hartmax.problem", "Open"),
-    "Thermal": ("hartmax.problem", "Thermal"),
     "channel": ("hartmax.problem", "channel"),
     "duct": ("hartmax.problem", "duct"),
     "fringe_duct": ("hartmax.problem", "fringe_duct"),
-    "Uniform": ("hartmax.fields", "Uniform"),
     "Solver": ("hartmax.solver", "Solver"),
     "Output": ("hartmax.output", "Output"),
-    "WallLayer": ("hartmax.units", "WallLayer"),
-    "dynamic_to_kinematic_viscosity": ("hartmax.units", "dynamic_to_kinematic_viscosity"),
-    "kinematic_to_dynamic_viscosity": ("hartmax.units", "kinematic_to_dynamic_viscosity"),
-    "hartmann_number": ("hartmax.units", "hartmann_number"),
-    "reynolds_number": ("hartmax.units", "reynolds_number"),
-    "interaction_parameter": ("hartmax.units", "interaction_parameter"),
-    "magnetic_reynolds_number": ("hartmax.units", "magnetic_reynolds_number"),
-    "magnetic_field_from_hartmann": ("hartmax.units", "magnetic_field_from_hartmann"),
-    "wall_conductance_ratio": ("hartmax.units", "wall_conductance_ratio"),
-    "effective_pinhole_conductance_ratio": ("hartmax.units", "effective_pinhole_conductance_ratio"),
-    "tangential_stack_conductance_ratio": ("hartmax.units", "tangential_stack_conductance_ratio"),
-    "normal_stack_leakage_ratio": ("hartmax.units", "normal_stack_leakage_ratio"),
-    "equivalent_single_layer": ("hartmax.units", "equivalent_single_layer"),
-    "nested_wall_layer_resolution_summary": ("hartmax.units", "nested_wall_layer_resolution_summary"),
 }
 
 
 def __getattr__(name: str):
-    """Load a documented root export on first access."""
+    """Load a root export, ``__version__`` or a submodule on first access."""
 
-    try:
+    if name == "__version__":
+        from importlib.metadata import version
+
+        value = version("hartmax")
+    elif name in _EXPORTS:
         module_name, attr_name = _EXPORTS[name]
-    except KeyError as exc:
-        raise AttributeError(f"module 'hartmax' has no attribute {name!r}") from exc
-    value = getattr(import_module(module_name), attr_name)
+        value = getattr(import_module(module_name), attr_name)
+    else:
+        try:
+            value = import_module(f"hartmax.{name}")
+        except ModuleNotFoundError as exc:
+            raise AttributeError(f"module 'hartmax' has no attribute {name!r}") from exc
     globals()[name] = value
     return value
 

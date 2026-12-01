@@ -1,7 +1,7 @@
 """One projection step for inductionless duct flow on the staggered grid.
 
-The step is the classical fractional one, assembled from the pieces earlier plan
-steps settled: the potential is solved first, the face currents of :mod:`hartmax.ops`
+The step is the classical fractional one, assembled from these
+pieces: the potential is solved first, the face currents of :mod:`hartmax.ops`
 supply the Lorentz force, the momentum is advanced, and a pressure Poisson solve
 projects the velocity back onto the discretely divergence-free space.
 
@@ -21,6 +21,11 @@ the stage's fixed point is the physical steady state. The pressure solves the
 matched Schur operator ``D H^-1 G``, exactly, by SOLVAX's constrained solve. The
 correction vanishes when the right-hand side does, and the conservative force keeps
 its own discretization.
+
+The potential's share of the force comes from the old velocity, so where the two
+balance (a quasi-two-dimensional core, a roll along the field) a transient runs
+``1 + dt * lambda`` times too slowly; a steady state is exact. ``magnetic_damping=
+"explicit"`` takes the whole force explicitly: time-accurate while ``dt * lambda < 2``.
 
 *Consistency.* The force comes from the same face currents the potential equation
 is built on, never from a separately differenced potential. In the core the
@@ -77,8 +82,8 @@ Run the projection step as one compiled trajectory.
 
 A Python loop around :func:`hartmax.core3d.step` dispatches every operation from the
 host. On an accelerator that is the difference between a kernel queue the device
-can run ahead on and a round trip per step, and it is the reason the audit that
-opened this plan found one GPU slower than a laptop CPU on a small duct. The
+can run ahead on and a round trip per step, and it is the reason an audit
+found one GPU slower than a laptop CPU on a small duct. The
 whole trajectory is compiled here instead, with :func:`jax.lax.scan`.
 
 Reverse-mode differentiation of a long trajectory is the other half of the
@@ -109,7 +114,7 @@ import numpy as np
 import solvax
 
 from . import _pin_matmul_precision
-from ._programs import attribute, bound, host_array, host_scalar
+from ._programs import attribute, bound, host_array, host_scalar, is_traced
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -186,7 +191,7 @@ __all__ = [
 
 _NO_SLIP = BoundaryCondition(DIRICHLET)
 _INSULATING = BoundaryCondition("neumann")
-# The pressure of an inflow-outflow axis: no correction through the inlet, p = 0 at the outlet (D26).
+# The pressure of an inflow-outflow axis: no correction through the inlet, p = 0 at the outlet.
 _OUTLET_PRESSURE = BoundaryCondition(NEUMANN, upper_kind=DIRICHLET)
 _ADVECTION = ("off", "central", "limited")
 
@@ -283,7 +288,7 @@ class SolidWall:
 
     ``thermal_conductivity`` and ``heat_capacity``, its ``rho c_p``, are what it conducts and stores heat with,
     and ``electrical_conductivity`` what it carries current with, in the problem's units, not over the fluid's;
-    ``None`` for a wall that only conducts heat (plan step 5.4b, ADR 0009 D36).
+    ``None`` for a wall that only conducts heat.
     """
 
     thickness: float
@@ -397,7 +402,7 @@ class ChannelProblem:
     :class:`ImposedField`, or three arrays of ``grid.shape`` at the cell centres
     (scalars broadcast), which become one.
 
-    One axis may be an inflow-outflow axis (plan D26): a condition of kind
+    One axis may be an inflow-outflow axis: a condition of kind
     ``dirichlet`` with ``upper_kind="neumann"``, whose ``lower`` is the inlet
     profile of the velocity normal to it. :mod:`hartmax.axial` builds and solves
     such a duct, in the Stokes limit or, with advection, by Newton's method.
@@ -412,13 +417,20 @@ class ChannelProblem:
     nearer wall's layer (:func:`hartmax.poisson.fast_diagonal_thin_wall_poisson`).
 
     ``solid_walls`` adds walls as cells of an extended grid instead
-    (:func:`conjugate_grid`; plan step 5.4b, ADR 0009 D36): per axis
+    (:func:`conjugate_grid`): per axis
     ``(lower, upper)``, each ``None`` or a :class:`SolidWall` with its
     ``electrical_conductivity``, on the wall-bounded axes 1 and 2, insulated
     outside. The charge balance is then solved through fluid and walls by PCG
     (:func:`hartmax.poisson.variable_helmholtz`), on any number of cells along
     axis 0, an inflow-outflow axis among them; velocity and pressure stay on
     ``grid``. They take no thin or resolved wall beside them.
+
+    ``magnetic_damping`` is ``"implicit"`` (the shift, any step) or ``"explicit"`` (the
+    whole Lorentz force from the old velocity: time-accurate, refused unless ``dt`` times
+    the largest damping rate is under 2). Steady solves keep the shift. The bound assumes
+    implicit diffusion, which :func:`advance` takes when given ``viscous`` and every
+    :func:`hartmax.solve` run takes; with explicit diffusion as well a step needs
+    ``dt * lambda / 2 + dt / diffusive_step_limit < 1``.
 
     The wall fields are the static pattern and the values the host factorization is built from. A
     wall parameter under a derivative rides as an argument instead: :meth:`with_walls` attaches the
@@ -439,6 +451,7 @@ class ChannelProblem:
     precision: str = "state"
     wall_layers: tuple = (None, None, None)
     solid_walls: tuple = ((None, None), (None, None), (None, None))
+    magnetic_damping: str = "implicit"
     potential_walls: object = dataclasses.field(default=None, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -457,6 +470,8 @@ class ChannelProblem:
             raise ValueError("wall conductance must not be negative")
         if self.precision not in ("state", "mixed"):
             raise ValueError(f"precision must be 'state' or 'mixed', got {self.precision!r}")
+        if self.magnetic_damping not in ("implicit", "explicit"):
+            raise ValueError(f"magnetic_damping is 'implicit' or 'explicit', not {self.magnetic_damping!r}")
         self._freeze_wall_layers()
         self._check_open_axis()
         self._check_solid_walls()
@@ -474,6 +489,7 @@ class ChannelProblem:
                 raise ValueError("the magnetic field must be finite")
         if isinstance(field, ImposedField) and field.grid != self.grid:
             raise ValueError("the imposed field is sampled on a different grid")
+        self._check_explicit_damping(self.dt)
         if self.open_circuit_axes and (self.conducting_walls or self.has_solid_walls):
             raise NotImplementedError(
                 "a Hartmann channel takes insulating walls: a wall would carry current along it"
@@ -539,7 +555,7 @@ class ChannelProblem:
     def open_circuit_axes(self) -> tuple[int, ...]:
         """The periodic cross-stream axes along which ``u_x`` times the field drives a current: a Hartmann channel's.
 
-        No circuit closes such an axis, so it carries no net current (plan H2.3): :func:`face_currents` removes
+        No circuit closes such an axis, so it carries no net current: :func:`face_currents` removes
         the face-volume mean of the current along it, which is a uniform electric field ``E = -<u x B>``. The
         potential's gradient has zero mean on a periodic axis, so the potential is unchanged, and so is the charge.
         An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on.
@@ -581,7 +597,7 @@ class ChannelProblem:
         """Conditions for the potential: periodic, else a homogeneous Neumann wall.
 
         The ends of an inflow-outflow axis are insulating too: no normal current,
-        ``dphi/dn = (u x B).n`` (D26), with the potential's mean removed.
+        ``dphi/dn = (u x B).n``, with the potential's mean removed.
         """
         return tuple(condition if condition.is_periodic else _INSULATING for condition in self.conditions)
 
@@ -621,13 +637,27 @@ class ChannelProblem:
         )
 
     @property
+    def implicit_damping_rates(self) -> tuple[float, float, float]:
+        """Return the damping rates the stage takes implicitly: :attr:`damping_rates`, or zeros when explicit."""
+        return (0.0, 0.0, 0.0) if self.magnetic_damping == "explicit" else self.damping_rates
+
+    def _check_explicit_damping(self, dt) -> None:
+        """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma B^2 / rho`` is 2 or more."""
+        if self.magnetic_damping == "explicit" and (product := float(dt) * max(self.damping_rates)) >= 2:
+            raise ValueError(
+                f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
+            )
+
+    @property
     def diffusive_step_limit(self) -> float:
         """Return the largest stable step for the explicit viscous term.
 
         The usual bound for an explicit centred Laplacian,
         ``dt <= 1 / (2 * nu * sum(1 / dx**2))``, evaluated on the finest cell of
-        each axis. The magnetic damping imposes no such limit here because it is
-        treated implicitly, so this is normally the binding constraint.
+        each axis. The magnetic damping imposes no such limit here when it is
+        treated implicitly, so this is normally the binding constraint. With
+        ``magnetic_damping="explicit"`` the two limits add: a step needs
+        ``dt * max(damping_rates) / 2 + dt / diffusive_step_limit < 1``.
         """
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
@@ -648,7 +678,7 @@ class ChannelProblem:
                     self.grid,
                     velocity_offset(component),
                     conditions,
-                    shift=1.0 + weight * float(self.dt) * self.damping_rates[component],
+                    shift=1.0 + weight * float(self.dt) * self.implicit_damping_rates[component],
                     coefficient=weight * float(self.dt) * float(self.viscosity),
                     precision=self.precision,
                 )
@@ -724,11 +754,16 @@ def face_currents(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
 ) -> tuple[Field, tuple[Field, Field, Field], tuple[Field, Field, Field]]:
-    """Return the potential, the face-normal currents and the imposed field.
+    """Inductionless Ohm's law, the one closure of the 3-D core: potential, face currents and imposed field.
 
-    One place forms the face currents, so the projection step, the steady solve
-    and the energy budget cannot drift apart in how they close the wall or scale
-    the potential. ``field_scale`` multiplies the imposed field and may be traced.
+    Every 3-D caller (step, steady solve, energy budget, thermal step) takes its currents here, the force from
+    :func:`_lorentz_from_currents` and the Joule heat from ``hartmax.thermal._joule_heating``, so another
+    closure (induced field, vector potential) replaces this function only. Its contract: the potential at cell
+    centres; full face-normal currents ``J = sigma (E + u x B)`` on the u/v/w faces, a thin wall's half-cell
+    current included (it heats, it exerts no force); the field at cell centres, scaled by ``field_scale`` (may be
+    traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
+    inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
+    net current through each section is zero.
     """
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale)
     if problem.has_solid_walls:
@@ -822,12 +857,11 @@ def electric_state(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
 ) -> tuple[Field, tuple[Field, Field, Field]]:
-    """Return the induced potential and the Lorentz force it carries.
+    """Return the induced potential and the Lorentz force it carries, from :func:`face_currents`.
 
-    A thin wall's half-cell current carries no electromotive force, so it exerts no
-    force: with it, conducting side walls in a uniform field left the Stokes operator
-    asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and the flow rate
-    moves by at most 2.2e-4 of itself on 24 and 48 cells.
+    A thin wall's half-cell current carries no electromotive force, so it exerts no force: with it, conducting side
+    walls in a uniform field left the Stokes operator asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and
+    the flow rate moves by at most 2.2e-4 of itself on 24 and 48 cells.
     """
     potential, currents, field = face_currents(velocity, problem, factorization, field_scale)
     return potential, _lorentz_from_currents(currents, field, problem)
@@ -836,11 +870,7 @@ def electric_state(
 def _lorentz_from_currents(
     currents: tuple[Field, Field, Field], field: tuple[Field, Field, Field], problem: ChannelProblem
 ) -> tuple[Field, Field, Field]:
-    """Return the cell-centred Lorentz force of the face currents :func:`face_currents` returns.
-
-    The force leaves out a thin wall's half-cell current; a caller that needs the
-    full currents, as the Joule power does, keeps them from :func:`face_currents`.
-    """
+    """Return the cell-centred Lorentz force of :func:`face_currents`, a thin wall's half-cell current left out."""
     scalar = problem.scalar_conditions
     closed = tuple(wall_insulated(current, axis, scalar[axis]) for axis, current in enumerate(currents))
     return lorentz_force(closed, field, scalar)
@@ -1181,7 +1211,7 @@ def _advance_momentum(
     the lift's own damping and viscous terms enter the right-hand side.
 
     ``outlet_pressure``, an array over the outlet face of the inflow-outflow axis, holds the pressure there
-    instead of zero (ADR 0009 D37: a buoyant outlet's hydrostatic pressure). Its share of ``G p`` on the
+    instead of zero (a buoyant outlet's hydrostatic pressure). Its share of ``G p`` on the
     outlet face joins ``b``; the pressure returned is the part that vanishes at the outlet.
     """
     explicit, previous, implicit = weights
@@ -1189,7 +1219,7 @@ def _advance_momentum(
     if outlet_pressure is not None and problem.open_axis is None:
         raise ValueError("an outlet pressure needs an inflow-outflow axis")
     dt, scale, lift = (float(problem.dt), 1.0, None) if dynamic is None else dynamic
-    rates = tuple(rate * scale**2 for rate in problem.damping_rates)
+    rates = tuple(rate * scale**2 for rate in problem.implicit_damping_rates)
     shifts = tuple(1.0 + implicit * dt * rate for rate in rates)
     coefficient = implicit * dt * float(problem.viscosity) * (viscous is not None)
     if dynamic is not None and viscous is not None:
@@ -1338,7 +1368,7 @@ def fringe_field(
     strength: float = 1.0,
     solenoidal: bool = True,
 ) -> ImposedField:
-    """Return the ANL fringe (ANL/FPP/TM-228; plan Section 3.1 items 7-8), divergence free on the grid.
+    """Return the ANL fringe (ANL/FPP/TM-228), divergence free on the grid.
 
     With ``s = x - centre``, ``x0 = half_length``, ``B0 = strength`` and
     ``k = pi / (2 x0)``, the midplane field falls as ``B_y = B0 (1 - sin(ks)) / 2``
@@ -1721,7 +1751,8 @@ def advance(
     central-transport limit the step is held at, measured as :func:`courant_step` does, by the sum of
     the per-axis maxima of ``|u_j| / dx_j``, so the controlled step never exceeds :func:`courant_step`'s.
     An open (inflow-outflow) axis is refused: it is marched by :mod:`hartmax.axial`. With ``dt`` or ``cfl`` a step
-    that ends non-finite is not taken, and the run holds the last finite state.
+    that ends non-finite is not taken, and the run holds the last finite state. Under an explicit Lorentz force a
+    concrete ``dt`` is checked as the problem's is; a traced one cannot be.
     ``statistics=True`` integrates :func:`plane_averages` over the run inside the scan; a previous
     run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are
     plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
@@ -1739,6 +1770,8 @@ def advance(
     velocity = zero_velocity(problem) if velocity is None else velocity
     dynamic = dt is not None or cfl is not None
     dt = problem.dt if dt is None and dynamic else dt
+    if dt is not None and not is_traced(dt):
+        problem._check_explicit_damping(dt)
     kept = force is None
     try:
         hash(problem)

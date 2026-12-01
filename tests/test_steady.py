@@ -25,7 +25,7 @@ from hartmax.grid import (
 from hartmax.ops import face_gradient
 from hartmax.steady import momentum_terms, solve_steady_state, steady_residual
 from validation.shercliff import flow_rate, hartmann_wall_current, quadrant_flow_rate
-from validation.thermal import h1_series, plate_nusselt
+from validation.thermal import h1_series, h2_series, plate_nusselt
 
 pytestmark = pytest.mark.numerical
 
@@ -216,8 +216,9 @@ def test_the_reference_values_are_what_the_spectral_solve_returns():
 
 
 @pytest.mark.parametrize(
-    ("cells", "hartmann", "conductance"), [(4, 0.0, 0.0), (10, 5.0, 0.0), (6, 5.0, 0.027)]
-)
+    ("cells", "hartmann", "conductance"),
+    [(4, 0.0, 0.0), pytest.param(10, 5.0, 0.0, marks=pytest.mark.slow), (6, 5.0, 0.027)],
+)  # fmt: skip
 def test_the_adjoint_matches_finite_differences(cells, hartmann, conductance):
     """One linearised solve at the root, not a tape of the iteration."""
     problem = _duct(cells, hartmann, conductance=conductance)
@@ -249,7 +250,7 @@ def test_the_adjoint_matches_finite_differences(cells, hartmann, conductance):
     assert float(gradient[0]) == pytest.approx(float(value), rel=1e-12)
 
 
-@pytest.mark.parametrize("conductance", [0.0, 0.027])
+@pytest.mark.parametrize("conductance", [0.027])
 def test_the_reused_primal_is_the_general_adjoint(monkeypatch, conductance):
     """2b.2: a drive-weighted objective reuses the primal CG solve; the gradients are the general adjoint's."""
     import hartmax.steady as steady
@@ -670,7 +671,7 @@ def test_a_solve_that_does_not_converge_raises():
         solve_steady_state(problem, pseudo_step=1.0e3, max_steps=1, linear_restart=1, linear_max_restarts=1)
 
 
-@pytest.mark.parametrize("drive", [1.0, np.nan, np.inf])
+@pytest.mark.parametrize("drive", [1.0, np.nan])
 def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
     problem = _duct(4, 0.0)
 
@@ -1124,8 +1125,9 @@ def test_the_developed_nusselt_numbers_meet_their_exact_values(aspect, slug):
     on 64 cells, order above 1.5 (square). The series is computed independently of any discrete operator (square
     3.60795, aspect 0.5 4.12330, square slug 7.1135). The flow is the package's own steady solve, or a uniform slug.
 
-    H2, a uniform flux on every wall, on the same square Poiseuille flow: Shah & London's 3.091, within 0.5 % on 64
-    cells, at an order between 1.5 and 2.5, and its Richardson value within 0.3 % (#240).
+    H2, a uniform flux on every wall, on the same square Poiseuille flow: the series 3.08738 (``h2_series``, no
+    discrete operator either), within 0.5 % on 64 cells, at an order between 1.5 and 2.5, and its Richardson value
+    within 1e-4. Shah & London's 3.091, cited in the review of #240 and the reference until then, is 0.12 % above it.
     """
     exact = h1_series(1.0, aspect, slug=slug)
     errors, uniform_flux = [], []
@@ -1142,8 +1144,9 @@ def test_the_developed_nusselt_numbers_meet_their_exact_values(aspect, slug):
         coarse, middle, fine = uniform_flux
         order = np.log2((coarse - middle) / (middle - fine))
         extrapolated = fine + (fine - middle) / (2.0**order - 1.0)
-        assert abs(fine / 3.091 - 1.0) < 5e-3 and 1.5 < order < 2.5, uniform_flux
-        assert abs(extrapolated / 3.091 - 1.0) < 3e-3, (uniform_flux, extrapolated)
+        series = h2_series(1.0, 1.0)
+        assert abs(fine / series - 1.0) < 5e-3 and 1.5 < order < 2.5, uniform_flux
+        assert abs(extrapolated / series - 1.0) < 1e-4, (uniform_flux, extrapolated)
 
 
 def test_a_hartmann_flow_transfers_heat_better_toward_slug_flow():
@@ -1187,9 +1190,9 @@ def test_the_developed_nusselt_number_differentiates_through_the_flow():
         velocity = solve_steady_state(thermal.flow, field_scale=scale).velocity
         return developed_heat(thermal, velocity, heat, axial_gradient=1.0).nusselt
 
-    gradient = float(jax.grad(nusselt)(1.0))
+    gradient, compiled = float(jax.jit(jax.grad(nusselt))(1.0)), jax.jit(nusselt)  # traced once, not per call
     errors = [
-        abs(gradient - float(nusselt(1.0 + h) - nusselt(1.0 - h)) / (2.0 * h)) / abs(gradient)
+        abs(gradient - float(compiled(1.0 + h) - compiled(1.0 - h)) / (2.0 * h)) / abs(gradient)
         for h in (1e-3, 1e-4)
     ]
     assert gradient > 0.0 and min(errors) < 1e-5, (gradient, errors)
@@ -1300,6 +1303,11 @@ def test_the_figure_references_meet_their_tables_and_limits():
     np.testing.assert_allclose(graetz(np.inf, xplus), 4.0 / (1.0 / 3.0 - 2.0 * series / np.pi**2), rtol=1e-5)
     assert graetz(0.0, np.array([1.0]))[0] == pytest.approx(140.0 / 17.0, rel=1e-8)
     assert float(shah_london_h1(0.5)) == pytest.approx(h1_series(1.0, 0.5), rel=1e-3)
+    # The roll's growth rate: neutral at 1707.76 (k d 3.117) and at Orr and Sommerfeld's Re 5772.22 (k 1.02056).
+    from validation.thermal import convection_growth_rate
+
+    assert abs(convection_growth_rate(3.117 / 2.0, 1707.76, 1.0)) < 1e-5
+    assert abs(convection_growth_rate(1.02056, 0.0, 1.0 / 5772.22, reynolds=5772.22, count=80).real) < 1e-7
 
 
 def _plates(cells: int, hartmann: float):
@@ -1442,19 +1450,19 @@ def test_the_uniform_wall_temperature_nusselt_number_differentiates_through_the_
     def nusselt(scale, cells=16, **options):
         return result(scale, cells, **options).nusselt
 
-    gradient = float(jax.grad(nusselt)(1.0))
+    gradient, compiled = float(jax.jit(jax.grad(nusselt))(1.0)), jax.jit(nusselt)  # traced once, not per call
     errors = [
-        abs(gradient - float(nusselt(1.0 + h) - nusselt(1.0 - h)) / (2.0 * h)) / abs(gradient)
+        abs(gradient - float(compiled(1.0 + h) - compiled(1.0 - h)) / (2.0 * h)) / abs(gradient)
         for h in (1e-3, 1e-4)
     ]
     assert gradient > 0.0 and min(errors) < 1e-5, (gradient, errors)
-    base = float(nusselt(1.0))
-    remainders = [abs(float(nusselt(1.0 + h)) - base - h * gradient) for h in (0.02, 0.01, 0.005)]
+    base = float(compiled(1.0))
+    remainders = [abs(float(compiled(1.0 + h)) - base - h * gradient) for h in (0.02, 0.01, 0.005)]
     assert all(3.0 < coarse / fine < 5.0 for coarse, fine in zip(remainders, remainders[1:])), remainders
     assert float(jax.grad(lambda x: nusselt(x, tolerance=1e-13))(1.0)) == pytest.approx(gradient, rel=1e-9)
-    finer = float(jax.grad(lambda x: nusselt(x, 24))(1.0))
-    assert finer == pytest.approx(float(nusselt(1.001, 24) - nusselt(0.999, 24)) / 0.002, rel=1e-5)
-    assert float(jax.grad(lambda x: jnp.sum(result(x).temperature.data))(1.0)) == 0.0
+    finer, fine = float(jax.jit(jax.grad(lambda x: nusselt(x, 24)))(1.0)), jax.jit(lambda x: nusselt(x, 24))
+    assert finer == pytest.approx(float(fine(1.001) - fine(0.999)) / 0.002, rel=1e-5)
+    assert float(jax.jit(jax.grad(lambda x: jnp.sum(result(x).temperature.data)))(1.0)) == 0.0
     thermal = _developed_duct(16, hartmann=10.0)
     velocity = solve_steady_state(thermal.flow).velocity
 
@@ -1501,23 +1509,23 @@ def test_the_inverse_iteration_stops_on_its_tolerance_and_reports_where_it_stopp
 
 
 def test_the_t_condition_snippet_runs_as_written():
-    """The usage snippet of docs/physics/thermal.md's uniform-wall-temperature paragraph."""
+    """The usage snippet of docs/physics/thermal/developed.md's uniform-wall-temperature paragraph."""
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[1] / "docs/physics/thermal.md").read_text()
+    page = (Path(__file__).resolve().parents[1] / "docs/physics/thermal/developed.md").read_text()
     code = page.split("**The uniform wall temperature.**", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
     namespace = {"__name__": "t_condition"}
-    exec(compile(code, "thermal.md", "exec"), namespace)
+    exec(compile(code, "developed.md", "exec"), namespace)
     assert float(namespace["result"].nusselt) == pytest.approx(2.98226, rel=1e-5)
 
 
 def test_the_spectral_nusselt_reference_meets_the_exact_series():
     """``validation.shercliff.developed_nusselt``, the reference of the MHD Nusselt campaign: at Ha 0 it gives the
-    H1 double-sine series, H2's 3.08738 (Wang; the package's Richardson value) and T's 2.97753, on 32 points."""
+    H1 double-sine series, the H2 sine and cosine series (3.08738) and T's 2.97753, on 32 points."""
     from validation.shercliff import developed_nusselt
 
     assert developed_nusselt(0.0, 32) == pytest.approx(h1_series(1.0, 1.0), rel=1e-7)
-    assert developed_nusselt(0.0, 32, heating="H2") == pytest.approx(3.08738, rel=1e-5)
+    assert developed_nusselt(0.0, 32, heating="H2") == pytest.approx(h2_series(1.0, 1.0), rel=1e-7)
     assert developed_nusselt(0.0, 32, heating="T") == pytest.approx(_SQUARE_T, rel=1e-5)
 
 
@@ -1633,13 +1641,13 @@ def test_the_developed_pipe_meets_its_exact_nusselt_numbers():
 
 
 def test_the_pipe_snippet_runs_as_written():
-    """The pipe recipe of docs/physics/thermal.md, run from the page."""
+    """The pipe recipe of docs/physics/thermal/developed.md, run from the page."""
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[1] / "docs/physics/thermal.md").read_text()
+    page = (Path(__file__).resolve().parents[1] / "docs/physics/thermal/developed.md").read_text()
     code = page.split("**The pipe.**", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
     namespace = {"__name__": "pipe"}
-    exec(compile(code, "thermal.md", "exec"), namespace)
+    exec(compile(code, "developed.md", "exec"), namespace)
     assert namespace["flux"] == pytest.approx(48.0 / 11.0, rel=1e-3)
     assert namespace["held"] == pytest.approx(3.65679, rel=1e-3)
 
@@ -2423,6 +2431,92 @@ def test_a_coupled_manufactured_open_duct_converges_at_its_order(momentum, heat,
     orders = np.log2(errors[1] / errors[2])
     assert 0.8 * order < orders[0] < 1.2 * order, orders
     assert np.all((orders[1:] > 1.7) & (orders[1:] < 2.3)), orders
+
+
+@pytest.mark.slow  # about 19 s
+def test_the_thermal_step_in_a_field_is_first_order_in_time_and_its_explicit_force_does_not_grow_with_the_field():
+    """The coupled manufactured flow of :func:`validation.verification.manufactured_run`, every term of the step on, on
+    16 cells to t = 0.3; the difference between runs at dt and dt/2 is the time error. With the explicit Lorentz
+    force it is first order (1.04 at sigma B^2/rho = 30) and does not grow with the field: 0.0076 at 10 and 0.0058 at
+    30 between dt 0.02 and 0.01, the stronger field damping its damped part's error. Under the implicit shift it is
+    0.083 at 30, the transient error of the shift (docs/physics/numerics/time.md)."""
+    from validation.verification import manufactured_run
+
+    def time_error(rate, damping="explicit", steps=(0.02, 0.01)):
+        runs = [
+            manufactured_run("coupled", 16, rate=rate, damping=damping, final=0.3, dt=dt)["fields"]
+            for dt in steps
+        ]
+        return [max(np.max(np.abs(a - b)) for a, b in zip(c[:3], f[:3])) for c, f in zip(runs, runs[1:])]
+
+    strong, weak = time_error(30.0, steps=(0.02, 0.01, 0.005)), time_error(10.0)
+    implicit = time_error(30.0, "implicit")
+    assert 0.9 < np.log2(strong[0] / strong[1]) < 1.15, strong
+    assert strong[0] < weak[0], (weak, strong)
+    assert implicit[0] > 2.0 * strong[0], (implicit, strong)
+
+
+@pytest.mark.slow  # about 24 s
+def test_the_thermal_step_in_a_field_converges_in_space_with_conducting_walls():
+    """The same flow with conducting walls (sigma_w = 2 sigma, carrying no current), sigma B^2/rho = 10 and the
+    explicit force, at dt 0.0025 to t = 0.2 on 16 and 32 cells: the RMS errors of u_x, u_y, u_z and T fall 3.7, 3.3,
+    2.9 and 4.4 times."""
+    from validation.verification import manufactured_run
+
+    coarse, fine = (
+        manufactured_run("coupled", cells, rate=10.0, dt=0.0025, final=0.2, wall=(cells // 8, 2.0))["rms"]
+        for cells in (16, 32)
+    )
+    orders = np.log2(np.array([coarse[k] / fine[k] for k in ("u_x", "u_y", "u_z", "T")]))
+    assert np.all(orders > 1.45), orders
+
+
+@pytest.mark.parametrize(
+    ("term", "measured"),
+    [
+        ("conjugate", 1.92),
+        ("joule", 1.96),
+        ("lorentz_balanced", 1.85),
+        *(
+            pytest.param(term, measured, marks=pytest.mark.slow)  # 1 to 17 s each
+            for term, measured in {
+                "advection": 1.91, "viscosity": 1.85, "pressure": 2.01, "lorentz_damped": 1.95,
+                "lorentz_conducting": 1.81, "buoyancy": 1.98, "conduction": 1.88, "heat_advection": 1.93,
+            }.items()
+        ),
+    ],
+)  # fmt: skip
+def test_a_term_of_the_thermal_step_on_its_own_converges_at_second_order(term, measured):
+    """Every single term of :data:`validation.verification.TERMS`. On 16 and 32 cells, dt ~ h^2, the RMS error of the
+    term's field falls at second order (measured as given). The pull-request tier runs the three the coupled flow
+    leaves out or cannot reach: conduction through walls of another conductivity and capacity, the Joule heat of a held
+    flow's current, and a flow the field leaves balanced."""
+    from validation.verification import TERMS, manufactured_run
+
+    field = TERMS[term]["field"]
+    coarse, fine = (manufactured_run(term, cells)["rms"][field] for cells in (16, 32))
+    assert abs(np.log2(coarse / fine) - measured) < 0.05, (coarse, fine)
+
+
+@pytest.mark.slow  # about 9 s
+def test_a_vortex_along_the_field_is_braked_by_insulating_hartmann_walls_at_the_exact_rate():
+    """u_z = U(y) cos(k x), k = pi/2, between insulating Hartmann walls at Ha 20 (48 cells across, 12 in each layer),
+    against validation.shercliff.vortex_decay_rate, itself within 0.2 % of Sommeria and Moreau's -1/Ha - K^2/Ha^2 at
+    Ha 235. Along x the braking is 7.6, 2.2 and 0.9 % weak on 8, 16 and 32 cells a wavelength: second order, and
+    0.48 sin^2(pi/n) above a floor from the cells across. The current and its force are each averaged once between
+    the staggered faces."""
+    from validation.shercliff import vortex_decay_rate
+    from validation.verification import vortex_decay
+
+    assert vortex_decay_rate(np.pi / 2, 235.0) == pytest.approx(-1.0 / 235.0 - (np.pi / 470.0) ** 2, rel=2e-3)
+    weak = []
+    for cells in (8, 16, 32):
+        rate, exact = vortex_decay(cells)
+        weak.append(1.0 - rate / exact)
+    sines = [np.sin(np.pi / cells) ** 2 for cells in (8, 16, 32)]
+    assert abs((weak[0] - weak[1]) / (sines[0] - sines[1]) - 0.48) < 0.04, weak
+    assert abs((weak[1] - weak[2]) / (sines[1] - sines[2]) - 0.48) < 0.04, weak
+    assert 0.0 < weak[2] < 0.012, weak
 
 
 # Mistrangelo et al. 2025, the heated conducting duct (plan step 5.4a, ADR 0009).

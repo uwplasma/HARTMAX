@@ -426,7 +426,7 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
     for index in range(3):
         ends = problem.ends(index)
         if isinstance(ends, Open):
-            raise NotImplementedError("heat transport in an open duct arrives with plan H7.4")
+            raise NotImplementedError("heat transport in an open duct is not implemented")
         if ends is None:
             conditions.append(BoundaryCondition(PERIODIC))
             continue

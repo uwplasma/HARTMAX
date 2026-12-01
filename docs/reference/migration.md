@@ -23,8 +23,9 @@ the older constructors bit for bit.
 | `hartmann_validation`, `validation_summary`, plots | the analytic profiles of `validation/`; ParaView files of `Output` |
 | `lmhdx run/validate/benchmark`, schema 1 and 2 TOML files | `hartmax FILE.toml` over a schema 3 file; `hartmax upgrade OLD.toml` converts schema 1 and 2 |
 | `lmx` command, x64 and `XLA_FLAGS` set on import | `hartmax`; `hartmax.configure(dtype="float64", gpu_gemm=True)` |
-| `lmhdx.cases`: the units, ratios and `WallLayer` | `hartmax.units` (the root names are unchanged) |
+| `lmhdx.cases`: the units, ratios and `WallLayer` | `hartmax.units` |
 | `lmhdx.cases`: `NumericalFailure` | `hartmax.solver.NumericalFailure` |
 | `lmhdx.cases`: `generate_rect_duct_mesh_from_faces`, `make_divergence_free_cross_section_field`, `sample_cross_section_field`, `sample_tabulated_cross_section_field` | the grid of the `Problem`; `hartmax.fields.Func` and `Table`; `hartmax.fields.write_tabulated_field_npz` and `load_tabulated_field` |
 | `lmhdx.coreflow` | `validation/coreflow.py` (`from validation.coreflow import CoreFlow` from a checkout) |
+| root names other than `Problem`, `Solver`, `Output`, `solve`, the presets and the runtime calls (`from lmhdx import Wall, Q2DProblem, WallLayer`) | their modules: `from hartmax.problem import Wall`, `from hartmax.q2d import Q2DProblem`, `from hartmax.units import WallLayer` |
 | `lmhdx.fully_developed`, `lmhdx.cases` (`CaseSpec`, `RunConfig`), `lmhdx.io` | removed with their entry points above |

@@ -5,10 +5,13 @@ operator, mesh or solver with the package:
 
 - :func:`h1_series`, the H1 rectangular duct by double sine series, and :func:`shah_london_h1`, Shah &
   London's (1978) fit of it;
+- :func:`h2_series`, the H2 rectangular duct (a uniform flux on every wall) by sine and cosine series;
 - :func:`plate_nusselt`, uniformly heated Hartmann plates in closed form;
 - :func:`graetz`, the plates' thermal entrance without axial conduction, by eigen-expansion;
 - :func:`chandrasekhar_onset`, the onset of convection between rigid plates in a vertical field
-  (Chandrasekhar 1961, Ch. IV), by Chebyshev collocation, against :data:`CHANDRASEKHAR_TABLE`.
+  (Chandrasekhar 1961, Ch. IV), by Chebyshev collocation, against :data:`CHANDRASEKHAR_TABLE`;
+- :func:`convection_growth_rate`, the growth rate of a two-dimensional roll between rigid plates, at any
+  Prandtl number, in a uniform field along any axis and over a plane Poiseuille flow, by Chebyshev collocation.
 
 ``tests/test_steady.py`` checks each against a tabulated value or a limit.
 """
@@ -22,12 +25,15 @@ from validation.shercliff import _differentiation_matrix
 __all__ = [
     "CHANDRASEKHAR_TABLE",
     "chandrasekhar_onset",
+    "convection_growth_rate",
     "graetz",
     "h1_series",
+    "h2_series",
     "plate_nusselt",
     "shah_london_h1",
 ]
 
+_SPURIOUS = -1.0e6  # where the growth-rate solve puts its boundary rows' eigenvalues
 # Chandrasekhar (1961), rigid plates, as tabulated by Basak & Kumar (2015), Table I: (Q, Ra_c).
 CHANDRASEKHAR_TABLE = ((0.0, 1707.8), (10.0, 1945.9), (50.0, 2802.1), (100.0, 3757.4))
 
@@ -46,6 +52,40 @@ def h1_series(a: float, b: float, slug: bool = False, terms: int = 801) -> float
     if slug:
         return 16.0 * a**2 * b**2 * diameter / (perimeter * first)
     return first**2 * diameter / (perimeter * np.sum(weight / eigen**3))
+
+
+def h2_series(a: float, b: float, terms: int = 801) -> float:
+    """Nu of the H2 duct ``[-a, a] x [-b, b]``, a uniform flux on every wall, from series: no discrete operator.
+
+    The velocity is a double sine series. The temperature is the lift ``x^2/2a + y^2/2b``, whose outward normal
+    derivative is one on every wall and whose Laplacian is ``P/A``, plus a double cosine series that solves
+    ``laplacian(psi) = (P/A)(u/u_mean - 1)`` with ``d psi/dn = 0``. Nu is on ``D_h`` with the perimeter mean of the
+    wall temperature: 3.08738 for the square, where ``validation.shercliff.developed_nusselt``'s Chebyshev
+    collocation agrees to 1e-8 and Shah & London (1978) list 3.091.
+    """
+    odd, even = np.arange(1, terms, 2, dtype=float), np.arange(0, terms, 2, dtype=float)
+    across, along = (odd * np.pi / (2.0 * a)) ** 2, (odd * np.pi / (2.0 * b)) ** 2
+    velocity = 16.0 / (np.pi**2 * np.outer(odd, odd) * (across[:, None] + along[None, :]))
+    in_x, in_y = 4.0 * a / (odd * np.pi), 4.0 * b / (odd * np.pi)  # integrals of the sines
+    area, perimeter = 4.0 * a * b, 4.0 * (a + b)
+    mean = in_x @ velocity @ in_y / area
+    norm = np.where(even == 0, 2.0, 1.0)  # of the cosines, over the half-width
+    project = 4.0 * odd[:, None] / (np.pi * (odd[:, None] ** 2 - even[None, :] ** 2)) / norm[None, :]
+    cosines = project.T @ velocity @ project  # u in the cosines
+    source = perimeter / area * cosines / mean
+    source[0, 0] -= perimeter / area
+    eigen = (even[:, None] * np.pi / (2.0 * a)) ** 2 + (even[None, :] * np.pi / (2.0 * b)) ** 2
+    eigen[0, 0] = 1.0
+    psi = -source / eigen
+    psi[0, 0] = 0.0
+    on_x, on_y = a / 2.0 + b / 6.0 + psi[:, 0].sum(), a / 6.0 + b / 2.0 + psi[0, :].sum()  # wall means
+    wall = (4.0 * b * on_x + 4.0 * a * on_y) / perimeter
+    half = odd * np.pi / 2.0
+    squared = 2.0 / half - 4.0 / half**3  # the integral of t^2 sin(half (t + 1)) over [-1, 1]
+    flow_lift = a**2 / 2.0 * (squared @ velocity @ in_y) + b**2 / 2.0 * (in_x @ velocity @ squared)
+    flow_psi = np.sum(cosines * psi * np.outer(norm * a, norm * b))
+    bulk = (flow_lift + flow_psi) / (area * mean)
+    return 4.0 * a * b / (a + b) / (wall - bulk)
 
 
 def shah_london_h1(alpha):
@@ -133,3 +173,70 @@ def chandrasekhar_onset(chandrasekhar: float) -> tuple[float, float]:
     bounds = (0.6 * guess, 1.8 * guess)
     result = minimize_scalar(marginal_rayleigh, bounds=bounds, args=(chandrasekhar,), method="bounded")
     return float(result.fun), float(result.x)
+
+
+def convection_growth_rate(
+    wavenumber: float,
+    rayleigh: float,
+    prandtl: float,
+    *,
+    chandrasekhar: float = 0.0,
+    field: str | None = None,
+    reynolds: float = 0.0,
+    count: int = 64,
+) -> complex:
+    """The eigenvalue of largest real part of a roll ``exp(i k x + sigma t)`` between rigid isothermal plates.
+
+    The layer is ``-1 <= z <= 1``, heated below by ``Delta T = 1``, with ``kappa = 1`` and ``nu = Pr``, so time is
+    in ``h^2/kappa`` of the half-height ``h``; ``Ra`` and ``Q`` are on the height ``d = 2``, ``Re`` on ``h`` and the
+    centreline speed of ``U = Re Pr (1 - z^2)`` along ``x``. The roll is invariant along ``y``, the plates insulate,
+    and the induced field is negligible:
+
+        (sigma + i k U)(D^2 - k^2) w - i k U'' w = nu (D^2 - k^2)^2 w - k^2 g beta theta + M w,
+        (sigma + i k U) theta - w / d = (D^2 - k^2) theta,      w = Dw = theta = 0 at z = +-1,
+
+    with ``M = s k^2`` for a field along ``x``, ``-s D^2`` along ``z`` and zero along ``y``, ``s = sigma B^2 / rho
+    = Q nu / d^2``: a roll's electromotive force along the field is a gradient, and drives no current. ``Ra_c``
+    1707.76 at ``k d`` 3.117, Chandrasekhar's 3757 at ``Q`` 100 and Orr and Sommerfeld's ``Re_c`` 5772.22 at
+    ``k`` 1.02056 (``Ra`` 0) are its checks.
+    """
+    from scipy.linalg import eig
+
+    derivative, nodes = _differentiation_matrix(count)
+    identity, second = np.eye(count + 1), derivative @ derivative
+    helmholtz = second - wavenumber**2 * identity
+    nu, height = prandtl, 2.0
+    buoyancy, damping = rayleigh * nu / height**3, chandrasekhar * nu / height**2
+    flow = np.diag(reynolds * nu * (1.0 - nodes**2))
+    curvature = np.diag(np.full(count + 1, -2.0 * reynolds * nu))
+    momentum = nu * helmholtz @ helmholtz - 1j * wavenumber * (flow @ helmholtz - curvature)
+    momentum = (
+        momentum
+        + {None: 0.0, "y": 0.0, "x": damping * wavenumber**2 * identity, "z": -damping * second}[field]
+    )
+    left = np.block(
+        [
+            [momentum, -(wavenumber**2) * buoyancy * identity],
+            [identity / height, helmholtz - 1j * wavenumber * flow],
+        ]
+    ).astype(complex)
+    right = np.block([[helmholtz, 0 * identity], [0 * identity, identity]]).astype(complex)
+    rows = count + 1
+    # Each boundary row's eigenvalue is put at -1e6 rather than at infinity: a singular right-hand side leaves the
+    # pencil's other eigenvalues to the LAPACK build (2.18 for 1.58 on one).
+    for row, condition in (
+        (0, identity[0]),
+        (1, derivative[0]),
+        (count - 1, derivative[-1]),
+        (count, identity[-1]),
+    ):
+        left[row] = 0.0
+        left[row, :rows] = condition
+        right[row] = left[row] / _SPURIOUS
+    for row in (rows, rows + count):
+        left[row] = 0.0
+        left[row, row] = 1.0
+        right[row] = left[row] / _SPURIOUS
+    values = eig(left, right, right=False)
+    values = values[np.isfinite(values) & (np.abs(values) < 1e5)]
+    return complex(values[np.argmax(values.real)])

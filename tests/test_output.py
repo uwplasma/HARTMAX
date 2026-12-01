@@ -15,8 +15,8 @@ import pytest
 from test_problem import _heated_duct, _same
 
 import hartmax
-from hartmax import Solver, Uniform, cli
-from hartmax.fields import Table
+from hartmax import Solver, cli
+from hartmax.fields import Table, Uniform
 from hartmax.output import (
     LoggingSpec,
     Output,

@@ -59,7 +59,7 @@ surfaces, magnetic induction (Rm ≪ 1 stays), 3-D turbulent heat transfer.
 - **Release.** 1.12.0 (#313, 2026-11-13); Python ≥ 3.11, < 3.14; JAX ≥ 0.7.2; SOLVAX ≥ 0.36.2, < 1 (#312). The JAX floor (#305) avoids JAX 0.6.2's CUDA crash on the thermal step. CI hardened (#308); a pull request's tests run as four jobs (#307), the three regression jobs on the project's self-hosted Macs for a same-repository PR (#312); CPU, GPU and multi-device defaults documented (#306).
 - **Package.** 19 modules in `src/hartmax/`, 12,301 lines (maintained core 12,301; largest `poisson.py`, 1,703); 36 root exports. Tests: 25 files, 16,206 lines (1.32× the package). Validation: 11 files, the largest 813 lines (`validation/mistrangelo.py`). Checkout 4069585 bytes against a target of 4069585. Every line and count target equals its measured value in `scripts/audit_architecture.py`.
 - **Capabilities on main.** Staggered MAC core (`grid`, `ops`, `poisson`, `core3d`, `steady`) with Ni-consistent currents; thin walls and resolved electrical wall layers on both axes, and solid walls on an extended grid in the thermal and electric solves (#284-#286); mixed-precision fast-diagonal solves; steady Newton-Krylov and PCG with implicit adjoints to Ha 1000; fully developed ducts and pipes; open ducts with inertia (`axial`); the core-flow model; Q2D with IFRK4; the thermal module with Joule heat, Boussinesq buoyancy, the developed duct (Nusselt number, uniform flux and uniform wall temperature, #272), the polar pipe (#273) and an open duct, held or evolving, with buoyancy and a hydrostatic outlet (5.4d, #314, #315); the `Problem`/`Solver`/`solve` facade, TOML schema 3 and differentiable wall conductance (`problem`, `solver`, `config`; #296, #300, #301); the IMEX RK3 stepper (#297, #298), run through `Solver(method="rk3")` for a mechanical run (#312); the steady open duct by the RK3 march or by Newton, chosen by `Solver(method="auto")` through `axial.method_for` (#302), with an inflow-outflow axis in the stage on SOLVAX 0.36.2's mixed ends (#312); `Output` and `Start` (`output.py`): restart records, ParaView files, summary and log for every run (#303); the examples, docs and callers on `Problem`, `Solver`, `Output` and `solve`, every 1.x entry point warning, with `docs/reference/migration.md` (#323); the open pipe solver in `validation/open_pipe.py` (#326).
-- **Validation.** Smolentsev Table I: all rows gated (#160); ANL excess against TM-228 within 0.19 % (#163); row 7 closed as not reachable on the 3-D core and row 24 met against the layer-corrected model (#204, #206); ALEX B1 met at the side-wall tap, not for the section mean, tap position unconfirmed (#282); Mistrangelo et al. 2025 Case 1's heated zone compared, reported not gated (5.4c, #309: 93 %, 86 % and 98 % of the points of Figures 10, 17 and 18 inside the codes' band), Case 1 gated (5.4e, #327: the gate holds on 6 of 11 figures) and Case 2 reported (5.4f, #331); ALEX B2 against experiment open (step 4.3).
+- **Validation.** Smolentsev Table I: all rows gated (#160); ANL excess against TM-228 within 0.19 % (#163); row 7 closed as not reachable on the 3-D core and row 24 met against the layer-corrected model (#204, #206); ALEX B1 met at the side-wall tap, where ALEX's axial taps are (Picologlou et al. 1986, step 4.1), not for the section mean (#282); Mistrangelo et al. 2025 Case 1's heated zone compared, reported not gated (5.4c, #309: 93 %, 86 % and 98 % of the points of Figures 10, 17 and 18 inside the codes' band), Case 1 gated (5.4e, #327: the gate holds on 6 of 11 figures) and Case 2 reported (5.4f, #331); ALEX B2 against experiment open (step 4.3).
 - **Performance.** G4 numbers are those of #142 (GPU half only; CPU rows open); two-card efficiency 0.20 / 0.10 at 2048²; no sharding code in `src/`.
 - **Open PRs.** Drafts #319 (traced `dt` and a CFL-controlled step), #320 (the zero-mean-current Hartmann channel), #321 (running statistics) and #322 (the temperature through the RK3 stages). SOLVAX: uwplasma/SOLVAX#200 (mixed axis ends) is merged and shipped in SOLVAX 0.36.2, which supersedes SOLVAX#172; the per-axis face resistance of `flux_form_operator` that H7.2r needs is not in a release yet (ADR 0012 DC5).
 - **Checked on this commit (2026-11-16).** The architecture audit passes on a clean checkout with every line and count budget at its target. The test suite was not rerun as a whole.
@@ -231,7 +231,7 @@ The preamble and 3.8.1-3.8.3: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be
 - **Row 24** is met at one point (c 0.1, Ha 2×10⁴) against a model whose layer
   correction was added by the same lane; at c 0.02 it is 4–5 %. State both
   numbers; it is internal consistency, not validation.
-- **Row 6** is not met station by station for the section-mean pressure (RMS 2.4, L∞ 5.1 against 1 and 2); it is met for the wall pressure at the walls parallel to the field (0.86 / 1.39, see the 2026-10-20 log row), so row 6 is met if the ALEX taps are on the side walls, which is to be confirmed.
+- **Row 6** is not met station by station for the section-mean pressure (RMS 2.4, L∞ 5.1 against 1 and 2); it is met for the wall pressure at the walls parallel to the field (0.86 / 1.39, see the 2026-10-20 log row), and ALEX's axial taps are on the horizontal midplane, the wall parallel to the field (Picologlou et al. 1986, OSTI 7163280), so row 6 is met. ALEX's gradient is Δp/Δx over 7.6 or 15.2 cm, 1.40 or 2.81 radii, while the comparison reads the local gradient.
 - **Row 27** (Table I) is the strongest claim: analytic, three meshes per row.
 - **1.9d narrowing**: the 2026-09-28 extrapolation "6–11 % below" and the
   2026-10-04 "33 % above at Ha 2×10⁴" both stand in the log; a referee needs
@@ -306,7 +306,7 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 | D10 | Device examples use offline-sampled fields | Sec. 4 | active; DH18 |
 | D11 | Fully developed inverse design ships early | Sec. 4 | active |
 | D12 | Small PRs; stop rules before costly campaigns | Sec. 4, ADR 0004 | active |
-| D13 | Releases tied to gates, not dates | Sec. 4 | active |
+| D13 | Releases tied to gates, not dates | Sec. 4 | active; amended 2026-11-30: met or explicitly deferred (#342) |
 | D14 | Reconciliation record of #64/#65/#66 | Sec. 4 | completed (record) |
 | D15 | Float32 GPU numbers only with TF32 off | ADR 0005 | active |
 | D16 | Mixed precision by defect correction through SOLVAX | ADR 0005 | active |
@@ -332,10 +332,10 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 | D32 | Optional Boussinesq buoyancy, amends D9 | ADR 0008 | active; amended by DB6 |
 | D33 | Thermally fully developed duct is the design observable | ADR 0008 | active |
 | D34 | One package module `hartmax.thermal` | ADR 0008 | active; its caps are the audit's values under DH15 (DC6) |
-| D35 | Step 5.4 gates Mistrangelo Case 1, reports Case 2 | ADR 0009 | proposed; implemented: steps 5.4a-5.4f merged, Case 1 gated (#327), Case 2 reported (#331) |
-| D36 | Conducting walls as cells of an extended grid | ADR 0009 | proposed; implemented (5.4b, #284-#286); amended by DB3, DB4, DB5, DC4 |
-| D37 | An inflow-outflow duct may evolve, with D26's outlet | ADR 0009 | proposed; implemented; amended 2026-11-12 (the outlet holds the hydrostatic pressure of its last layer under buoyancy, #314) and 2026-11-14 (the advective outlet option dropped, #327); step 5.4d done (#314, #315) |
-| D38 | Campaign layout and budget | ADR 0009 | proposed; implemented; its caps are the audit's values under DH15 (DC6) |
+| D35 | Step 5.4 gates Mistrangelo Case 1, reports Case 2 | ADR 0009 | accepted 2026-11-30 (#342); implemented: steps 5.4a-5.4f merged, Case 1 gated (#327), Case 2 reported (#331, #338) |
+| D36 | Conducting walls as cells of an extended grid | ADR 0009 | accepted 2026-11-30 (#342); implemented (5.4b, #284-#286); amended by DB3, DB4, DB5, DC4 |
+| D37 | An inflow-outflow duct may evolve, with D26's outlet | ADR 0009 | accepted 2026-11-30 (#342); implemented; amended 2026-11-12 (the outlet holds the hydrostatic pressure of its last layer under buoyancy, #314) and 2026-11-14 (the advective outlet option dropped, #327); step 5.4d done (#314, #315) |
+| D38 | Campaign layout and budget | ADR 0009 | accepted 2026-11-30 (#342); implemented; its caps are the audit's values under DH15 (DC6) |
 | D39 | LMhdX renamed HARTMAX (Hartmann + JAX) for 2.0; no `lmhdx` shim; `lmhdx.record` files are read | issue #343 | completed |
 | DH1 | One stepper: SMR RK3 IMEX; steady `march`; Newton as polish | ADR 0010 | active; amended by DH9; Newton kept beside the march by owner decision (2026-10-26, #302; DC7) |
 | DH2 | Dense eigenbasis stays; FFT only after GPU measurement | ADR 0010 | active |
@@ -375,7 +375,7 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 
 ### Text of D1-D14
 
-The text below is as adopted on 2026-09-06. `lmx` reads `hartmax` since D30, and `timeloop` is part of `core3d.py` since #207.
+The text below is as adopted on 2026-09-06. `lmx` reads `hartmax` since D30 and D39, and `timeloop` is part of `core3d.py` since #207.
 
 **D1. One new 3-D core on the Ni/MAC/fast-diagonalisation recipe.**
 Context: the generic recurrence is Stokes-like, clipped and unconverged; the B2
@@ -453,6 +453,12 @@ experiments without new residual evidence; no dense production Jacobian.
 before 2027-01; methods paper after Phase 6. The version exists because users
 cite versions and Zenodo mints DOIs per release (#65's "release hold" becomes
 "release at gates").
+
+*Amended 2026-11-30 (#342):* a phase passes when each of its rows is met or explicitly deferred. Before 2.0:
+2.3 (the nightly run), 4.1 (#344) and 4.6, whose size target is restated after #329. Deferred past 2.0: 1.9c,
+2.1's CPU rows, 2.4a′, 2.4b, 2.5, 2b.1, 2b.3, 2b.5 to 2b.10, 3.1 to 3.5, 3b.3, 4.1′ and 4.2 to 4.5, and H2.9 from
+Program H. 4.2′ is dropped. 2.0.0 follows #329, #341 and #344, under the name chosen in #343. The owner of each row is on #342;
+Phase 3 goes to an undergraduate research assistant, with the maintainer reviewing.
 
 **D14. Reconciliation record.**
 
@@ -567,7 +573,7 @@ Statuses are at `689a119`. A done step is one row; an open step keeps what remai
 | 1.9a | Varying imposed field | done | #144 #150 |
 | 1.9b | Open axis (D26), Stokes limit and Newton with inertia | done | #183 #218 #225 |
 | 1.9c | Inertialess core-flow model. Remains: single-core timing at the TM-228 resolution, MINRES (a direct solve is used instead) and the pipe variant. Exit: ANL gate (met, +0.19 %) | ANL gate done; rest open | #163 #206 |
-| 1.9d | ANL on the 3-D core; rows 7, 24 final; inertial share fitted | done as measured; row 6 tap position unconfirmed | #184 #204 #206 #218 #219 #225 #282 |
+| 1.9d | ANL on the 3-D core; rows 7, 24 final; inertial share fitted | done as measured; row 6's tap position confirmed in 4.1 | #184 #204 #206 #218 #219 #225 #282 |
 | 1.10a | Public API `ChannelProblem` | done | #98 |
 | 1.10b | Route the fully developed path onto the core | done | #166 |
 | 1.11 | Mixed precision | done | #128 |
@@ -587,7 +593,7 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.4 | Sharding measured first (speedup unmet) | done as a measurement | #103 #109 |
 | 2.4a | Compile the shared Q2D setup | done | #108 |
 | 2.4a' | G5a ensembles through `solvax.shard_batch`. Exit: ≥ 0.9 efficiency for a Ha sweep on two A4000s, fields identical | open | |
-| 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | open | |
+| 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | deferred past 2.0 (D13, #342) | |
 | 2.5 | Compile hygiene, partly through 2b.1. Exit: cold 2-D steady solve ≤ 5 s, zero retraces across a Ha sweep | partly | see 2b.1 |
 
 Logical CPU devices share cores and memory, so they qualify placement correctness only; G5 stays open until fixed-resource measurements exist. Performance PRs name the profiled share of runtime they target (≥ 10 %) and the measured change; trims below that are batched (D21).
@@ -635,10 +641,10 @@ Logical CPU devices share cores and memory, so they qualify placement correctnes
 
 | ID | Step | Status | PRs |
 |---|---|---|---|
-| 4.1 | Digitise Smolentsev 2015 and ANL/TM-228 data with uncertainty. `alex-b1-pipe.csv` and `alex-b2-square.csv` are packaged. Exit: uncertainty column filled; field model and tap geometry recorded | partly | #219 |
+| 4.1 | Digitise Smolentsev 2015 and ANL/TM-228 data with uncertainty. `alex-b1-pipe.csv` and `alex-b2-square.csv` are packaged. Exit: uncertainty column filled; field model and tap geometry recorded | done: the digitization and marker-scatter uncertainty fill both tables (ALEX reports no instrument uncertainty); the tabulated field and its interpolant are in the specs; B2's taps from Reed et al. 1987, B1's axial taps from Picologlou et al. 1986 (OSTI 7163280): the horizontal midplane, the wall parallel to B | #219, #344 |
 | 4.1' | Data requests (KIT MEKKA), Klüber fit, blind prediction for MaPLE. Exit: requests sent and logged; sidecars carry the licence | open | |
 | 4.2 | Matched FreeMHD B2 case; `validation/freemhd.py` (599 lines) and a weekly workflow exist, reported not gated. Exit: B2 curve stored with image ID and hashes, or the cost that stopped it | partly | #185 |
-| 4.2' | GridapMHD comparator (R4). Exit: agreement within the union of refinement bands | open | |
+| 4.2' | GridapMHD comparator (R4). Exit: agreement within the union of refinement bands | dropped (D13, #342); a third code only if 4.4 needs one | |
 | 4.3 | B2 through the core-flow model with measured field and tap correction. Exit: axial pressure gradient within 5–10 % of experiment; transverse Δp by shape and sign | open | |
 | 4.4 | Code-to-code: core-flow model, 3-D core and FreeMHD. Exit: within 1–2 % of each other, or `external_validation_open` with the numbers | open (reported, not gated) | #185 |
 | 4.5 | B1 through the core-flow model; KIT MEKKA pipe entry. B1 is met at the open-pipe side-wall tap. Exit: documented either way | partly | #219 #282 |
@@ -646,7 +652,7 @@ Logical CPU devices share cores and memory, so they qualify placement correctnes
 
 ### Phase 5 — Thermal transport (D31–D34, D35–D38)
 
-Status at b97ad3a: Phase 5 is done; step 5.4 is integrated (#334), and ADR 0009's acceptance is the owner's. 5.1–5.3, 5.5 and 5.6 done. 5.4a, 5.4b and 5.4c are done (#278–#281, #284–#286, #309); 5.4d is done (#314, #315); 5.4e is done (#327), its gate holding on Figures 6, 7, 10, 15, 16 and 17 and not on 9, 12, 13, 18 and 19 ([record](docs/validation/mistrangelo.md)), and its edge study refines the heater's ends (Figure 9's unresolved points converge into the band; Figure 18's first point is a resolved miss); 5.4f reports Case 2 (#331): time-dependent behind the heater, with up to 30 K swings at x = 0.33 m, steady over the heater's first half, and 62 % or more of every figure's points within the codes' widened band, the misses gathered in the heated zone's second half, where its rolls arrive later than the codes'; a seeded study traces that to the disturbance reaching the heater, a seed of 1e-4 u₀ just before it bringing Nu and T_w into the band on M1. Main's capability table at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa` (Phase 5) reads: conduction through solid walls (5.4b, D36) verified (two materials in series exact; contact temperature at second order; walls of 1000 times the fluid's `k` against the Dirichlet series, Richardson within 1e-4; a wall conductivity's derivative to the derivative standard; the ledger over fluid and walls); the heated zone on a held flow, Case 1 (5.4c) compared, reported not gated (Figures 10, 17 and 18: 93 %, 86 % and 98 % of points inside the codes' band; outlet bulk rise 10.12 K and Nu 2.33 at x = 0.29 m inside their bands; no fringe, no buoyancy; at the heater's leading edge Nu off by up to 3.3 and T_w by 2.3 K); the evolving open coupling (5.4d–5.4f) in progress: the heat on an evolving open duct is the held flow's to 1e-9 without buoyancy, a stratified open duct stays at rest to 1e-14 of its free-fall velocity under the hydrostatic outlet, first order in time (1.00, 1.03), each doubling of the outlet buffer moves the heated region about seventyfold less, onset bracketed at 0.95 and 1.05 Ra_c, returning flow flagged or brought in from the reservoir with the ledger closed, and a coupled manufactured solution second order in every field; 5.4d's evidence is complete; D37's advective outlet is dropped (#327). 5.4d does not wait on SOLVAX: the mixed axis ends are in SOLVAX 0.36.2 (SOLVAX#200, which supersedes the SOLVAX#172 main's row names), and the RK3 stage takes an inflow-outflow axis (#302, #312); 5.4d (#314, #315) evolves an open duct's flow with its heat through that stage, with a hydrostatic outlet under buoyancy (D37 as amended). The blockers listed on 2026-10-19 (transient momentum step, stretched-grid reconstruction) are closed by #290 and #288. Unresolved: the ALEX B1 tap (row 6 met at a side-wall tap, 0.86 / 1.39, not for the section mean, 2.4 / 5.1); H2's 3.091 is a secondary citation; Shah & London's tables are not inspected. The capability and derivative tables of 2026-10-19: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, Phase 5; the current claim: `docs/physics/thermal.md`.
+Status at b97ad3a: Phase 5 is done; step 5.4 is integrated (#334), and ADR 0009 is accepted (2026-11-30, #342). 5.1–5.3, 5.5 and 5.6 done. 5.4a, 5.4b and 5.4c are done (#278–#281, #284–#286, #309); 5.4d is done (#314, #315); 5.4e is done (#327), its gate holding on Figures 6, 7, 10, 15, 16 and 17 and not on 9, 12, 13, 18 and 19 ([record](docs/validation/mistrangelo.md)), and its edge study refines the heater's ends (Figure 9's unresolved points converge into the band; Figure 18's first point is a resolved miss); 5.4f reports Case 2 (#331): time-dependent behind the heater, with up to 30 K swings at x = 0.33 m, steady over the heater's first half, and 62 % or more of every figure's points within the codes' widened band, the misses gathered in the heated zone's second half, where its rolls arrive later than the codes'; a seeded study traces that to the disturbance reaching the heater, a seed of 1e-4 u₀ just before it bringing Nu and T_w into the band on M1. Main's capability table at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa` (Phase 5) reads: conduction through solid walls (5.4b, D36) verified (two materials in series exact; contact temperature at second order; walls of 1000 times the fluid's `k` against the Dirichlet series, Richardson within 1e-4; a wall conductivity's derivative to the derivative standard; the ledger over fluid and walls); the heated zone on a held flow, Case 1 (5.4c) compared, reported not gated (Figures 10, 17 and 18: 93 %, 86 % and 98 % of points inside the codes' band; outlet bulk rise 10.12 K and Nu 2.33 at x = 0.29 m inside their bands; no fringe, no buoyancy; at the heater's leading edge Nu off by up to 3.3 and T_w by 2.3 K); the evolving open coupling (5.4d–5.4f) in progress: the heat on an evolving open duct is the held flow's to 1e-9 without buoyancy, a stratified open duct stays at rest to 1e-14 of its free-fall velocity under the hydrostatic outlet, first order in time (1.00, 1.03), each doubling of the outlet buffer moves the heated region about seventyfold less, onset bracketed at 0.95 and 1.05 Ra_c, returning flow flagged or brought in from the reservoir with the ledger closed, and a coupled manufactured solution second order in every field; 5.4d's evidence is complete; D37's advective outlet is dropped (#327). 5.4d does not wait on SOLVAX: the mixed axis ends are in SOLVAX 0.36.2 (SOLVAX#200, which supersedes the SOLVAX#172 main's row names), and the RK3 stage takes an inflow-outflow axis (#302, #312); 5.4d (#314, #315) evolves an open duct's flow with its heat through that stage, with a hydrostatic outlet under buoyancy (D37 as amended). The blockers listed on 2026-10-19 (transient momentum step, stretched-grid reconstruction) are closed by #290 and #288. Unresolved: the ALEX B1 tap (row 6 met at a side-wall tap, 0.86 / 1.39, not for the section mean, 2.4 / 5.1). Every thermal-limit gate rests on an exact series, a closed form or a spectral solve; Shah & London's values are compared, not gated, and their tables are not inspected (their square-duct H2, 3.091, is 0.12 % above the exact series' 3.08738). The capability and derivative tables of 2026-10-19: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, Phase 5; the current claim: `docs/physics/thermal.md`.
 
 | ID | Step | Status | PRs |
 |---|---|---|---|
@@ -662,11 +668,11 @@ Status at b97ad3a: Phase 5 is done; step 5.4 is integrated (#334), and ADR 0009'
 | 5.3 | Heated Hunt duct, open duct on a held flow | done | #241 |
 | 5.4a | Mistrangelo et al. 2025: specification frozen, data digitized | done | #278–#281 |
 | 5.4b | Walls as cells of an extended grid (D36): conduction, thermal step, electric solve | done | #284 #285 #286 |
-| 5.4c | Reduced Case 1, reported not gated: heated zone, held MHD flow, conjugate walls, no buoyancy. Exit: wall temperatures, bulk temperature and Nu compared with Figures 9, 10, 17, 18, 38 | done (compared, reported not gated; `validation/mistrangelo.py`, `tests/test_steady.py:2000`) | #309 |
+| 5.4c | Reduced Case 1, reported not gated: heated zone, held MHD flow, conjugate walls, no buoyancy. Exit: wall temperatures, bulk temperature and Nu compared with Figures 9, 10, 17, 18, 38 | done (compared, reported not gated; `validation/mistrangelo.py`, `tests/test_steady.py::test_the_heated_zone_takes_the_specified_heat_and_flow_and_is_compared_with_its_figures`) | #309 |
 | 5.4d | Evolving open duct (D37): inlet lift, pressure and outlet conventions qualified in time, then temperature, then buoyancy. SOLVAX 0.36.2 has the mixed axis ends it needed (SOLVAX#200), and the RK3 stage takes an inflow-outflow axis (#302, #312). Exit: steady limit matches `axial.solve_open_duct` (Stokes; Re 10 at Ha 100); mass, charge and heat ledger close; buoyant onset and decay checked | done (#314, #315); D37's advective outlet dropped (#327) | |
 | 5.4e | Case 1 gated (D35): full 3-D duct with fringe, thick walls, inertia, buoyancy, heat; campaign recorded per D12. Exit: observables within the band declared before the run, on two meshes and two outlet lengths; reported as code-to-code agreement | done (run as drafted; the gate holds on Figures 6, 7, 10, 15, 16 and 17 and not on 9, 12, 13, 18 and 19, every miss explained; [record](docs/validation/mistrangelo.md), `validation/mistrangelo_duct.py`); its edge study, run with 5.4f, refines the heater's ends: Figure 9's unresolved points converge into the band, and Figure 18's first point is a resolved miss | #327 #331 |
-| 5.4f | Case 2 reported (D35), averaging window and start-up removal fixed before the run. Exit: every 5.4a observable compared against the codes' spread, with fluctuation statistics kept | done (run as drafted on three runs; every figure compared with its statistical error and the fluctuations kept; the flow is steady over the heater's first half and time-dependent behind it, its rolls arriving later than the codes', so Nu over the heater's second half is about half theirs; [record](docs/validation/mistrangelo.md)); a seeded study, declared before its runs, finds the onset set by the disturbance reaching the heater: 1e-4 u₀ just before it moves the saturation from 0.27 to 0.07 m on M1 and brings Nu, the axis temperature and T_w into the codes' band, and M2 moves alike at its probes; 5.4e's edge study reported with it | #331 |
-| 5.5 | First thermal design, a forced-convection screening outside the library (duct-optimization Stage 3, v2), met within 0.4 %. Remains: fixed-flux stationarity gate, 1.8e-6 against 1e-6 | done as a screening study | #271 |
+| 5.4f | Case 2 reported (D35), averaging window and start-up removal fixed before the run. Exit: every 5.4a observable compared against the codes' spread, with fluctuation statistics kept | done (run as drafted on three runs; every figure compared with its statistical error and the fluctuations kept; the flow is steady over the heater's first half and time-dependent behind it, its rolls arriving later than the codes', so Nu over the heater's second half is about half theirs; [record](docs/validation/mistrangelo.md)); a seeded study, declared before its runs, finds the onset set by the disturbance reaching the heater: 1e-4 u₀ just before it moves the saturation from 0.27 to 0.07 m on M1 and brings Nu, the axis temperature and T_w into the codes' band, and M2 moves alike at its probes; 5.4e's edge study reported with it. The time step, studied after it (#338): unseeded, the onset on M1 is not converged in Δt, since at Δt/4 the flow goes steady, though the instability is (a linearised packet grows and drifts alike at Δt, Δt/2 and Δt/4); seeded, it is converged to 1.5 cm (0.068 m at Δt, 0.082 m at Δt/4). Case 2 is reported from the seeded runs, on the assumption that the codes carry disturbances of that order (the authors asked, 2026-11-23), and the page is condensed to its results, the records kept at their commits | #331 #338 |
+| 5.5 | First thermal design, a forced-convection screening outside the library (duct-optimization Stage 3, v2), met within 0.4 %. Its fixed-flux stationarity gate (1.8e-6 against 1e-6 in Stage 3) is met by Stage 3 v3, declared before its run: one Newton step from the polished point, 1.7e-10 | done as a screening study | #271 #340 |
 | 5.6 | TOML runs, restart, VTK; since H4.4 through `solve` and `Output` | done | #259 #260 #262 #275 #303 |
 
 Order of 5.4 (ADR 0009): 5.4a, then 5.4b, then 5.4c (needs the walls), with 5.4d in parallel; 5.4e needs 5.4b–5.4d; 5.4f follows 5.4e.
@@ -742,7 +748,7 @@ Blanket (after the plan cleanup):
    - Phase 2: 2.1 CPU rows and `device_scaling.webp`; 2.3 nightly run; 2.4a' two-card sweep at ≥ 0.9; 2.4b slab only if a run exceeds one card; 2.5 retrace and cold-compile targets.
    - Phase 2b: 2b.1 cold-compile targets; 2b.3 round-off floor; 2b.5 warm starts; 2b.6 inexact solves; 2b.7 batching; 2b.8 2-D direct solves; 2b.9 recycling; 2b.10 float64-accurate throughput.
    - Phase 3: 3.1 ETDRK (D7); 3.2 rows 14, 16; 3.3 cross-check; 3.4 movies; 3.5 regime statement; 3b.3 wall conductance.
-   - Phase 4: 4.1 uncertainty column; 4.1' data requests; 4.2 FreeMHD B2 curve; 4.2' GridapMHD; 4.3 B2 against experiment; 4.4 gated code-to-code; 4.5 MEKKA pipe entry; 4.6 size exit; with 1.9c timing and pipe variant, 1.9d row 6 tap.
+   - Phase 4: 4.1' data requests; 4.2 FreeMHD B2 curve; 4.2' GridapMHD; 4.3 B2 against experiment; 4.4 gated code-to-code; 4.5 MEKKA pipe entry; 4.6 size exit; with 1.9c timing and pipe variant.
    - Program H: H1.1, H1.2 (a march driver, SOLVAX #174) and H1.4 in SOLVAX; H2.3–H2.8; H3.2 (T4, T5); H4.5–H4.7; H5; H6; H7.4; H8.1–H8.3; H9.1, H9.2, H9.4, H9.5.
 
 The two older "Order of work" blocks (2026-09-13, 2026-09-22): `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6.
@@ -873,15 +879,16 @@ which H7.2r needs.
 | H2.6 (A or B) | Lorentz off-diagonal damping for a tilted B: make it implicit or report the splitting error | measured error O(dt) for a B at 45° reported in the docs, or removed | one test | open (+20) |
 | H2.7 | Mechanical ledger: extend it with buoyancy work, open-boundary pressure and kinetic-energy flux, and convective numerical work, or state in the docs and in the result that it closes only for closed, unbuoyant flows (H.10.4) | a manufactured case closes with each term switched on, or the scope sentence is pinned by a test | T41 | open |
 | H2.8 | Time-accuracy evidence: no physical-time claim without temporal order on a manufactured transient (T28), amplification of a transported Fourier mode with central transport (Euler plus central detected as growing, abs(g) > 1; RK3 stable to the stage-map limit; limited transport bounded), shear-mode growth and decay against the reference (T29), the kinetic-energy budget, and the distinction between physical time (`rk3`, `euler`) and pseudo-time (`march`) in the docs. Euler with central transport on an inertial run is refused in `Solver` validation with a message naming `rk3` or limited transport (H.10.4) | T41; open-boundary variants are tested before open transient support is claimed | T41 | partly: amplification, T28, T24 and T34 pinned; the `Solver` refusal and open-boundary variants are absent |
+| H2.9 | Conducting walls in a Hartmann channel (periodic across the field): the zero-mean-current condition of #320 counts the walls' share of the spanwise current, so the mean flow is damped by the walls' fraction of the spanwise conductance, in the currents and in the momentum stage, for thin and resolved walls. Until then such a channel is refused | the closed-form Hartmann flow with thin conducting walls; the centre of a wide Hunt duct; the steel-wall vortex test of #339 returns and passes | three tests | deferred past 2.0 (D13, #339): Tyler, Rogerio reviewing; next to a conducting-wall Q2D friction (Bühler 1996) in Phase 3 |
 
 #### Phase H3 — The march beside Newton (Lane A)
 
 | Step | Action and place | Exit | Tests | Status |
 |---|---|---|---|---|
-| H3.1 | The march: the `"march"` branch of `axial._steady_root`, called by `solve_open_duct` when advection is on, marching the Stokes-limit solution to the fixed point of the RK3-CN step with central transport (`solvax.fixed_point_iteration`); `Solver(method="march")`; `method="auto"` picks the march or Newton by `axial.method_for` | the central-flux march reproduces the Newton root to 1e-6 relative in total pressure drop at Ha 20, Re 10–40 and Ha 100, Re 20; the limited-flux bias (1.3e-4, 3.6e-4) disappears | root comparison; `tests/test_axial.py:267` | done, #302 |
+| H3.1 | The march: the `"march"` branch of `axial._steady_root`, called by `solve_open_duct` when advection is on, marching the Stokes-limit solution to the fixed point of the RK3-CN step with central transport (`solvax.fixed_point_iteration`); `Solver(method="march")`; `method="auto"` picks the march or Newton by `axial.method_for` | the central-flux march reproduces the Newton root to 1e-6 relative in total pressure drop at Ha 20, Re 10–40 and Ha 100, Re 20; the limited-flux bias (1.3e-4, 3.6e-4) disappears | root comparison; `tests/test_axial.py::test_the_inertial_fringe_is_solved_balanced_and_differentiated_by_newton_and_by_the_march` | done, #302 |
 | H3.2 | Anchors the march must pass and Newton cannot at Re 40 and above: invariance of dp times Re in a 3-D Hunt duct, and a very high Ha | T4: Hunt, Ha 300, c_w 0.05, Re 10 / 100 / 500 / 1,000: dp/dx 374.897 / 37.490 / 7.498 / 3.749, c_w 0.1: 585.43 / 58.54 / 11.71 / 5.854; Ha 500, c_w 0.05: 953.14 / 95.31 / 19.06 / 9.531; axial length 30, 31×47×47, within 0.2 % in the developed region. T5: Ha 10,000, Re 1,000, c_w 0.05, 4 cells per Hartmann layer: 1990.62 against 1972.26 analytic (+0.9 %), at most 1.5 % | T4, T5 | open (not in #302) |
 | H3.3 | Fixed-point adjoint for the march: `solvax.root_solve` on the fixed point of one RK3 step, for the march and for Newton | gradient of the pressure drop with respect to Ha and wall conductance equals central differences to 1e-6 relative (T12); cost of the reverse sweep at most the forward march | T12 | done, #302 |
-| H3.4 | Three outcomes of a march: `converged`, `stagnated`, `unsteady` (the residual does not decay while the perturbation energy oscillates or grows); HARTMAX classifies them (`axial._watch`) until SOLVAX has a march driver (SOLVAX #174) | the real case is T32(c), steady to Re about 35,400 and bursting above it, which waits for the annulus; until then a known time-periodic duct run is the test, and a steady problem converges with status `converged` | unit tests (`tests/test_axial.py:323`), T32(c) later | done, #302; T32(c) open |
+| H3.4 | Three outcomes of a march: `converged`, `stagnated`, `unsteady` (the residual does not decay while the perturbation energy oscillates or grows); HARTMAX classifies them (`axial._watch`) until SOLVAX has a march driver (SOLVAX #174) | the real case is T32(c), steady to Re about 35,400 and bursting above it, which waits for the annulus; until then a known time-periodic duct run is the test, and a steady problem converges with status `converged` | unit tests (`tests/test_axial.py::test_a_march_that_has_not_converged_is_classified_stagnated_or_unsteady`), T32(c) later | done, #302; T32(c) open |
 | H3.5 | Narrowed by owner decision (2026-10-26): Newton stays as an option; what was duplicate goes (the continuation, `max_newton_steps`, `inner_*` and `krylov_dimension` controls, Newton's own residual and adjoint), and Newton becomes the `"newton"` branch of the march's function on the same steady residual | no test tolerance changed | existing | done, #302 (166 lines removed, 64 added back; H.10.8) |
 
 *H3 status (2026-10-26, Lane A, one PR).* H3.1, H3.3, H3.4 and H3.5 landed together, the last without the release
@@ -933,7 +940,7 @@ windows are set by us; regime assertions carry their tags (H.6).
 
 | Step | Action and place | Exit | Tests | Status |
 |---|---|---|---|---|
-| H5.1 | Channel with the field along the spanwise direction (KZB 2011 Table 1), Re 6,667, Ha 30, 64³, tanh A = 2.0, Lx × Ly = 2 pi × pi | Re_tau 306.7 (spectral) within 2 %, Ucl 1.2542 within 1.5 % | T8 | open |
+| H5.1 | Channel with the field along the spanwise direction (KZB 2011 Table 1), Re 6,667, Ha 30, 64³, tanh A = 2.0, Lx × Ly = 2 pi × pi | Re_tau 306.7 (spectral) within 2 %, Ucl 1.2542 within 1.5 % | T8 | open: Ucl met; Re_tau +8.7 % at 64³, not met; +1.7 % at 160³ on a GPU (the resolution study on the validation page) |
 | H5.2 | Hartmann channel, R = 700, Ha = 20 (Re_av 13,300), 2 pi × 4 pi/5, 128³ stretched, about 116 d/U0 averaged | Re_tau 708.6 within 2 %, c_f 5.67e-3 within 4 %, Ucl 1.0880 within 1 %; 64³ is expected to fail (658.1, 1.0751) and is reported, not gated | T26, T9 | open |
 | H5.3 | Square duct, Re 3,000, Ha 0 / 5 / 7, 64², A = 2, Lx = 4 pi | f × 100 within 3 % of 1.714 / 1.680 / 1.647 (periodic DNS), averaged over at least 500 time units | T17 | open |
 | H5.4 | Short-box relaminarisation, Re 3,000, 2 pi box, 79×79×64, alpha = 2, dt 5e-3, from developed Ha 0 turbulence | Ha 0 and 10 sustain at least 1,500 times; Ha 15 relaminarises within 500 with c_f within 1 % of laminar; Ha_c = 12.25 is not a gate | T30 | open |
@@ -1116,40 +1123,40 @@ Where each test lives at `689a119` ("not yet": no test of that ID on `main`):
 
 | ID | Location |
 |---|---|
-| T1, T15 | `tests/test_laminar_anchors.py:88` |
-| T2 | `tests/test_laminar_anchors.py:106` |
-| T3 | `tests/test_laminar_anchors.py:116` |
-| T4 | partial: `tests/test_laminar_anchors.py:122` (Stokes scaling; the march anchor is H3.2) |
+| T1, T15 | `tests/test_laminar_anchors.py::test_kzb_2012_table_2_laminar_columns` |
+| T2 | `tests/test_laminar_anchors.py::test_shercliff_pressure_gradient_of_ni_2007` |
+| T3 | `tests/test_laminar_anchors.py::test_hunt_pressure_gradient_of_ni_2007` |
+| T4 | partial: `tests/test_laminar_anchors.py::test_the_inertia_free_pressure_gradient_scales_with_the_inverse_reynolds_number` (Stokes scaling; the march anchor is H3.2) |
 | T5 | not yet |
-| T6 | `tests/test_core3d.py:1567` |
-| T7 | `tests/test_problem.py:91` |
+| T6 | `tests/test_core3d.py::test_the_summed_lorentz_force_is_the_boundary_term_and_the_current_is_divergence_free` |
+| T7 | `tests/test_problem.py::test_the_kzb_blend_reproduces_the_published_wall_cells` |
 | T8–T11, T13 | not yet |
-| T12 | partial: steady gradients `tests/test_steady.py:672`, `:1966`; the march and Newton roots differentiated `tests/test_axial.py:267` (#302) |
-| T14 | `tests/test_laminar_anchors.py:130` |
+| T12 | partial: steady gradients `tests/test_steady.py::test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient`, `:1966`; the march and Newton roots differentiated `tests/test_axial.py::test_the_inertial_fringe_is_solved_balanced_and_differentiated_by_newton_and_by_the_march` (#302) |
+| T14 | `tests/test_laminar_anchors.py::test_the_laminar_duct_friction_factor_at_reynolds_3000` |
 | T16 | not yet |
 | T17, T18 | not yet |
 | T19 | not yet (named in the header of `tests/test_laminar_anchors.py`) |
 | T20–T22 | not yet |
-| T23 | `tests/test_ops.py:644` |
-| T24 | `tests/test_stepper.py:235` |
-| T25 | `tests/test_stepper.py:356` |
+| T23 | `tests/test_ops.py::test_central_transport_conserves_kinetic_energy_on_a_stretched_periodic_mesh` |
+| T24 | `tests/test_stepper.py::test_central_transport_conserves_kinetic_energy_to_the_third_order_under_rk3` |
+| T25 | `tests/test_stepper.py::test_rk3_grows_the_orr_sommerfeld_mode_at_its_rate_and_not_at_the_step` |
 | T26 | not yet |
-| T27 | `tests/test_laminar_anchors.py:147`; `tests/test_problem.py:571` |
-| T28 | `tests/test_stepper.py:181` |
+| T27 | `tests/test_laminar_anchors.py::test_the_friction_error_falls_with_the_cells_in_the_hartmann_layer_at_second_order`; `tests/test_problem.py::test_the_boeck_krasnov_zienicke_table_is_self_consistent` |
+| T28 | `tests/test_stepper.py::test_the_stepper_converges_in_time_on_the_shatrov_manufactured_flow` |
 | T29–T31, T33 | not yet |
-| T32 | partial: the `stagnated` and `unsteady` classification `tests/test_axial.py:323`; T32(c) not yet |
-| T34 | partial: `tests/test_stepper.py:258` (kinetic-energy budget) |
-| T35 | `tests/test_problem.py:675`; `tests/test_laminar_anchors.py:171`, `:198` |
-| T36 | `tests/test_ops.py:575` |
-| T37 | `tests/test_ops.py:614`, `:630` |
-| T38 | `tests/test_core3d.py:452` |
-| T39 | not yet by ID (closest `tests/test_steady.py:104`) |
-| T40 | `tests/test_core3d.py:485` |
-| T41 | partial: `tests/test_stepper.py:68`, `:74`, `:258` (H2.7 terms absent) |
+| T32 | partial: the `stagnated` and `unsteady` classification `tests/test_axial.py::test_a_march_that_has_not_converged_is_classified_stagnated_or_unsteady`; T32(c) not yet |
+| T34 | partial: `tests/test_stepper.py::test_the_kinetic_energy_budget_closes_to_the_schemes_order` (kinetic-energy budget) |
+| T35 | `tests/test_problem.py::test_the_wall_conductance_derivative_meets_the_derivative_standard`; `tests/test_laminar_anchors.py::test_the_hunt_wall_derivative_meets_ni_2007_and_the_spectral_duct`, `:198` |
+| T36 | `tests/test_ops.py::test_the_limiter_reproduces_a_linear_profile_on_a_stretched_patch` |
+| T37 | `tests/test_ops.py::test_a_periodic_seam_weighs_the_wrapped_cell_not_a_mirror_of_its_own`, `:630` |
+| T38 | `tests/test_core3d.py::test_a_pressure_gradient_force_leaves_the_fluid_at_rest` |
+| T39 | not yet by ID (closest `tests/test_steady.py::test_the_residual_vanishes_exactly_at_a_fixed_point_of_the_step`) |
+| T40 | `tests/test_core3d.py::test_the_stage_solves_its_saddle_system_next_to_walls` |
+| T41 | partial: `tests/test_stepper.py::test_central_transport_is_stable_under_rk3_up_to_its_stage_map_limit`, `:74`, `:258` (H2.7 terms absent) |
 | T42 | SOLVAX |
 | T43, T44 | not yet by ID |
 | T45 | not yet |
-| T46 | `tests/test_steady.py:2438` (frozen specification), `:2518` (5.4c, the heated zone compared with its figures), `:2550` and `:2758` (5.4e, Case 1's figures and its declared gate), `:2737` (the edge study), `:2644` and `:2687` (5.4f, Case 2's settling, independence and reported figures) |
+| T46 | `tests/test_steady.py::test_the_magnetoconvection_specification_reproduces_its_printed_numbers` (frozen specification), `:2518` (5.4c, the heated zone compared with its figures), `:2550` and `:2758` (5.4e, Case 1's figures and its declared gate), `:2737` (the edge study), `:2644` and `:2687` (5.4f, Case 2's settling, independence and reported figures) |
 | T47–T63 | not yet |
 
 #### H.7 Considered and rejected
@@ -1362,6 +1369,7 @@ The loan ledger (ADR 0012 DC6), with every open loan, its size and its repayment
 | H4.4 | +125 at #303 | #303 | H4.7 | repaid, #329 |
 | H4.4 follow-up | +5 | #318 | not named in #318 | repaid with H4.4, #329 |
 | H4.5 | +71 | #323 | H4.7, which deletes every marked name with its module | repaid, #329 |
+| Explicit Lorentz force (`magnetic_damping`) | +47 | #337 | H4.6; #329 merged before it | open |
 
 HC1–HC3 (#324–#326, −602 lines: −19, −54, −529) repaid open loans oldest first; H4.7 (#329, −3,144 lines) repaid the rest of the Program H loans (H4.1 to H4.5, 2,018 lines) and the package stands 1,126 lines below them. Each PR sets the audit
 targets it moves to the measured values; a fall is a repayment and a rise is a
@@ -1460,7 +1468,7 @@ the long-box runs).
 3. No per-conductor null vectors now; a perfect coating is a heat-only layer (DB4). Default: yes.
 4. The developed solves and the march stay in `thermal.py` until H4.7, then move to the successor of `fully_developed.py`. Default: yes.
 5. Constant Seebeck coefficients first, `S(T)` with H8.2; no thermoelectric result is claimed before pinned data exist. Default: yes.
-6. The status lines of ADR 0009 and of ADR 0010's revision (for the maintainer). Default: unchanged until the maintainer marks them.
+6. The status line of ADR 0010's revision (for the maintainer). Default: unchanged until the maintainer marks it. ADR 0009 was accepted on 2026-11-30 (#342).
 
 ---
 
@@ -1485,7 +1493,7 @@ the long-box runs).
 | 15 | Q2D Tithof flow | α 0.064, β 1 | Re_c 7.60, q_c 0.465 | 2 % | 3.2 *Status (2026-10-20)*: **met**, Re_c 7.694 (+1.2 %), q_c 0.462; `test_q2d_identities` |
 | 16 | Q2D cross-code | 256², identical initial data | GeophysicalFlows.jl / Dedalus | 1e-3 | 3.3 |
 | 17 | Fully developed design | Hartmann, Shercliff, Hunt | analytic response, synthetic recovery | 1e-6; finer mesh | 3b |
-| 18a | Thermal limits, rectangular duct and plates (verified) | H1: square, aspect 0.5, square slug flow; H2: square; Hartmann plates at Ha 0, 10 and slug flow, the plates' own Nu (their wall temperature, not the four-wall mean), D_h = 4a | H1: exact double-sine series; H2: Shah & London's 3.091 as cited in the review of #240 (secondary); plates: closed form | 0.5 % | 5.2 |
+| 18a | Thermal limits, rectangular duct and plates (verified) | H1: square, aspect 0.5, square slug flow; H2: square; Hartmann plates at Ha 0, 10 and slug flow, the plates' own Nu (their wall temperature, not the four-wall mean), D_h = 4a | H1: exact double-sine series; H2: exact sine and cosine series, 3.08738 (`validation.thermal.h2_series`; Shah & London's 3.091 is 0.12 % above it); plates: closed form | 0.5 % | 5.2 |
 | 18b | Thermal limits, pipe and uniform wall temperature (done, #272, #273) | pipe H and T (Nu 48/11, 3.66); rectangular duct under uniform wall temperature | exact and Shah & London | 0.5 % | 5.2 |
 | 19 | Heated conducting duct | Ha 235, Case 1 gated, Case 2 reported | Mistrangelo 2025 (code to code; figures digitized; takes over row 6's Mistrangelo part, whose −0.0863 fixes the wall's conductivity ratio) | 5.4e's gate, declared before the run (ADR 0009 D35) | 5.4: 5.4a (#278–#281), 5.4b (#284–#286) and 5.4c (#309; Figures 10, 17, 18: 93 %, 86 %, 98 % of points inside the codes' band, reported not gated), 5.4d (#314, #315), 5.4e (#327; the gate holds on 6 of 11 figures) and 5.4f (#331; Case 2 reported, with a seeded study of its rolls' onset) merged; integrated (#334) |
 | 20 | Derivatives | each path's dynamic inputs; for thermal ones, Phase 5's input matrix (properties, time step, geometry and boundary data rebuild the step) | FD sweeps, Taylor, duality | 1e-6 fp64; 1e-5 for the thermal paths (transient and developed duct) | 1.7, 3.1, 3b, 5.1g, 5.2, 5.3, 6.3 |
@@ -1529,6 +1537,12 @@ production movies and raw data as release assets with checksums.
 | `docs/_static/thermal_magnetoconvection.webp` | `Ra_c` against Q = 0–1000 against Chandrasekhar's eigenproblem and table; the critical rolls at Q = 0 and 1000; independent of the time step | 47 KB | Phase 5, done (#269) |
 | `docs/_static/thermal_convection_3d.webp` | Ra 10⁴, Pr 0.1 layer, 64 × 64 × 32, with and without a horizontal field (Q = 1000), 29 frames | 110 KB | Phase 5, done (#270) |
 | `docs/_static/thermal_heated_duct.webp` | Insulating and Hunt ducts at Ha 1000, Pe 2000, heated through one side wall from a cold inlet, in 3-D; inlet jets and the hottest wall temperature along the duct, 40 frames | 96 KB | Phase 5, done (#270) |
+| `docs/_static/mistrangelo.webp` | Mistrangelo et al. 2025: Case 1's Nu on M3, and Case 2's Nu and axis temperature unseeded and seeded at 15 and 3.75 ms, against the six codes' bands, from `docs/_static/data/mistrangelo.json` | 33 KB | Phase 5, done (#338) |
+| `docs/_static/numerics_grid.webp` | One staggered cell and a wall-resolving mesh at Ha 100, drawn with no solve | 15 KB | release docs (#341) |
+| `docs/_static/numerics_shift.webp` | A roll's growth rate along the field under the implicit shift and the explicit force against dt sigma B^2/rho, from `thermal_buoyancy.json` | 12 KB | release docs (#341) |
+| `docs/_static/open_ducts.webp` | The ANL fringe field, the pressure along a duct through it at Ha 20, and the excess against Ha beside the core-flow model, from `open_ducts.json` | 25 KB | release docs (#341) |
+| `docs/_static/duct_design_law.webp` | s* against H, from `examples/duct_design_law.py` | 10 KB | release docs (#341) |
+| `docs/_static/wall_stack.webp` | The Li, AlN and 316L wall stack, its effective conductance with pinholes and the solved current, from `examples/li_aln_wall_stack_example.py` | 21 KB | release docs (#341) |
 | Stellarator channel | coil field along the channel, ΔP, wall current | ≤ 150 KB + MP4 | Phase 6.2 |
 
 `docs/_static/q2d_vortex_decay.webp` (36 KB) is tracked without a row. The

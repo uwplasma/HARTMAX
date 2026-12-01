@@ -99,7 +99,7 @@ jobs:
             --budget-seconds 540 --test-timeout-seconds 300
 
   compatibility:
-    name: Python 3.11 (${{ matrix.shard }})
+    name: Python 3.11 (${{ matrix.label }})
     needs: scope
     if: needs.scope.outputs.full == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -107,36 +107,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [support, design, operators, timeloop, physics, channel, walls, plane, axial, steady, steady_thermal, programs, gradients, api, api_gradients, anchors]
+        # Eight jobs packed on the times of a full run of this matrix, each under 16 minutes. The support
+        # shard runs alone: its example scripts have a 180 s limit that a fuller job overran. Coverage on the steady shard peaks near 12 GB of resident memory with four
+        # workers, against 16 GB on a hosted runner; two workers keep the steady family well inside.
         include:
-          # Coverage on the steady shard peaks near 12 GB of resident memory with four
-          # workers, against 16 GB on a hosted runner; two workers keep it well inside.
-          - shard: steady
+          - label: support
+            shard: "support"
+          - label: core
+            shard: "design operators timeloop"
+            cache: support
+          - label: physics
+            shard: "physics anchors"
+          - label: channel
+            shard: "channel plane"
+          - label: walls
+            shard: "axial walls"
+            cache: channel
+          - label: steady
+            shard: "steady gradients"
             workers: 2
-          - shard: gradients
+          - label: programs
+            shard: "steady_thermal programs"
             workers: 2
             cache: steady
-          # A split shard starts from its parent's compilation cache.
-          - shard: operators
-            cache: support
-          - shard: timeloop
-            cache: support
-          - shard: design
-            cache: support
-          - shard: plane
-            cache: channel
-          - shard: axial
-            cache: channel
-          - shard: programs
-            workers: 2
-            cache: steady
-          - shard: steady_thermal
-            workers: 2
-            cache: steady
-          - shard: walls
-            cache: channel
-          - shard: api_gradients
-            cache: api
+          - label: api
+            shard: "api api_gradients"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -146,24 +141,27 @@ jobs:
           python-version: "3.11"
           jax-version: "0.7.2"
           solvax-version: "0.36.2"
-          cache-suffix: ${{ matrix.cache || matrix.shard }}
-      - name: Run covered test shard
+          cache-suffix: ${{ matrix.cache || matrix.label }}
+      - name: Run covered test shards
         env:
-          COVERAGE_FILE: artifacts/test-evidence/${{ matrix.shard }}/.coverage.${{ matrix.shard }}
+          COVERAGE_FILE: artifacts/test-evidence/${{ matrix.label }}/.coverage.${{ matrix.label }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          mkdir -p "artifacts/test-evidence/${{ matrix.shard }}"
+          mkdir -p "artifacts/test-evidence/${{ matrix.label }}"
+          shard=()
+          for name in $SHARD; do shard+=(--shard "$name"); done
           workers=()
           if [[ -n "${{ matrix.workers }}" ]]; then workers=(--workers "${{ matrix.workers }}"); fi
           python scripts/run_full_test_suite.py --budget-seconds 1500 \
-            --test-timeout-seconds 600 --shard ${{ matrix.shard }} "${workers[@]}" \
+            --test-timeout-seconds 600 "${shard[@]}" "${workers[@]}" \
             --coverage-fail-under 0 \
-            --coverage-xml artifacts/test-evidence/${{ matrix.shard }}/coverage.xml \
-            --junit-xml artifacts/test-evidence/${{ matrix.shard }}/junit.xml
+            --coverage-xml artifacts/test-evidence/${{ matrix.label }}/coverage.xml \
+            --junit-xml artifacts/test-evidence/${{ matrix.label }}/junit.xml
       - name: Save covered test evidence
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: artifacts/test-evidence/${{ matrix.shard }}
-          key: lmx-test-evidence-${{ github.run_id }}-${{ matrix.shard }}
+          path: artifacts/test-evidence/${{ matrix.label }}
+          key: lmx-test-evidence-${{ github.run_id }}-${{ matrix.label }}
 
   coverage:
     name: Combined branch coverage
@@ -185,11 +183,11 @@ jobs:
           path: artifacts/test-evidence/support
           key: lmx-test-evidence-${{ github.run_id }}-support
           fail-on-cache-miss: true
-      - name: Restore design evidence
+      - name: Restore core evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: artifacts/test-evidence/design
-          key: lmx-test-evidence-${{ github.run_id }}-design
+          path: artifacts/test-evidence/core
+          key: lmx-test-evidence-${{ github.run_id }}-core
           fail-on-cache-miss: true
       - name: Restore physics evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -215,65 +213,17 @@ jobs:
           path: artifacts/test-evidence/steady
           key: lmx-test-evidence-${{ github.run_id }}-steady
           fail-on-cache-miss: true
-      - name: Restore steady_thermal evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/steady_thermal
-          key: lmx-test-evidence-${{ github.run_id }}-steady_thermal
-          fail-on-cache-miss: true
       - name: Restore programs evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/programs
           key: lmx-test-evidence-${{ github.run_id }}-programs
           fail-on-cache-miss: true
-      - name: Restore operators evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/operators
-          key: lmx-test-evidence-${{ github.run_id }}-operators
-          fail-on-cache-miss: true
-      - name: Restore timeloop evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/timeloop
-          key: lmx-test-evidence-${{ github.run_id }}-timeloop
-          fail-on-cache-miss: true
-      - name: Restore plane evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/plane
-          key: lmx-test-evidence-${{ github.run_id }}-plane
-          fail-on-cache-miss: true
-      - name: Restore axial evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/axial
-          key: lmx-test-evidence-${{ github.run_id }}-axial
-          fail-on-cache-miss: true
-      - name: Restore gradients evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/gradients
-          key: lmx-test-evidence-${{ github.run_id }}-gradients
-          fail-on-cache-miss: true
       - name: Restore api evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/api
           key: lmx-test-evidence-${{ github.run_id }}-api
-          fail-on-cache-miss: true
-      - name: Restore api_gradients evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/api_gradients
-          key: lmx-test-evidence-${{ github.run_id }}-api_gradients
-          fail-on-cache-miss: true
-      - name: Restore anchors evidence
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: artifacts/test-evidence/anchors
-          key: lmx-test-evidence-${{ github.run_id }}-anchors
           fail-on-cache-miss: true
       - name: Combine and enforce coverage
         run: |

@@ -13,13 +13,13 @@ import numpy as np
 import pytest
 
 import hartmax
-from hartmax import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from hartmax import Problem, Solver, duct
 from hartmax.cli import main
 from hartmax.config import dumps, load, upgrade
-from hartmax.fields import Fringe, Func, Table
+from hartmax.fields import Fringe, Func, Table, Uniform
 from hartmax.grid import Grid, axis
 from hartmax.output import Output, Start
-from hartmax.problem import channel, channel_kernel, fringe_duct, pipe, q2d
+from hartmax.problem import Open, Sides, Thermal, Wall, channel, channel_kernel, fringe_duct, pipe, q2d
 from hartmax.units import WallLayer
 from validation.shercliff import flow_rate
 

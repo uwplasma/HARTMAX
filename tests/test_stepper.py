@@ -462,8 +462,7 @@ def test_rk3_gives_the_derivative_standard_through_a_short_window():
 
 
 def test_a_marched_run_refuses_an_open_axis():
-    from hartmax import Open, Wall
-    from hartmax.problem import channel_kernel, fringe_duct
+    from hartmax.problem import Open, Wall, channel_kernel, fringe_duct
 
     problem = fringe_duct(10.0, upstream=2.0, downstream=2.0, spacing=1.0, cells=8, cells_in_layer=2)
     kernel = channel_kernel(problem.replace(bc=(Open(np.ones((8, 8))), Wall(0.02), Wall(0.02))))[0]

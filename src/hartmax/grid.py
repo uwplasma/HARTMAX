@@ -462,7 +462,7 @@ class BoundaryCondition:
     in their order: an inlet profile, for instance.
 
     ``upper_kind`` gives the upper end a different kind from ``kind``, which then
-    names the lower end only. That is an inflow-outflow axis (plan D26): the
+    names the lower end only. That is an inflow-outflow axis: the
     velocity prescribed at the inlet and free at the outlet, the pressure the
     other way round. Its boundary faces are unknowns, so they carry the half cell
     they own in every inner product (:func:`hartmax.ops.face_inner_product`).
