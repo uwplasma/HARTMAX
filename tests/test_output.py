@@ -15,8 +15,8 @@ import pytest
 from test_problem import _heated_duct, _same
 
 import lmhdx
-from lmhdx import Solver, Uniform, cli
-from lmhdx.fields import Table
+from lmhdx import Solver, cli
+from lmhdx.fields import Table, Uniform
 from lmhdx.output import (
     LoggingSpec,
     Output,

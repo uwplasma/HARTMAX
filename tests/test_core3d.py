@@ -839,7 +839,7 @@ def test_the_public_solve_reaches_the_new_core():
     from lmhdx.core3d import zero_velocity
     from lmhdx.steady import steady_residual
 
-    problem = lmhdx.duct_problem(hartmann=5.0, cells=16)
+    problem = lmhdx.core3d.duct_problem(hartmann=5.0, cells=16)
     solution = lmhdx.solve(problem)
     at_rest = steady_residual(zero_velocity(problem), problem)
     scale = max(float(np.sqrt(sum(np.sum(np.asarray(field.data) ** 2) for field in at_rest))), 1.0)

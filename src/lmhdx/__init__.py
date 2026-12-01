@@ -1,7 +1,7 @@
 """Small, lazy convenience API for LMhdX.
 
-Research and advanced APIs live in their named modules, for example
-``lmhdx.axial`` and ``lmhdx.units``. Keeping the package root deliberately
+Everything else lives in its named module, for example ``lmhdx.axial``,
+``lmhdx.units`` and ``lmhdx.q2d``. Keeping the package root deliberately
 small makes supported concepts discoverable and avoids importing JAX-heavy
 solver modules until a symbol is used.
 """
@@ -13,42 +13,16 @@ import os
 from importlib import import_module
 
 __all__ = [
+    "Problem",
+    "Solver",
+    "Output",
+    "solve",
+    "duct",
+    "channel",
+    "fringe_duct",
     "configure",
     "enable_x64",
     "enable_compilation_cache",
-    "make_q2d_case",
-    "evolve_q2d",
-    "Q2DProblem",
-    "solve",
-    "ChannelProblem",
-    "duct_problem",
-    "solve_steady_state",
-    "advance",
-    "WallLayer",
-    "dynamic_to_kinematic_viscosity",
-    "kinematic_to_dynamic_viscosity",
-    "hartmann_number",
-    "reynolds_number",
-    "interaction_parameter",
-    "magnetic_reynolds_number",
-    "magnetic_field_from_hartmann",
-    "wall_conductance_ratio",
-    "effective_pinhole_conductance_ratio",
-    "tangential_stack_conductance_ratio",
-    "normal_stack_leakage_ratio",
-    "equivalent_single_layer",
-    "nested_wall_layer_resolution_summary",
-    "Problem",
-    "Wall",
-    "Sides",
-    "Open",
-    "Thermal",
-    "Uniform",
-    "Solver",
-    "Output",
-    "channel",
-    "duct",
-    "fringe_duct",
 ]
 
 
@@ -138,50 +112,31 @@ def _cache_read_unsafe() -> bool:
 
 _EXPORTS = {
     "enable_compilation_cache": ("lmhdx._programs", "enable_compilation_cache"),
-    "make_q2d_case": ("lmhdx.q2d", "make_q2d_case"),
-    "evolve_q2d": ("lmhdx.q2d", "evolve_q2d"),
-    "ChannelProblem": ("lmhdx.core3d", "ChannelProblem"),
-    "duct_problem": ("lmhdx.core3d", "duct_problem"),
-    "solve_steady_state": ("lmhdx.steady", "solve_steady_state"),
-    "advance": ("lmhdx.core3d", "advance"),
-    "Q2DProblem": ("lmhdx.q2d", "Q2DProblem"),
     "solve": ("lmhdx.solver", "solve"),
     "Problem": ("lmhdx.problem", "Problem"),
-    "Wall": ("lmhdx.problem", "Wall"),
-    "Sides": ("lmhdx.problem", "Sides"),
-    "Open": ("lmhdx.problem", "Open"),
-    "Thermal": ("lmhdx.problem", "Thermal"),
     "channel": ("lmhdx.problem", "channel"),
     "duct": ("lmhdx.problem", "duct"),
     "fringe_duct": ("lmhdx.problem", "fringe_duct"),
-    "Uniform": ("lmhdx.fields", "Uniform"),
     "Solver": ("lmhdx.solver", "Solver"),
     "Output": ("lmhdx.output", "Output"),
-    "WallLayer": ("lmhdx.units", "WallLayer"),
-    "dynamic_to_kinematic_viscosity": ("lmhdx.units", "dynamic_to_kinematic_viscosity"),
-    "kinematic_to_dynamic_viscosity": ("lmhdx.units", "kinematic_to_dynamic_viscosity"),
-    "hartmann_number": ("lmhdx.units", "hartmann_number"),
-    "reynolds_number": ("lmhdx.units", "reynolds_number"),
-    "interaction_parameter": ("lmhdx.units", "interaction_parameter"),
-    "magnetic_reynolds_number": ("lmhdx.units", "magnetic_reynolds_number"),
-    "magnetic_field_from_hartmann": ("lmhdx.units", "magnetic_field_from_hartmann"),
-    "wall_conductance_ratio": ("lmhdx.units", "wall_conductance_ratio"),
-    "effective_pinhole_conductance_ratio": ("lmhdx.units", "effective_pinhole_conductance_ratio"),
-    "tangential_stack_conductance_ratio": ("lmhdx.units", "tangential_stack_conductance_ratio"),
-    "normal_stack_leakage_ratio": ("lmhdx.units", "normal_stack_leakage_ratio"),
-    "equivalent_single_layer": ("lmhdx.units", "equivalent_single_layer"),
-    "nested_wall_layer_resolution_summary": ("lmhdx.units", "nested_wall_layer_resolution_summary"),
 }
 
 
 def __getattr__(name: str):
-    """Load a documented root export on first access."""
+    """Load a root export, ``__version__`` or a submodule on first access."""
 
-    try:
+    if name == "__version__":
+        from importlib.metadata import version
+
+        value = version("lmhdx")
+    elif name in _EXPORTS:
         module_name, attr_name = _EXPORTS[name]
-    except KeyError as exc:
-        raise AttributeError(f"module 'lmhdx' has no attribute {name!r}") from exc
-    value = getattr(import_module(module_name), attr_name)
+        value = getattr(import_module(module_name), attr_name)
+    else:
+        try:
+            value = import_module(f"lmhdx.{name}")
+        except ModuleNotFoundError as exc:
+            raise AttributeError(f"module 'lmhdx' has no attribute {name!r}") from exc
     globals()[name] = value
     return value
 

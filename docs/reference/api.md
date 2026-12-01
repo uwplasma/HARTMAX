@@ -24,13 +24,14 @@ live in the module that owns their concepts.
 
 | Area | Names |
 |---|---|
-| Problems | `Problem`, `Wall`, `Sides`, `Open`, `Thermal`, `Uniform`, `Solver`, `Output`, `duct`, `channel`, `fringe_duct`, `configure`, `solve` |
-| Staggered core | `ChannelProblem`, `duct_problem`, `solve_steady_state`, `advance` |
-| Quasi-2-D | `make_q2d_case`, `evolve_q2d`, `Q2DProblem` |
-| Wall models | `WallLayer`, `wall_conductance_ratio`, `effective_pinhole_conductance_ratio`, `tangential_stack_conductance_ratio`, `normal_stack_leakage_ratio`, `equivalent_single_layer`, `nested_wall_layer_resolution_summary` |
-| Units | `dynamic_to_kinematic_viscosity`, `kinematic_to_dynamic_viscosity`, `hartmann_number`, `reynolds_number`, `interaction_parameter`, `magnetic_reynolds_number`, `magnetic_field_from_hartmann` |
-| Evidence | The energy budget of `lmhdx.core3d` and the analytical profiles of `validation/` |
-| Runtime | `enable_compilation_cache` |
+| Problems | `Problem`, `Solver`, `Output`, `solve` |
+| Presets | `duct`, `channel`, `fringe_duct` (`pipe` and `q2d` are in `lmhdx.problem`) |
+| Runtime | `configure`, `enable_x64`, `enable_compilation_cache`, `__version__` |
+
+Everything else is imported from its module: `Wall`, `Sides`, `Open`, `Thermal` from `lmhdx.problem`; `Uniform` from
+`lmhdx.fields`; `ChannelProblem`, `duct_problem`, `advance` from `lmhdx.core3d`; `solve_steady_state` from
+`lmhdx.steady`; `make_q2d_case`, `evolve_q2d`, `Q2DProblem` from `lmhdx.q2d`; `WallLayer`, the ratios and the units
+from `lmhdx.units`. The energy budget is in `lmhdx.core3d` and the analytical profiles in `validation/`.
 
 `solve(problem)` accepts a `Problem`, a `Q2D`, a `ThermalProblem`, a `ChannelProblem` or a `Q2DProblem`. A duct with
 an inlet and an outlet is solved by `lmhdx.axial.solve_open_duct`. A pipe with an inlet and an outlet on the polar grid

@@ -278,7 +278,7 @@ def _q2d_case(jax, cells: int, steps: int, repeats: int, warmups: int = 2) -> di
     vorticity = np.fft.ifftn(amplitude * phase).real
     vorticity *= 4.0 / np.sqrt(np.mean(vorticity**2))
     dtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
-    problem = lmhdx.Q2DProblem(
+    problem = lmhdx.q2d.Q2DProblem(
         jnp.asarray(vorticity, dtype=dtype),
         length=(2.0 * np.pi, 2.0 * np.pi),
         viscosity=2.0e-4,
@@ -360,7 +360,7 @@ def _shard_case(jax, cells: int, steps: int, repeats: int, warmups: int = 2) -> 
         # `lmhdx.solve` compiles internally and reports a status, so it cannot be
         # wrapped in another `jit`; the placement of its input is what the
         # partitioner sees.
-        problem = lmhdx.Q2DProblem(
+        problem = lmhdx.q2d.Q2DProblem(
             field,
             length=(2.0 * np.pi, 2.0 * np.pi),
             viscosity=2.0e-4,

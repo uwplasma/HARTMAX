@@ -1,4 +1,4 @@
-"""Heat transport in the duct fluid: the temperature equation on the Cartesian core (ADR 0008).
+"""Heat transport in the duct fluid: the temperature equation on the Cartesian core.
 
 The equation is
 
@@ -40,7 +40,7 @@ which is measured against ``alpha`` before a heat-transfer number is quoted.
 
 *Buoyancy.* With expansion coefficient ``beta`` and gravity ``g`` the force
 density ``-rho_0 beta (T - T_r) g`` joins the Lorentz force before the division
-by density and the projection (ADR 0008, D32). It reaches the velocity faces by
+by density and the projection. It reaches the velocity faces by
 the same average as the Lorentz force and is zeroed on wall faces. Without
 ``beta`` or ``g`` there is no force term at all, so the flow is the isothermal
 one. The fractional step does not hold every hydrostatic state exactly; the
@@ -48,7 +48,7 @@ claim is convergence in the time step.
 
 *The developed duct.* Along a duct periodic in its flow direction, a uniform
 axial heat input makes ``T = gamma x + theta``, and :func:`developed_heat`
-solves ``theta`` once on the cross-section (ADR 0008, D33): the bulk, mean and
+solves ``theta`` once on the cross-section: the bulk, mean and
 peak wall temperatures and the Nusselt number of a station, at fixed flow and
 heat load, with derivatives. With the walls held at one temperature instead,
 the excess over the wall decays along the duct in a fixed shape, and
@@ -204,7 +204,7 @@ class ThermalProblem:
     ``expansion_coefficient`` is ``beta``, zero for passive transport, and
     ``gravity`` the gravitational acceleration, pointing down, along the grid's
     three axes; while ``beta > 0`` it has no component along a periodic axis,
-    where no periodic pressure balances its mean (ADR 0008, D32). ``advection`` is ``"upwind"``,
+    where no periodic pressure balances its mean. ``advection`` is ``"upwind"``,
     first order; ``"van_leer"``, a van Leer-limited second-order face value, bounded by the two cells it lies
     between; ``"central"``, the mean of the two cells, which conserves the temperature's variance and needs the
     RK3 step; or ``"off"`` for conduction alone, whatever the flow's own momentum transport.
@@ -214,10 +214,10 @@ class ThermalProblem:
     ``"reservoir_flux"`` brings in the reservoir temperature each step is given
     as ``backflow_temperature``, a prescribed total heat flux ``C u T_res``.
 
-    ``walls`` adds solid walls that conduct and store heat (ADR 0009 D36): per axis ``(lower, upper)``, each
+    ``walls`` adds solid walls that conduct and store heat: per axis ``(lower, upper)``, each
     ``None`` or a :class:`lmhdx.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
     :attr:`thermal_grid`, ``thermal_conditions`` hold on its outer surface, and the flow stays on its own grid
-    (``docs/physics/thermal.md``, "Conduction through solid walls"). A flow with ``solid_walls`` gives them as
+    (``docs/physics/thermal/walls.md``, "Conduction through solid walls"). A flow with ``solid_walls`` gives them as
     the thermal walls, which ``walls`` may repeat but not change: the charge and the heat share one grid.
     """
 
@@ -313,9 +313,7 @@ class ThermalProblem:
             if flow.conditions[axis].is_periodic or axis == flow.open_axis:
                 raise ValueError(f"axis {axis} is periodic or inflow-outflow and takes no solid wall")
             if float(flow.wall_conductance[axis]):
-                raise ValueError(
-                    f"axis {axis} has a thin electrical wall, which takes no thermal cells (D36)"
-                )
+                raise ValueError(f"axis {axis} has a thin electrical wall, which takes no thermal cells")
             for wall, layer in zip(pair, flow.wall_layers[axis] or (None, None)):
                 if layer is None:
                     continue
@@ -513,7 +511,7 @@ def _buoyancy(temperature: Field, problem: ThermalProblem) -> tuple[Field, Field
 
 
 def _outlet_hydrostatic(buoyancy: tuple[Field, Field, Field], problem: ThermalProblem) -> jnp.ndarray:
-    """The outlet face's pressure at rest under the buoyancy of the last layer of cells (ADR 0009 D37).
+    """The outlet face's pressure at rest under the buoyancy of the last layer of cells.
 
     ``grad p = f`` on that layer's transverse faces, integrated from its first cell along the first transverse
     axis and then along each line of the second, with its area mean over the outlet zero: ``p = 0`` when the
@@ -586,8 +584,8 @@ class ThermalDiagnostics(NamedTuple):
     face-normal gradient on any face: one component, not a colocated gradient
     magnitude. It is zero without buoyancy and counts in ``finite``. The
     partitioned step is first order in it; in the Benard onset of #252 the
-    critical Rayleigh number is about 15 % low near 0.2 and under 3 % near 0.025,
-    a calibration of that case, not a general bound.
+    critical Rayleigh number reads 1675.9 near 0.4 and 1675.6 near 0.025 (flat to
+    0.02 % in the step), a calibration of that case, not a general bound.
 
     With solid walls (:class:`ThermalProblem`) the ledger covers the fluid and the walls: storage and the
     sensible heat weigh each cell by its own ``rho c_p``, the conduction out crosses the outer surface, the
@@ -796,7 +794,7 @@ def build_thermal_step(
     ``hold_flow`` keeps the state's velocity, a steady flow the heat is carried by,
     without buoyancy, and prepares no viscous inverses: for an inflow-outflow duct,
     the physical velocity of :func:`lmhdx.axial.solve_open_duct`. Without it such a
-    duct's flow evolves with the heat (plan step 5.4d, ADR 0009 D37) through the
+    duct's flow evolves with the heat through the
     stage :func:`lmhdx.axial.solve_open_duct` marches, its inlet profile carried as a
     lift. With buoyancy its outlet holds the hydrostatic pressure of its own last
     layer of cells (:func:`_outlet_hydrostatic`), not ``p = 0``, so a stratified
@@ -1415,7 +1413,7 @@ def developed_heat(
 
 
 class DevelopedWallTemperature(NamedTuple):
-    """The duct of :func:`developed_wall_temperature`; ``docs/physics/thermal.md`` gives the equations.
+    """The duct of :func:`developed_wall_temperature`; ``docs/physics/thermal/developed.md`` gives the equations.
 
     ``temperature`` is ``(T - T_w)/(T_b - T_w)``, ``eigenvalue`` is ``Lambda`` in ``-L(theta) = Lambda f theta`` with
     ``f = u/u_mean``, and ``nusselt`` averages the wall flux over the held walls. ``eigen_residual`` and
