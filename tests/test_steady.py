@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import hartmax
 from hartmax.core3d import ChannelProblem, duct_problem, step, zero_velocity
 from hartmax.grid import (
     CENTER,
@@ -662,6 +663,12 @@ def test_the_stokes_operator_stays_symmetric_in_a_varying_field(conductance):
     forward, backward, energy = _stokes_operator_samples(problem)
     assert abs(forward - backward) <= 1e-12 * max(abs(forward), abs(backward))
     assert energy < 0.0
+
+
+def test_solve_raises_when_the_steady_solve_misses_its_tolerance():
+    """`hartmax.solve` must not return the NaN fields that mark a miss inside the compiled solve."""
+    with pytest.raises(RuntimeError, match="did not converge"):
+        hartmax.solve(hartmax.duct(100.0, 24, cells_in_layer=2), hartmax.Solver(tol=1e-16))
 
 
 def test_a_solve_that_does_not_converge_raises():
