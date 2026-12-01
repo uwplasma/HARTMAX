@@ -4,7 +4,8 @@ LMhdX's first turbulence test is a channel flow between two walls, with the
 magnetic field parallel to the walls and across the flow. The reference is
 Table 1 of Krasnov, Zikanov and Boeck (Comput. Fluids 50, 46, 2011). The
 centreline velocity matches within 1 %. The friction Reynolds number is 8.7 %
-high, outside the 2 % target, and this page gives the suspected reason.
+high at $64^3$, outside the 2 % target, and falls to 1.7 % high at $160^3$. This
+page gives the reason and the resolution study behind it.
 
 ```{image} ../_static/channel_turbulence.webp
 :alt: Stationarity, mean velocity and wall units
@@ -68,8 +69,7 @@ The probable cause is the scheme. The staggered central scheme adds no
 numerical dissipation, and at $\Delta x^+\approx33$, $\Delta y^+\approx16$
 nothing removes energy from the unresolved scales, so the friction is higher. The paper's scheme B is
 dissipative at $O(\Delta t\,\Delta x^2)$ and matches the spectral value at this
-resolution. That reading is a hypothesis until the $96^3$ and $128^3$ runs,
-with about 4 and 8 times the cells, show $Re_\tau$ falling toward 306.
+resolution. The resolution study below tests that reading.
 
 The run used one shared 14-core Mac (load average 40 to 100), float64 and one
 XLA CPU process. It cost:
@@ -78,9 +78,55 @@ XLA CPU process. It cost:
 - 0.22 s per step at $\Delta t=0.0125$, which restarted from the $t=200$ state
   with 25 time units of burn-in.
 
-The 128³ case has about 8 times the cells and twice the steps, about 20 hours
-at the same speed, so it remains a GPU run.
+The finer grids below ran on a GPU.
 
 The scheduled test gates $U_{cl}$ at 1.5 %, the regime and the agreement
 between shear and drive. It carries the plan's 2 % $Re_\tau$ gate as a strict
 expected failure, so the test reports when the number moves inside the gate.
+
+## Resolution study
+
+The same example with only `CELLS`, `DT` and `OUTPUT_DIR` changed, on one GPU
+(RTX A4000, float64, burn-in 200, window 200, one realization, seed 1). Errors
+are against the spectral $Re_\tau=306.69$ and $U_{cl}=1.2542$. The block
+standard error is that of five contiguous 40-unit blocks of the instantaneous
+$Re_\tau$. The blocks are correlated, so it is optimistic if anything.
+
+| cells | $\Delta t$ | $Re_\tau$ (wall shear) | error | $Re_\tau$ (mean drive) | $U_{cl}$ | error | block SE | $\Delta x^+$ | $\Delta y^+$ | first $z^+$ | s per step |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| $64^3$ | 0.025 | 334.40 | +9.03 % | 333.83 | 1.2491 | −0.41 % | 0.79 | 32.8 | 16.4 | 0.81 | 0.135 |
+| $96^3$ | 0.025 | 325.94 | +6.28 % | 325.74 | 1.2478 | −0.51 % | 1.14 | 21.3 | 10.7 | 0.52 | 0.589 |
+| $128^3$ | 0.025 | 316.38 | +3.16 % | 316.26 | 1.2541 | −0.01 % | 1.52 | 15.5 | 7.8 | 0.37 | 1.547 |
+| $160^3$ | 0.0125 | 311.79 | +1.66 % | 311.70 | 1.2652 | +0.88 % | 0.89 | 12.2 | 6.1 | 0.29 | 3.03 |
+
+The $64^3$ row is a separate run from the CPU run above, on a GPU with the
+same settings: +9.0 % against +8.7 %, 1.3 block standard errors apart. Wall
+units use each run's own $Re_\tau$, and the first $z^+$ is the first cell
+centre. The timings for $64^3$ to $128^3$ are from clean 500-step runs on an
+idle card. The $160^3$ timing is the production run's, 26.9 h for 400 time
+units.
+
+$Re_\tau$ falls monotonically toward the spectral value as $\Delta x^+$ and
+$\Delta y^+$ shrink. The first cell centre is below $z^+=1$ on every grid, so
+the wall layer is not what moves it. This supports the reading above: the
+central scheme at coarse wall-parallel spacing is the cause.
+
+At $160^3$ the result is inside the 2 % target, by 1.2 block standard errors.
+It is still 5.7 standard errors above the spectral value, so the remaining
+miss is a resolution error, not a statistical one. $U_{cl}$ is within its
+1.5 % target on every grid.
+
+Two limits on what the table shows:
+
+- *The time step at $160^3$.* The run at $\Delta t=0.025$ went non-finite by
+  $t=12.5$, so $160^3$ ran at half the step. Halving the step does not lower
+  $Re_\tau$ on the coarser grids: at $64^3$ it gave +9.1 % against +8.7 %, and
+  at $128^3$ +4.7 % over a 100-unit window against +3.2 % over 200. The two
+  $128^3$ values differ by 2.2 combined standard errors and their windows
+  differ, so time-step independence at $128^3$ is not shown.
+- *The order.* The local order between successive grids is 0.9, 2.4 and 2.9,
+  so the data do not fix an order of convergence, and we give no extrapolated
+  value.
+
+The scheduled test stays at $64^3$, with the 2 % target as a strict expected
+failure. A $160^3$ run costs about a day on one GPU.
