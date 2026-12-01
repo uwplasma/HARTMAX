@@ -306,9 +306,8 @@ def _probe(
     """Return the matrix of a linear stencil, one column per unit vector at ``positions``.
 
     All unit vectors go through the stencil in one batched, compiled call on the
-    host CPU. Probing them one by one as eager operations dispatched hundreds of
-    small kernels, which was most of the cold start (4 s on a CPU, 20 s on a GPU
-    host, for a 48-cell duct). ``key`` names the stencil ``apply`` applies.
+    host CPU; probing them one by one as eager operations would dispatch hundreds
+    of small kernels and dominate the cold start. ``key`` names the stencil ``apply`` applies.
     """
     units = np.zeros((len(positions),) + line.offset_shape(offset))
     for column, position in enumerate(positions):

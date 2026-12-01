@@ -865,8 +865,8 @@ def shared_or_embedded(problem: ChannelProblem, build, *arguments):
         shared = shape_program(function, *arguments)
 
     def run(*values):
-        # A problem solved many times earns its own embedded program: its compile (4-5 s on a
-        # 48-cell duct) costs what the shared one loses in about 400-600 warm solves (8-10 ms each).
+        # A problem solved many times earns its own embedded program: its compile costs what the
+        # shared one loses over a few hundred warm solves.
         calls[0] += 1
         if program[0] is None and calls[0] > _EMBED_AFTER_CALLS:
             program[0] = embedded()

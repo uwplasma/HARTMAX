@@ -9,6 +9,70 @@ Core references used by the implemented models and validation contracts include:
 - U. Müller and L. Bühler, *Magnetofluiddynamics in Channels and Containers*,
   Springer, 2001 — inductionless duct equations, wall effects, and canonical
   Hartmann/Shercliff/Hunt regimes.
+- J. Hartmann, “Hg-Dynamics I. Theory of the laminar flow of an electrically
+  conductive liquid in a homogeneous magnetic field,” *Det Kgl. Danske
+  Videnskabernes Selskab, Mathematisk-fysiske Meddelelser* 15(6), 1937,
+  [PDF](https://gymarkiv.sdu.dk/MFM/kdvs/mfm%2010-19/mfm-15-6.pdf) — the
+  Hartmann profile between plates of the first-run check and the channel tests.
+- J. A. Shercliff, “Steady motion of conducting fluids in pipes under
+  transverse magnetic fields,” *Mathematical Proceedings of the Cambridge
+  Philosophical Society* 49, 1953, 136–144,
+  [doi:10.1017/S0305004100028139](https://doi.org/10.1017/S0305004100028139) —
+  the insulating rectangular duct, the series behind the Shercliff anchors.
+- J. A. Shercliff, “The flow of conducting fluids in circular pipes under
+  transverse magnetic fields,” *Journal of Fluid Mechanics* 1, 1956, 644–666,
+  [doi:10.1017/S0022112056000421](https://doi.org/10.1017/S0022112056000421) —
+  the insulating circular pipe that `validation.pipe` solves.
+- J. C. R. Hunt, “Magnetohydrodynamic flow in rectangular ducts,” *Journal of
+  Fluid Mechanics* 21, 1965, 577–590,
+  [doi:10.1017/S0022112065000344](https://doi.org/10.1017/S0022112065000344) —
+  the duct with thin conducting Hartmann walls, the series behind the Hunt anchors.
+- M.-J. Ni, R. Munipalli, N. B. Morley, P. Huang, and M. A. Abdou, “A current
+  density conservative scheme for incompressible MHD flows at a low magnetic
+  Reynolds number. Part I: On a rectangular collocated grid system,” *Journal of
+  Computational Physics* 227, 2007, 174–204,
+  [doi:10.1016/j.jcp.2007.07.025](https://doi.org/10.1016/j.jcp.2007.07.025),
+  and M.-J. Ni, R. Munipalli, P. Huang, N. B. Morley, and M. A. Abdou, “Part
+  II: On an arbitrary collocated mesh,” *ibid.* 205–228,
+  [doi:10.1016/j.jcp.2007.07.023](https://doi.org/10.1016/j.jcp.2007.07.023) —
+  the current-conservative electric scheme of `hartmax.ops` and the published
+  Shercliff and Hunt tables of the validation pages.
+- M.-J. Ni and J.-F. Li, “A consistent and conservative scheme for
+  incompressible MHD flows at a low magnetic Reynolds number. Part III: On a
+  staggered mesh,” *Journal of Computational Physics* 231, 2012, 281–298,
+  [doi:10.1016/j.jcp.2011.08.013](https://doi.org/10.1016/j.jcp.2011.08.013) —
+  the staggered-mesh scheme whose total-Lorentz-force identity `tests/test_core3d.py` checks.
+- T. Boeck, D. Krasnov, and E. Zienicke, “Numerical study of turbulent
+  magnetohydrodynamic channel flow,” *Journal of Fluid Mechanics* 572, 2007,
+  179–188,
+  [doi:10.1017/S0022112006003673](https://doi.org/10.1017/S0022112006003673) —
+  the Hartmann-channel domains and Table 1 of the channel presets and tests.
+- D. Krasnov, O. Zikanov, and T. Boeck, “Comparative study of finite difference
+  approaches in simulation of magnetohydrodynamic turbulence at low magnetic
+  Reynolds number,” *Computers & Fluids* 50, 2011, 46–59,
+  [doi:10.1016/j.compfluid.2011.06.015](https://doi.org/10.1016/j.compfluid.2011.06.015)
+  — the spanwise-field turbulent channel of the
+  [channel validation](../validation/channel_turbulence.md).
+- D. Krasnov, O. Zikanov, and T. Boeck, “Numerical study of magnetohydrodynamic
+  duct flow at high Reynolds and Hartmann numbers,” *Journal of Fluid Mechanics*
+  704, 2012, 421–446,
+  [doi:10.1017/jfm.2012.256](https://doi.org/10.1017/jfm.2012.256) — the
+  laminar duct columns of Table 2 and the sine-blend grid.
+- O. Zikanov, D. Krasnov, Y. Li, T. Boeck, and A. Thess, “Patterned turbulence
+  in spatially evolving magnetohydrodynamic duct and pipe flows,” *Theoretical
+  and Computational Fluid Dynamics* 28, 2014, 319–334,
+  [doi:10.1007/s00162-013-0317-y](https://doi.org/10.1007/s00162-013-0317-y)
+  — the laminar duct friction factors at Re 3000.
+- K. Zhao and O. Zikanov, “Instabilities and turbulence in magnetohydrodynamic
+  flow in a toroidal duct prior to transition in Hartmann layers,” *Journal of
+  Fluid Mechanics* 692, 2012, 288–316,
+  [doi:10.1017/jfm.2011.513](https://doi.org/10.1017/jfm.2011.513) — the
+  friction error against the cells in the Hartmann layer.
+- D. Krasnov, A. Akhtari, O. Zikanov, and J. Schumacher, “Tensor-product-Thomas
+  elliptic solver for liquid-metal magnetohydrodynamics,” *Journal of
+  Computational Physics* 474, 2023, 111784,
+  [doi:10.1016/j.jcp.2022.111784](https://doi.org/10.1016/j.jcp.2022.111784)
+  — the thin-wall condition folded into a tensor-product elliptic solve (ADR 0005).
 - B. F. Picologlou, C. B. Reed, P. V. Dauzvardis, and J. S. Walker, “Experimental and analytical investigations of
   magnetohydrodynamic flows near the entrance to a strong magnetic field,” CONF-860652-31, Argonne National Laboratory,
   1986, [OSTI 7163280](https://www.osti.gov/servlets/purl/7163280). The ALEX pipe's pressure taps.
@@ -23,6 +87,11 @@ Core references used by the implemented models and validation contracts include:
   developed thin-wall limits.
 - C. Mistrangelo et al., *Fusion Engineering and Design* 173, 2021, 112795 —
   the `N^(-1/3)` inertial correction to inertialess pressure drops.
+- C. Mistrangelo, L. Bühler, S. Smolentsev, A. Tassone, G. G. Fonfría et al.,
+  “A code-to-code benchmark for magneto-convection in a horizontal duct,”
+  *Nuclear Fusion* 65, 2025, 116006,
+  [doi:10.1088/1741-4326/ae0800](https://doi.org/10.1088/1741-4326/ae0800) —
+  the heated conducting duct of the [Mistrangelo benchmark](../validation/mistrangelo.md).
 - S. Molokov and A. Politis, *Fusion Engineering and Design* 209, 2024, 114688
   — the core-flow model of a circular pipe.
 - S. Smolentsev et al., “An approach to verification and validation of MHD
@@ -85,6 +154,11 @@ Core references used by the implemented models and validation contracts include:
   424, 2000,
   [doi:10.1017/S0022112000001944](https://doi.org/10.1017/S0022112000001944) —
   higher-order Q2D corrections and model limits.
+- J. Tithof, B. Suri, R. K. Pallantla, R. O. Grigoriev, and M. F. Schatz,
+  “Bifurcations in a quasi-two-dimensional Kolmogorov-like flow,” *Journal of
+  Fluid Mechanics* 828, 2017, 837–866,
+  [doi:10.1017/jfm.2017.553](https://doi.org/10.1017/jfm.2017.553) — the
+  critical Reynolds number of the [Q2D anchors](../validation/q2d.md).
 - ALEX results, “A comparison of measurements from a round and a rectangular
   duct with 3-D code predictions,” 1987 — Benchmark B1/B2 pressure and flow
   observables.
@@ -162,6 +236,25 @@ Core references used by the implemented models and validation contracts include:
 
 Each numerical result should cite the HARTMAX version/commit and the specific
 benchmark source used for its physical claim.
+
+## Related codes
+
+- φ-PICT ([upb-sciml/phiPICT](https://github.com/upb-sciml/phiPICT),
+  Apache-2.0): a differentiable, GPU-accelerated PISO solver for hydrodynamic
+  and MHD flows in PyTorch and CUDA, described in J. Becktepe, D. Krasnov,
+  N. Thuerey, J. Schumacher, and S. Peitz, “Sample-efficient control of
+  magnetoconvective flows via differentiable simulation,” 2026,
+  [arXiv:2611.18008](https://arxiv.org/abs/2611.18008). The closest code to
+  HARTMAX in aim: differentiable liquid-metal MHD on GPUs.
+- FreeMHD ([PlasmaControl/FreeMHD](https://github.com/PlasmaControl/FreeMHD),
+  MIT): the open-source multi-domain, multi-phase OpenFOAM solver for
+  electrically conductive flows of Wynne et al. 2025, above.
+- GridapMHD.jl ([gridapapps/GridapMHD.jl](https://github.com/gridapapps/GridapMHD.jl),
+  MIT): a finite-element solver for steady inductionless MHD in Julia, after
+  L. Li, M.-J. Ni, and W. Zheng, “A charge-conservative finite element method
+  for inductionless MHD equations. Part II: A robust solver,” *SIAM Journal on
+  Scientific Computing* 41, 2019, B816–B842,
+  [doi:10.1137/19M1260372](https://doi.org/10.1137/19M1260372).
 
 ## Citing HARTMAX
 
