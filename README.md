@@ -71,7 +71,6 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
-| `python examples/duct_design_law.py` | optimum aspect ratio of an insulated duct |
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and
 `python scripts/make_showcase_figures.py` regenerates the figures.

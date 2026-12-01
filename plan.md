@@ -1544,7 +1544,7 @@ production movies and raw data as release assets with checksums.
 | `docs/_static/numerics_grid.webp` | One staggered cell and a wall-resolving mesh at Ha 100, drawn with no solve | 15 KB | release docs (#341) |
 | `docs/_static/numerics_shift.webp` | A roll's growth rate along the field under the implicit shift and the explicit force against dt sigma B^2/rho, from `thermal_buoyancy.json` | 12 KB | release docs (#341) |
 | `docs/_static/open_ducts.webp` | The ANL fringe field, the pressure along a duct through it at Ha 20, and the excess against Ha beside the core-flow model, from `open_ducts.json` | 25 KB | release docs (#341) |
-| `docs/_static/duct_design_law.webp` | s* against H, from `examples/duct_design_law.py` | 10 KB | release docs (#341) |
+| `docs/_static/duct_design_law.webp` | s* against H, from `validation/duct_design_law.py` | 10 KB | release docs (#341) |
 | `docs/_static/wall_stack.webp` | The Li, AlN and 316L wall stack, its effective conductance with pinholes and the solved current, from `examples/li_aln_wall_stack_example.py` | 21 KB | release docs (#341) |
 | Stellarator channel | coil field along the channel, ΔP, wall current | ≤ 150 KB + MP4 | Phase 6.2 |
 
