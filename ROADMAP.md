@@ -6,9 +6,10 @@ order below is a planning order, not a validation or release promise.
 1. **Consolidation and the 2.0 API.** Delivered in 1.12.0: the
    `Problem`/`Solver`/`Output`/`solve` interface with TOML schema 3, restart
    and ParaView output, the RK3 stepper, and the RK3 march beside Newton for
-   steady open ducts. Next: one implementation per concept (ADR 0012, steps
-   HC1–HC6, with the variable-coefficient operator moved to SOLVAX, H7.2r),
-   then the older case objects, loaders and commands removed in 2.0.0
+   steady open ducts. Delivered in 2.0.0, the first release named HARTMAX: one
+   implementation per concept (ADR 0012, steps HC1–HC6, with the
+   variable-coefficient operator moved to SOLVAX, H7.2r) and the older case
+   objects, loaders and commands removed
    ([plan.md](plan.md) Program H, ADR 0010).
 2. **Conjugate heat transfer for a blanket channel.** The heated conducting
    duct of Mistrangelo et al. (2025) as the code-to-code gate (ADR 0009, step

@@ -306,7 +306,7 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 | D10 | Device examples use offline-sampled fields | Sec. 4 | active; DH18 |
 | D11 | Fully developed inverse design ships early | Sec. 4 | active |
 | D12 | Small PRs; stop rules before costly campaigns | Sec. 4, ADR 0004 | active |
-| D13 | Releases tied to gates, not dates | Sec. 4 | active; amended 2026-11-30: met or explicitly deferred (#342) |
+| D13 | Releases tied to gates, not dates | Sec. 4 | active; amended 2026-11-30: met or explicitly deferred (#342); 2026-12-01: 2.3 and 4.6 deferred past 2.0 |
 | D14 | Reconciliation record of #64/#65/#66 | Sec. 4 | completed (record) |
 | D15 | Float32 GPU numbers only with TF32 off | ADR 0005 | active |
 | D16 | Mixed precision by defect correction through SOLVAX | ADR 0005 | active |
@@ -460,6 +460,9 @@ cite versions and Zenodo mints DOIs per release (#65's "release hold" becomes
 Program H. 4.2′ is dropped. 2.0.0 follows #329, #341 and #344, under the name chosen in #343. The owner of each row is on #342;
 Phase 3 goes to an undergraduate research assistant, with the maintainer reviewing.
 
+*Amended 2026-12-01 (owner):* 2.0.0 is released with 2.3 and the restated 4.6 size target deferred past it, and
+the Zenodo DOI of 7.1 to follow the tag.
+
 **D14. Reconciliation record.**
 
 | Topic | #64 | #65 | #66 | Adopted |
@@ -589,7 +592,7 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.0 | Precision provenance (D15) | done | #126 |
 | 2.1 | Controlled single-device campaign. Remains: CPU 256³ round 2, CPU Q2D, host-sync list, redraw `device_scaling.webp` | GPU and two-card done; CPU rows open | #142 (landed as 1a35136) |
 | 2.2 | Benchmark harness `scripts/run_benchmarks.py` | done | #103 #106 |
-| 2.3 | Nightly cron on the office box (`benchmarks.yml` is dispatch-only; the open half of #75). Exit: first scheduled run observed | open | |
+| 2.3 | Nightly cron on the office box (`benchmarks.yml` is dispatch-only; the open half of #75). Exit: first scheduled run observed | open; deferred past 2.0 (D13, 2026-12-01) | |
 | 2.4 | Sharding measured first (speedup unmet) | done as a measurement | #103 #109 |
 | 2.4a | Compile the shared Q2D setup | done | #108 |
 | 2.4a' | G5a ensembles through `solvax.shard_batch`. Exit: ≥ 0.9 efficiency for a Ha sweep on two A4000s, fields identical | open | |
@@ -648,7 +651,7 @@ Logical CPU devices share cores and memory, so they qualify placement correctnes
 | 4.3 | B2 through the core-flow model with measured field and tap correction. Exit: axial pressure gradient within 5–10 % of experiment; transverse Δp by shape and sign | open | |
 | 4.4 | Code-to-code: core-flow model, 3-D core and FreeMHD. Exit: within 1–2 % of each other, or `external_validation_open` with the numbers | open (reported, not gated) | #185 |
 | 4.5 | B1 through the core-flow model; KIT MEKKA pipe entry. B1 is met at the open-pipe side-wall tap. Exit: documented either way | partly | #219 #282 |
-| 4.6 | Lanes deleted. Remains: the ≤ 14 modules and ≤ 9,000 lines exit (see G3). Removed symbols and Lane B outcome: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, "Step 4.6 status" | partly | #185 #187 #192 #193 #195-#199 #207 #208 #210-#212 #223 |
+| 4.6 | Lanes deleted. Remains: the ≤ 14 modules and ≤ 9,000 lines exit (see G3). Removed symbols and Lane B outcome: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, "Step 4.6 status" | partly; the size target deferred past 2.0 (D13, 2026-12-01) | #185 #187 #192 #193 #195-#199 #207 #208 #210-#212 #223 |
 
 ### Phase 5 — Thermal transport (D31–D34, D35–D38)
 
@@ -707,7 +710,7 @@ Not started. `fields.py` holds the pytrees of `Problem`, not the 6.1 provider; n
 
 | ID | Step | Status | PRs |
 |---|---|---|---|
-| 7.1 | `v2.0.0`, CITATION.cff, Zenodo, PyPI, release assets; realised by H4.7, D13 governs the tag. Exit: clean-install smoke on 3.11 and 3.13; DOI in `CITATION.cff`; metadata names HARTMAX, not PPPL's LMX-U (D30) | not started (latest tag v1.11.0) | |
+| 7.1 | `v2.0.0`, CITATION.cff, Zenodo, PyPI, release assets; realised by H4.7, D13 governs the tag. Exit: clean-install smoke on 3.11 and 3.13; DOI in `CITATION.cff`; metadata names HARTMAX, not PPPL's LMX-U (D30) | released 2026-12-01 as `hartmax` 2.0.0 on PyPI with docs at hartmax.readthedocs.io; the Zenodo DOI is open | #345, #352 |
 | 7.2 | Docs pass (equation, implementation, example, validation). Exit: Sphinx `-W`; gallery complete | partly | |
 | 7.3 | Methods-paper outline with figures mapped to release assets. Exit: `docs/paper/outline.md` | not started | |
 

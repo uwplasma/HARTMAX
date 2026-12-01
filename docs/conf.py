@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 project = "HARTMAX"
 author = "HARTMAX contributors"
 copyright = f"{datetime.now(timezone.utc).year}, HARTMAX contributors"
-release = "1.12.0"
+release = "2.0.0"
 
 extensions = [
     "myst_parser",
