@@ -3,7 +3,9 @@ import math
 import numpy as np
 import pytest
 
-from lmhdx import (
+from lmhdx.fields import Table, _interpolate_tabulated_field, load_tabulated_field, write_tabulated_field_npz
+from lmhdx.grid import Grid, uniform_faces
+from lmhdx.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
     effective_pinhole_conductance_ratio,
@@ -14,14 +16,12 @@ from lmhdx import (
     magnetic_field_from_hartmann,
     magnetic_reynolds_number,
     nested_wall_layer_resolution_summary,
+    normal_leakage_ratio,
     normal_stack_leakage_ratio,
     reynolds_number,
     tangential_stack_conductance_ratio,
     wall_conductance_ratio,
 )
-from lmhdx.fields import Table, _interpolate_tabulated_field, load_tabulated_field, write_tabulated_field_npz
-from lmhdx.grid import Grid, uniform_faces
-from lmhdx.units import normal_leakage_ratio
 
 pytestmark = pytest.mark.unit
 

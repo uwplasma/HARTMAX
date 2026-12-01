@@ -17,14 +17,26 @@ import numpy as np
 import pytest
 
 import lmhdx
-from lmhdx import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from lmhdx import Problem, Solver, duct
 from lmhdx.axial import fringe_duct as old_fringe_duct
 from lmhdx.axial import pressure_drop, solve_open_duct
 from lmhdx.core3d import ChannelProblem, advance, duct_problem
-from lmhdx.fields import Fringe, Func, Table
+from lmhdx.fields import Fringe, Func, Table, Uniform
 from lmhdx.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
 from lmhdx.pipe import pipe_problem, solve_pipe
-from lmhdx.problem import _BKZ_DOMAINS, bulk_ratio, channel, channel_kernel, fringe_duct, pipe, q2d
+from lmhdx.problem import (
+    _BKZ_DOMAINS,
+    Open,
+    Sides,
+    Thermal,
+    Wall,
+    bulk_ratio,
+    channel,
+    channel_kernel,
+    fringe_duct,
+    pipe,
+    q2d,
+)
 from lmhdx.q2d import evolve_q2d, make_q2d_case, solve_q2d
 from lmhdx.steady import solve_compiled
 from lmhdx.thermal import (
@@ -206,7 +218,7 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
     heated = thermal_kernel(closed, channel_kernel(closed)[0])
     assert heated.thermal_conditions[1].kinds == ("dirichlet", "neumann")
     assert heated.thermal_conditions[1].lower == 1.0 and heated.thermal_conditions[1].upper == -2.0 / 0.5
-    with pytest.raises(NotImplementedError, match="H7.4"):
+    with pytest.raises(NotImplementedError, match="heat transport in an open duct is not implemented"):
         thermal_kernel(problem.replace(thermal=Thermal(1.0, 0.5, 0.0)), kernel)
 
 
@@ -492,7 +504,7 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
     assert Solver(dt=0.01, steps=2).resolve(q2d(shape=(8, 8))) == "ifrk4"
     with pytest.raises(ValueError, match="dt and steps"):
         Solver().resolve(q2d(shape=(8, 8)))
-    with pytest.raises(NotImplementedError, match="H2.2"):
+    with pytest.raises(NotImplementedError, match="'implicit' is not implemented"):
         Solver(method="implicit").resolve(stokes)
     inflow = fringe_duct(10.0, advection="central", **_SMALL_FRINGE)
     assert {Solver(method=m).resolve(inflow) for m in ("newton", "march")} == {"newton", "march"}

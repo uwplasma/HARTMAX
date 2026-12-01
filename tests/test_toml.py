@@ -13,13 +13,13 @@ import numpy as np
 import pytest
 
 import lmhdx
-from lmhdx import Open, Problem, Sides, Solver, Thermal, Uniform, Wall, duct
+from lmhdx import Problem, Solver, duct
 from lmhdx.cli import main
 from lmhdx.config import dumps, load, upgrade
-from lmhdx.fields import Fringe, Func, Table
+from lmhdx.fields import Fringe, Func, Table, Uniform
 from lmhdx.grid import Grid, axis
 from lmhdx.output import Output, Start
-from lmhdx.problem import channel, channel_kernel, fringe_duct, pipe, q2d
+from lmhdx.problem import Open, Sides, Thermal, Wall, channel, channel_kernel, fringe_duct, pipe, q2d
 from lmhdx.units import WallLayer
 from validation.shercliff import flow_rate
 
