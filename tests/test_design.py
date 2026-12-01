@@ -1,6 +1,9 @@
 """Fully developed duct design: linearity, exact drive elimination and gradients."""
 
 import dataclasses
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import jax
@@ -485,6 +488,23 @@ def test_heat_leaking_out_of_the_inlet_does_not_count_as_delivered_duty():
         credit, run = _credit(1.0, conductivity)
         accepted.append((run.temperature_max <= 0.5, float(credit.delivered) >= 0.9 * float(credit.imposed)))
     assert accepted == [(True, False), (False, True)]
+
+
+@pytest.mark.curated
+def test_the_duct_design_law_study_finds_its_optima(tmp_path: Path):
+    """The study's script, run as the page says, finds the Stage 2 optima on the same 48/6 cells."""
+    script = Path(__file__).resolve().parents[1] / "validation/duct_design_law.py"
+    subprocess.run([sys.executable, script], cwd=tmp_path, timeout=180, check=True)
+    summary = json.loads(next((tmp_path / "artifacts").rglob("duct_design_law_summary.json")).read_text())
+
+    # The Stage 2 study's optima on the same 48/6 cells (uwplasma/HARTMAX#216).
+    law = {row["H"]: row for row in summary["design_law"]}
+    assert law[100.0]["beta_star"] == pytest.approx(0.12336, rel=1e-3)
+    assert law[300.0]["s_star"] == pytest.approx(2.0887, rel=1e-3)
+    assert [row["reduction"] for row in summary["design_law"]] == sorted(law[h]["reduction"] for h in law)
+    design = summary["design"]
+    assert design["beta_star"] == pytest.approx(0.14850, rel=1e-3)
+    assert design["power_slope_in_ln_area_W"] < 0.0 < design["reduction"]
 
 
 # A thermal duct design (thermal review corrections, part 6b): the design study's PbLi workflow, run from the page.

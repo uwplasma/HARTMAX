@@ -25,7 +25,7 @@ against an independent solver and three-dimensional solves, and the tilted field
 The pressure drop at each shape comes from {ref}`drive elimination <numerics-drive-elimination>`.
 
 ```bash
-python examples/duct_design_law.py  # about 20 s on a CPU
+python validation/duct_design_law.py  # from a checkout, about 20 s on a CPU
 ```
 
 ```text
@@ -36,7 +36,7 @@ H   100: beta* 0.12337, Ha*   284.7, s* 2.0816, 46.1% below the square
 H   300: beta* 0.05958, Ha*  1229.0, s* 2.0888, 61.1% below the square
 Blanket duct: 6 stations at 0.465-0.497 T, area 2.40 cm^2
 design: beta* 0.14851, a 20.10 mm, b 2.99 mm, W* 4.1495e-05 W, 41.7% below the square
-Wrote artifacts/examples/duct_design_law/duct_design_law_summary.json and artifacts/examples/duct_design_law/duct_design_law.png
+Wrote artifacts/studies/duct_design_law/duct_design_law_summary.json and artifacts/studies/duct_design_law/duct_design_law.png
 ```
 
 ```{image} ../_static/duct_design_law.webp
@@ -44,7 +44,7 @@ Wrote artifacts/examples/duct_design_law/duct_design_law_summary.json and artifa
 :align: center
 ```
 
-*The optimum's $s^* = \beta^*\sqrt{Ha^*}$ against $H$, approaching the thin-layer law's 2.13. Drawn by `python examples/duct_design_law.py`.*
+*The optimum's $s^* = \beta^*\sqrt{Ha^*}$ against $H$, approaching the thin-layer law's 2.13. Drawn by `python validation/duct_design_law.py`.*
 
 The example finds $\beta^*$ for four values of $H$, the Hartmann number of the equal-area square duct. It then sizes
 one PbLi duct (573 K) that runs 0.982 m radially through an outboard blanket in a $1/R$ field of 0.5 T at the first
@@ -567,7 +567,7 @@ power over area and aspect under `Re/Ha ≤ 200` and an area cap.
 
 Every gate of Stage 3 and v2 passes. The fixed-flux optimum's stationarity, 1.8e-6 against 1e-6 in Stage 3, is met
 by v3, which the study declared before its run. Stage 3's polish had placed the minimum 2.55e-6 short in ln b/a, and
-one Newton step brings the slope to 1.7e-10. It is a study, not a library feature, and `examples/duct_design_law.py`
+one Newton step brings the slope to 1.7e-10. It is a study, not a library feature, and `validation/duct_design_law.py`
 still sizes a duct by its velocity bound, `MIN_VELOCITY`.
 
 The study's own limits:
