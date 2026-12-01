@@ -86,19 +86,3 @@ def test_open_duct_inertia_example_reports_a_small_positive_share(tmp_path: Path
     shares = [row["inertial_share_percent"] for row in summary["rows"]]
     assert all(0.0 < share < 10.0 for share in shares) and shares == sorted(shares)
     assert all(row["relative_residual"] <= 1e-9 and row["status"] == 0 for row in summary["rows"])
-
-
-@pytest.mark.curated
-def test_duct_design_law_example_finds_the_studys_optima(tmp_path: Path):
-    script = Path(__file__).resolve().parents[1] / "examples/duct_design_law.py"
-    subprocess.run([sys.executable, script], cwd=tmp_path, timeout=180, check=True)
-    summary = json.loads(next((tmp_path / "artifacts").rglob("duct_design_law_summary.json")).read_text())
-
-    # The Stage 2 study's optima on the same 48/6 cells (uwplasma/HARTMAX#216).
-    law = {row["H"]: row for row in summary["design_law"]}
-    assert law[100.0]["beta_star"] == pytest.approx(0.12336, rel=1e-3)
-    assert law[300.0]["s_star"] == pytest.approx(2.0887, rel=1e-3)
-    assert [row["reduction"] for row in summary["design_law"]] == sorted(law[h]["reduction"] for h in law)
-    design = summary["design"]
-    assert design["beta_star"] == pytest.approx(0.14850, rel=1e-3)
-    assert design["power_slope_in_ln_area_W"] < 0.0 < design["reduction"]

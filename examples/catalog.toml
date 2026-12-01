@@ -64,15 +64,6 @@ outputs = ["vorticity poster", "energy trace", "MP4 when FFmpeg is available", "
 docs = "docs/tutorials/q2d.md"
 
 [[example]]
-id = "duct-design-law"
-path = "examples/duct_design_law.py"
-command = "python examples/duct_design_law.py"
-status = "research-stage"
-runtime = "portable"
-outputs = ["design-law table", "one blanket-duct optimum", "diagnostics"]
-docs = "docs/studies/duct_design_law.md"
-
-[[example]]
 id = "problem-duct"
 path = "examples/problem_example.py"
 command = "python examples/problem_example.py"

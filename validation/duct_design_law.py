@@ -1,6 +1,6 @@
 """Find the aspect ratio that minimizes an insulated duct's pumping power at a fixed flow.
 
-Edit the inputs below, then run ``python examples/duct_design_law.py``.
+Edit the inputs below, then run ``python validation/duct_design_law.py`` from a checkout.
 
 A straight, insulated rectangular duct of half-width ``a`` along the field and
 ``b = beta * a`` across it carries a fixed flow ``Q``. At a fixed cross-section
@@ -41,7 +41,7 @@ from hartmax.grid import PERIODIC, BoundaryCondition, Grid, uniform_faces, wall_
 from hartmax.steady import channel_flow_rate, channel_flow_response, solve_compiled
 
 # Inputs: the design-law sweep, the duct and its field, and the mesh.
-OUTPUT_DIR = Path("artifacts/examples/duct_design_law")
+OUTPUT_DIR = Path("artifacts/studies/duct_design_law")
 SQUARE_HARTMANN = (10.0, 30.0, 100.0, 300.0)  # H, the equal-area square duct's Hartmann number
 FLOW_RATE = 2.4e-6  # m^3/s
 MIN_VELOCITY = 0.010  # m/s, the smallest mean velocity allowed
