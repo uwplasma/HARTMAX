@@ -18,7 +18,9 @@ the solvers and implicit derivatives.
 
 ## Install and run
 
-HARTMAX needs Python 3.11, 3.12 or 3.13.
+HARTMAX needs Python 3.11, 3.12 or 3.13. It was called LMhdX until 2.0: `pip install hartmax` replaces
+`pip install lmhdx`, and the [migration guide](https://hartmax.readthedocs.io/en/latest/reference/migration.html)
+lists what changed. The 1.x releases stay on PyPI as `lmhdx`.
 
 ```console
 pip install hartmax            # JAX runs on the CPU; for a GPU follow the JAX installation guide
@@ -94,5 +96,5 @@ If you use HARTMAX in published work, cite the release you used and the benchmar
 Install for development with `pip install -e ".[dev,docs]"`, then run the tests for your changes with
 `python scripts/run_full_test_suite.py --changed-from HEAD`. [CONTRIBUTING.md](CONTRIBUTING.md) describes the
 workflow, and the [plan](plan.md) shows what is in progress. Questions and bug reports go to the
-[issue tracker](https://github.com/uwplasma/HARTMAX/issues). HARTMAX was LMhdX from 1.5 and LMX before
-that; `import lmhdx` and `import lmx` are now `import hartmax`.
+[issue tracker](https://github.com/uwplasma/HARTMAX/issues). The code was LMX before 1.5 and LMhdX from 1.5
+to 1.12; `import lmhdx` and `import lmx` are now `import hartmax`.

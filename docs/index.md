@@ -9,6 +9,9 @@ Hartmann-layer damping. HARTMAX is written in JAX, so you can differentiate its
 solutions and run them on a CPU or a GPU. HARTMAX builds the physics, and
 [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies the numerical solvers.
 
+HARTMAX was called LMhdX until 2.0. If you used `lmhdx`, install `hartmax` instead and read
+[Migrating from 1.x to 2.0](reference/migration.md).
+
 ```{image} _static/validation_ladder.webp
 :alt: Hartmann-layer collapse, flow-rate error against a spectral reference, and mesh convergence
 :align: center

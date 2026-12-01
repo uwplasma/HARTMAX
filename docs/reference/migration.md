@@ -1,7 +1,7 @@
 # Migrating from 1.x to 2.0
 
-LMhdX is HARTMAX from 2.0. Install `hartmax`, `import hartmax`, and run the `hartmax` command. The compilation cache
-moves to `~/.cache/hartmax` and its variable is `HARTMAX_COMPILATION_CACHE`. Records are written as `hartmax.record`;
+LMhdX is HARTMAX from 2.0. The 1.x releases stay on PyPI as `lmhdx`; 2.0 and later are `hartmax`. Install `hartmax`,
+`import hartmax`, and run the `hartmax` command. The compilation cache moves to `~/.cache/hartmax` and its variable is `HARTMAX_COMPILATION_CACHE`. Records are written as `hartmax.record`;
 `lmhdx.record` files written by a 2.0 development version are still read.
 
 Every 1.x entry point below is removed in 2.0 (1.12 and the releases before 2.0 warn). The numbers do not change: each

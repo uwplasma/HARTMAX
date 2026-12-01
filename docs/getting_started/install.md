@@ -2,7 +2,8 @@
 
 This page installs HARTMAX, picks the device JAX runs on, and explains the two
 settings HARTMAX changes for speed. You need Python 3.11–3.13 and JAX 0.7.2 or
-later. A plain install runs on the CPU and needs nothing else.
+later. A plain install runs on the CPU and needs nothing else. The package is
+`hartmax` on PyPI; `lmhdx` is its 1.x name and stops at 1.12.
 
 ```console
 python -m venv .venv
