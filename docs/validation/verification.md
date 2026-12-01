@@ -5,14 +5,9 @@ solution must fall at the scheme's design order. Validation, on the other pages,
 the flow.
 
 This page checks the time step, `lmhdx.thermal.build_thermal_step`, against solutions that share none of its operators:
-a manufactured solution for each term and for all of them at once, and the exact decay of a vortex between Hartmann
-walls. **Every term converges at second order in space. The step is first order in time, and
+a manufactured solution for each term and for all of them at once, and the exact decay of a vortex between insulating
+Hartmann walls. **Every term converges at second order in space. The step is first order in time, and
 with the explicit Lorentz force its time error does not grow with the field.**
-
-```{image} ../_static/verification_orders.webp
-:alt: The observed order of accuracy of each term of the thermal step, L-infinity and RMS, near two for every term
-:align: center
-```
 
 ## Run it
 
@@ -28,11 +23,9 @@ print(f"RMS error {coarse:.2e} on 16 cells, {fine:.2e} on 32: order {np.log2(coa
 # RMS error 1.29e-03 on 16 cells, 3.51e-04 on 32: order 1.88
 ```
 
-`validation/verification.py` holds every case (`TERMS`, `vortex_decay`, `hartmann_roll_growth`).
-`python scripts/make_showcase_figures.py --only verification` reruns them all in about 40 minutes on a laptop GPU and
-writes `docs/_static/data/verification.json` and the figure. `tests/test_steady.py` runs the coupled case, three single
-terms and the vortex's decay at small size. The vortex between steel walls is held for now,
-so its test is a strict expected failure and its panel can't be redrawn (Braking by Hartmann walls, below).
+`validation/verification.py` holds every case (`TERMS`, `vortex_decay`). `tests/test_steady.py` runs each term on 16
+and 32 cells, the coupled case in space and in time, and the vortex's decay. Three single terms run on every pull
+request and the rest on the slow tier.
 
 ## Each term on its own
 
@@ -50,7 +43,7 @@ $B\psi$ cancels, so it carries no current. A flow with no vorticity along it car
 Both vanish with their normal derivatives at the walls $z=\pm1$, so the potential and current are exact, conducting
 walls included.
 
-The observed orders on the finest pair of meshes:
+The observed orders on the finest pair of meshes (the tests hold the orders between 16 and 32 cells):
 
 | Term | Tested | Field | $L_\infty$ | $L_2$ |
 |:--|:--|:-:|--:|--:|
@@ -60,7 +53,6 @@ The observed orders on the finest pair of meshes:
 | Lorentz force, balanced part | $\mathbf j=\sigma(-\nabla\phi+\mathbf u\times\mathbf B)=\mathbf 0$ | $u_x$ | 1.93 | 1.99 |
 | Lorentz force, damped part | $\mathbf j\times\mathbf B/\rho=-(\sigma B^2/\rho)\,\mathbf u_\perp$ | $u_x$ | 1.98 | 1.98 |
 | Lorentz force with conducting walls | $\nabla\cdot(\sigma\nabla\phi)=\nabla\cdot(\sigma\,\mathbf u\times\mathbf B)$ | $u_x$ | 1.93 | 1.94 |
-| Braking by Hartmann walls | the exact eigenmode $u_z=U(y)\cos(kx)\,e^{st}$ | $u_z$ | 1.21 | 2.06 |
 | Buoyancy | $-\beta\,(T-T_{\mathrm r})\,\mathbf g$, the exact velocity zero | $u_z$ | 1.99 | 1.99 |
 | Heat conduction | $\kappa\nabla^2T$, isothermal walls | $T$ | 1.84 | 1.97 |
 | Heat advection | $\mathbf u\cdot\nabla T$, van Leer, triply periodic | $T$ | 1.36 | 2.08 |
@@ -68,10 +60,8 @@ The observed orders on the finest pair of meshes:
 | Conjugate conduction | $\nabla\cdot(k\nabla T)$, $[T]=[k\,\partial_zT]=0$ at the walls | $T$ | 1.94 | 2.00 |
 | All terms together | conducting walls | $u_x$ | 1.93 | 2.01 |
 
-- Every term converges at second order in RMS. Two $L_\infty$ orders are lower, for known reasons:
-  - Heat advection's 1.36 comes from the van Leer limiter, which clips extrema.
-  - The Hartmann-wall case refines only along $x$. The 48 cells across M1's walls are fixed, and their error is the
-    floor that the $L_\infty$ error meets at $N=64$.
+- Every term converges at second order in RMS. Heat advection's $L_\infty$ order of 1.36 comes from the van Leer
+  limiter, which clips extrema.
 - The conjugate case has walls 0.25 thick, with four times the fluid's conductivity and twice its heat capacity. Its
   errors include the wall cells.
 
@@ -85,33 +75,17 @@ first order.
   ({ref}`What the shift costs a transient <numerics-lorentz-shift>`).
 - At a small step, the shift's error is the floor at which spatial refinement stops.
 
-**Braking by Hartmann walls.** A vortex invariant along the field, between the walls the field crosses, is braked by
-the walls' Hartmann layers and the current that closes through them. `validation.shercliff.vortex_decay_rate` solves its
-decay exactly, by Chebyshev collocation across the walls, with the resolved wall as a Robin condition on the potential.
-For Case 2's steel (conductivity ratio 1.246, $t_w/a=0.087$) at Ha 235 it is $0.0933\,\sigma B^2/\rho$ at $k=\pi/2$, 22
-times the insulating walls' $1/Ha$. `validation.verification.vortex_decay` runs the vortex on Case 2's M1 cross-section,
-with 48 cells, 6 in each Hartmann layer and 6 in each wall:
-- Doubling the cells across the duct, in the layers or in the walls changes the rate by under 0.1 %.
-- Along the vortex's wavelength, the braking is weak by about $\sin^2(\pi/n)$ on $n$ cells, which gives 14.1, 3.7, 0.97
-  and 0.29 % on 8, 16, 32 and 64. Case 2's rolls, 3.6–4.0 cm long on M1's 5 mm axial cells, have 7–8 cells a wavelength.
-  - The cause is averaging. The step averages the electromotive force onto the current's faces, and the current back
-    onto the velocity's. Each average multiplies a wave by $\cos(k\Delta x/2)$, so the Lorentz force does not brake a
-    grid-scale wave across the field at all.
-  - The collocated current-conservative schemes do the same, interpolating $\mathbf u\times\mathbf B$ to the faces
-    and the currents back to the cells (Ni et al. 2007, as restated by Gelfgat and Zikanov 2018).
-- At Case 2's $\Delta t\,\sigma B^2/\rho$ of 0.34 (M1) and 0.27 (M2), the shift weakens the braking by 27 and 23 %,
-  the factor $1+\Delta t\,\lambda$. The explicit force is within 1.9 %. Insulating walls are within 2.7 % on 16 cells
-  and 1.3 % on 32.
+**Braking by Hartmann walls.** A vortex invariant along the field, between the insulating walls the field crosses, is
+braked by their Hartmann layers. `validation.shercliff.vortex_decay_rate` solves its decay exactly by Chebyshev
+collocation. `validation.verification.vortex_decay` runs it at Ha 20 with 48 cells across, 12 in each layer:
+- Along the vortex's wavelength, the braking is weak by 7.6, 2.2 and 0.9 % on 8, 16 and 32 cells. That is second
+  order, about $0.48\sin^2(\pi/n)$ on $n$ cells, above a floor of 0.4 % from the cells across.
+- The cause is averaging. The step averages the electromotive force onto the current's faces, and the current back
+  onto the velocity's. Each average multiplies a wave by $\cos(k\Delta x/2)$. Case 2's rolls have 7 to 8 cells a
+  wavelength.
 
-These numbers were measured before #320 added the zero-mean-current condition for a Hartmann channel, one periodic
-across the field. That condition now refuses such a channel with conducting walls, because the walls' share of the
-net-zero current is not computed yet. This vortex has no velocity along $x$, so the condition would change nothing,
-but the refusal reads the setup, not the flow. Until conducting walls are supported there, `vortex_decay` with steel
-walls raises, its test is a strict expected failure, and the numbers above stand from the record in
-`docs/_static/data/verification.json`.
-
-The {ref}`growth rates <thermal-growth-rates>` section of the convection page compares heated rolls between Hartmann
-walls with Sommeria and Moreau's model.
+The same vortex between Case 2's steel walls needs a Hartmann channel with conducting walls, which LMhdX refuses
+until plan row H2.9. It returns with that work.
 
 ## Manufactured solutions elsewhere
 
@@ -125,9 +99,5 @@ Other parts of LMhdX have their own, on the pages of the code they check:
 
 ## Sources
 
-- M.-J. Ni, R. Munipalli, N. B. Morley, P. Huang and M. A. Abdou, J. Comput. Phys. 227 (2007) 174–204 and
-  205–228, doi:10.1016/j.jcp.2007.07.025 and 10.1016/j.jcp.2007.07.023.
-- A. Yu. Gelfgat and O. Zikanov, *Computational modeling of magnetoconvection: effects of discretization method, grid
-  refinement and grid stretching*, arXiv:1805.04710 (2018).
 - J. Sommeria and R. Moreau, J. Fluid Mech. 118 (1982) 507–518.
 - C. J. Roy, J. Comput. Phys. 205 (2005) 131–156 (order-of-accuracy verification with manufactured solutions).
