@@ -365,7 +365,7 @@ def run_freemhd(input_dir: Path, output_dir: Path, image: str, nproc: int, timeo
     shell = f"""
 source /usr/lib/openfoam/openfoam2206/etc/bashrc
 set -euo pipefail
-work=/tmp/lmx-b2-case
+work=/tmp/hartmax-b2-case
 rm -rf "$work" && mkdir -p "$work"
 rsync -a /input/ "$work/" && cd "$work"
 blockMesh -fileHandler collated

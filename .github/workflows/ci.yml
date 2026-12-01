@@ -9,7 +9,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: lmx-ci-${{ github.event.pull_request.number || github.sha }}
+  group: hartmax-ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -161,7 +161,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/${{ matrix.label }}
-          key: lmx-test-evidence-${{ github.run_id }}-${{ matrix.label }}
+          key: hartmax-test-evidence-${{ github.run_id }}-${{ matrix.label }}
 
   coverage:
     name: Combined branch coverage
@@ -181,49 +181,49 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/support
-          key: lmx-test-evidence-${{ github.run_id }}-support
+          key: hartmax-test-evidence-${{ github.run_id }}-support
           fail-on-cache-miss: true
       - name: Restore core evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/core
-          key: lmx-test-evidence-${{ github.run_id }}-core
+          key: hartmax-test-evidence-${{ github.run_id }}-core
           fail-on-cache-miss: true
       - name: Restore physics evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/physics
-          key: lmx-test-evidence-${{ github.run_id }}-physics
+          key: hartmax-test-evidence-${{ github.run_id }}-physics
           fail-on-cache-miss: true
       - name: Restore channel evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/channel
-          key: lmx-test-evidence-${{ github.run_id }}-channel
+          key: hartmax-test-evidence-${{ github.run_id }}-channel
           fail-on-cache-miss: true
       - name: Restore walls evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/walls
-          key: lmx-test-evidence-${{ github.run_id }}-walls
+          key: hartmax-test-evidence-${{ github.run_id }}-walls
           fail-on-cache-miss: true
       - name: Restore steady evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/steady
-          key: lmx-test-evidence-${{ github.run_id }}-steady
+          key: hartmax-test-evidence-${{ github.run_id }}-steady
           fail-on-cache-miss: true
       - name: Restore programs evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/programs
-          key: lmx-test-evidence-${{ github.run_id }}-programs
+          key: hartmax-test-evidence-${{ github.run_id }}-programs
           fail-on-cache-miss: true
       - name: Restore api evidence
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/api
-          key: lmx-test-evidence-${{ github.run_id }}-api
+          key: hartmax-test-evidence-${{ github.run_id }}-api
           fail-on-cache-miss: true
       - name: Combine and enforce coverage
         run: |
@@ -294,5 +294,5 @@ jobs:
         if: failure()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ runner.temp }}/lmx-jax-cache
+          path: ${{ runner.temp }}/hartmax-jax-cache
           key: ${{ steps.setup.outputs.cache-key }}

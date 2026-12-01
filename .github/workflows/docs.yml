@@ -9,7 +9,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: lmx-docs-${{ github.event.pull_request.number || github.run_id }}
+  group: hartmax-docs-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:

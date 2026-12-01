@@ -11,7 +11,7 @@ comparison = "code to code: six codes, no experiment; every profile in figures o
 # Page, table, figure and equation numbers are the journal's (the PDF's page less one). "printed" values are quoted;
 # "inferred" values are deduced here, each with its reason; "pinned" values are chosen to reproduce printed numbers.
 # This file is metadata, the frozen specification that validation/mistrangelo.py and the tests read; it is not a
-# case file that `lmhdx` runs.
+# case file that `hartmax` runs.
 
 [conventions]
 length_scale = "the half-width a, 0.023 m, for Ha, Re and Gr, as Table 1 defines them"  # printed
