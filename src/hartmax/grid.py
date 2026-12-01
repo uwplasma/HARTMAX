@@ -457,7 +457,7 @@ class BoundaryCondition:
     """Condition on both ends of one axis.
 
     ``lower`` and ``upper`` are the prescribed wall value for :data:`DIRICHLET`
-    and the prescribed outward-normal derivative for :data:`NEUMANN`; they are
+    and the prescribed derivative along the axis for :data:`NEUMANN`; they are
     ignored for :data:`PERIODIC`. Either may be an array over the two other axes,
     in their order: an inlet profile, for instance.
 

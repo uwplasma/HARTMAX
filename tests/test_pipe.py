@@ -115,6 +115,13 @@ def test_the_pipe_matches_an_independent_spectral_solve(hartmann, radial, azimut
     assert abs(rate - exact) / exact < 5e-3
 
 
+def test_a_pipe_tolerance_out_of_reach_raises():
+    """The certified residual follows the tolerance, so one that round-off cannot meet is an error."""
+    problem = pipe_problem(hartmann=20.0, radial=12, azimuthal=16)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        solve_pipe(problem, tolerance=1e-30)
+
+
 def test_the_conducting_pipe_converges_to_the_reference():
     """Second order under a refinement of every length the solution has.
 

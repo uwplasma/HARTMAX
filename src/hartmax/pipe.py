@@ -256,7 +256,8 @@ def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts
     residual = pipe_residual(velocity, problem, factorization)
     scale = float(jnp.max(jnp.abs(drive.data)))
     remaining = float(jnp.max(jnp.abs(residual.data)))
-    if not np.isfinite(remaining) or remaining > 1.0e-6 * max(scale, 1.0):
+    # The residual is certified at 1e5 times the Krylov tolerance: 1e-6 of the drive at the default.
+    if not np.isfinite(remaining) or remaining > 1.0e5 * tolerance * max(scale, 1.0):
         raise RuntimeError(
             f"the pipe solve did not converge: residual {remaining:.3e} against a drive of {scale:.3e}; "
             "raise max_restarts or resolve the wall layer"

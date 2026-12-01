@@ -106,7 +106,6 @@ class SteadySolution:
     pressure: Field
     potential: Field
     residual_norm: jnp.ndarray
-    steps: int
     initial_residual_norm: jnp.ndarray | None = None
     currents: tuple[Field, Field, Field] | None = None
     magnetic_field: tuple[Field, Field, Field] | None = None
@@ -737,9 +736,7 @@ def solve_steady_state(
             # From rest the projected start is the start, so its residual is already known.
             rhs=initial if velocity is None else None,
         )
-        return _finish(
-            root, residual, scale, tolerance, problem, factorization, field_scale, max_steps, forcing
-        )
+        return _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing)
 
     def solver(function, guess):
         solution = solvax.newton_krylov(
@@ -756,7 +753,7 @@ def solve_steady_state(
 
     tangent_solve = functools.partial(_tangent_solve, precond=precond)
     root = solvax.root_solve(residual, start, solver, tangent_solve=tangent_solve)
-    return _finish(root, residual, scale, tolerance, problem, factorization, field_scale, max_steps, forcing)
+    return _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing)
 
 
 def solve_compiled(problem: ChannelProblem) -> SteadySolution:
@@ -770,7 +767,7 @@ def solve_compiled(problem: ChannelProblem) -> SteadySolution:
     # On the host: an eager check compiles a program per component, 0.3 s in a new process.
     if not all(np.isfinite(np.asarray(field.data)).all() for field in velocity):
         raise RuntimeError("the steady solve did not converge")
-    return SteadySolution(velocity, pressure, potential, residual, _MAX_STEPS)
+    return SteadySolution(velocity, pressure, potential, residual)
 
 
 @functools.lru_cache(maxsize=16)
@@ -897,9 +894,7 @@ def _shared(key, problem: ChannelProblem, build, arguments):
         return None
 
 
-def _finish(
-    root, residual, scale, tolerance, problem, factorization, field_scale, max_steps, forcing
-) -> SteadySolution:
+def _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing) -> SteadySolution:
     """Certify the root on the residual both routes share, then report its fields."""
     final = _norm(residual(root))
     accepted = (
@@ -918,7 +913,7 @@ def _finish(
     pressure = first.replace_data(attribute(problem, "dt") * (first.data + second.data))
     # The currents and the scaled field come with the potential, so callers need no second potential solve.
     potential, currents, field = face_currents(corrected, problem, factorization, field_scale)
-    return SteadySolution(corrected, pressure, potential, final, max_steps, scale, currents, field)
+    return SteadySolution(corrected, pressure, potential, final, scale, currents, field)
 
 
 def _krylov(matvec, target, precond=None):
