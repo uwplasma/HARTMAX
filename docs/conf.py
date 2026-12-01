@@ -39,6 +39,10 @@ linkcheck_ignore = [
     r"https://doi\.org/10\.3390/fluids6030110",
 ]
 
+# GitHub renders a Markdown heading's anchor as "user-content-<slug>", so the checker cannot find the anchor
+# of a link into a file at a fixed commit. It still checks that the file exists at that commit.
+linkcheck_anchors_ignore_for_url = [r"https://github\.com/uwplasma/(LMhdX|HARTMAX)/blob/.*"]
+
 myst_enable_extensions = [
     "colon_fence",
     "deflist",
