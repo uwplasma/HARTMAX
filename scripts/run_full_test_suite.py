@@ -367,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         environment.setdefault(
             "JAX_COMPILATION_CACHE_DIR",
-            os.path.join(tempfile.gettempdir(), "lmx-jax-cache"),
+            os.path.join(tempfile.gettempdir(), "hartmax-jax-cache"),
         )
 
     started = time.monotonic()
