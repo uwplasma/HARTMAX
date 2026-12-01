@@ -281,16 +281,9 @@ def quadrant_flow_rate(
     return float(weights @ solution[:size].reshape(count, count) @ weights)
 
 
-def vortex_decay_rate(
-    wavenumber: float,
-    hartmann: float,
-    points: int = 120,
-    *,
-    wall_ratio: float = 0.0,
-    wall_thickness: float = 0.0,
-    mode: bool = False,
-) -> float | tuple[float, np.ndarray, np.ndarray]:
-    """Return the decay rate, in ``sigma B^2 / rho``, of a vortex invariant along the field between Hartmann walls.
+def vortex_decay_rate(wavenumber: float, hartmann: float, points: int = 120) -> float:
+    """Return the decay rate, in ``sigma B^2 / rho``, of a vortex invariant along the field between insulating
+    Hartmann walls.
 
     The walls are ``y = -1, 1`` and ``B = B y``. The mode ``u = U(y) e exp(i K.x)``, with ``e`` normal to ``y`` and
     to the in-plane wavevector ``K``, has no ``u_y`` and no pressure. With the potential ``phi = i B G`` and time in
@@ -299,11 +292,8 @@ def vortex_decay_rate(
     .. math::
        s U = (U'' - K^2 U)/Ha^2 + K G - U, \\qquad G'' - K^2 G = -K U,
 
-    with ``U = 0`` at the walls and their charge balance ``G'(+-1) = -+ (sigma_w/sigma) K tanh(K t) G``: a wall of
-    conductivity ratio ``wall_ratio`` and thickness ``wall_thickness`` (in the half-width), insulated outside, or
-    ``G' = 0`` insulating. The leading eigenvalue by Chebyshev collocation, converged to eight digits by 120 points
-    at Ha 235. Insulating, it tends to Sommeria and Moreau's (1982) ``-1/Ha - K^2/Ha^2``: within 0.2 % at
-    ``K = pi/2``. ``mode=True`` also returns the Chebyshev nodes and ``U`` on them, one at ``y = 0``.
+    with ``U = 0`` and ``G' = 0`` at the walls. The leading eigenvalue by Chebyshev collocation. It tends to Sommeria
+    and Moreau's (1982) ``-1/Ha - K^2/Ha^2``: within 0.2 % at ``K = pi/2`` and Ha 235.
     """
     from scipy.linalg import eig
 
@@ -315,23 +305,15 @@ def vortex_decay_rate(
     )
     right = np.zeros_like(left)
     right[:size, :size] = identity
-    exchange = wall_ratio * wavenumber * np.tanh(wavenumber * wall_thickness)
-    for row, sign in ((0, 1.0), (points, -1.0)):  # y = 1, then y = -1
+    for row in (0, points):  # y = 1, then y = -1
         left[row] = 0.0
         left[row, row] = 1.0
         right[row] = left[row] / -1.0e6
         left[size + row] = 0.0
         left[size + row, size:] = derivative[row]
-        left[size + row, size + row] += sign * exchange
     # The boundary and potential rows' eigenvalues at -1e6, not infinity: a singular right-hand side leaves the rest
     # to the LAPACK build.
     right[size:] = left[size:] / -1.0e6
-    values, vectors = eig(left, right)
-    finite = np.flatnonzero(np.isfinite(values) & (np.abs(values) < 1e5))
-    leading = finite[np.argmax(values[finite].real)]
-    rate = float(values[leading].real)
-    if not mode:
-        return rate
-    nodes = np.cos(np.pi * np.arange(points + 1) / points)
-    shape = vectors[:size, leading]
-    return rate, nodes, np.real(shape / shape[points // 2])
+    values = eig(left, right, right=False)
+    finite = values[np.isfinite(values) & (np.abs(values) < 1e5)]
+    return float(finite.real.max())
