@@ -400,11 +400,12 @@ class StreamingSolverLogger:
             )
         self._write("")
 
-    def emit_footer(self, name: str, final: float, residual: float) -> None:
+    def emit_footer(self, name: str, final: float, residual: float | None) -> None:
         if not self.config.is_enabled() or not self.config.print_footer:
             return
         elapsed = time.perf_counter() - self._start_time
-        self._write(f"completed case={name} time={final:.6e} residual={residual:.6e} elapsed={elapsed:.3f}s")
+        found = "" if residual is None else f" residual={float(residual):.6e}"
+        self._write(f"completed case={name} time={final:.6e}{found} elapsed={elapsed:.3f}s")
 
 
 # One run's files.
@@ -559,6 +560,6 @@ class Session:
         if o.summary:
             (self.dir / f"{o.name}_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         if self.log:
-            self.log.emit_footer(o.name, self.time, float(info.get("residual") or math.nan))
+            self.log.emit_footer(o.name, self.time, info.get("residual"))
             self.abort()
         return summary

@@ -386,7 +386,7 @@ def _from_case(root):
     tree["solver"] = {"dt": min(halves) ** 2 / nu}
     if root.get("solver", {}).get("mode") == "transient":
         count = min(steps["max_steps"], int(np.floor(steps["t_final"] / steps["dt"] + 1e-12)))
-        tree["solver"] = {"method": "implicit", "dt": steps["dt"], "steps": count}
+        tree["solver"] = {"method": "euler", "dt": steps["dt"], "steps": count}
     notes = {k: root.get(k) for k in ("output", "logging", "restart")}
     return tree, notes | {"case": {k: case[k] for k in ["initial_velocity"] if case.get(k)}}
 
