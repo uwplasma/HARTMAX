@@ -70,7 +70,7 @@ command = "python examples/duct_design_law.py"
 status = "research-stage"
 runtime = "portable"
 outputs = ["design-law table", "one blanket-duct optimum", "diagnostics"]
-docs = "docs/tutorials/duct_design_law.md"
+docs = "docs/studies/duct_design_law.md"
 
 [[example]]
 id = "problem-duct"
