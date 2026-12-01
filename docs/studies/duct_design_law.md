@@ -46,12 +46,12 @@ Wrote artifacts/studies/duct_design_law/duct_design_law_summary.json and artifac
 
 *The optimum's $s^* = \beta^*\sqrt{Ha^*}$ against $H$, approaching the thin-layer law's 2.13. Drawn by `python validation/duct_design_law.py`.*
 
-The example finds $\beta^*$ for four values of $H$, the Hartmann number of the equal-area square duct. It then sizes
+The script finds $\beta^*$ for four values of $H$, the Hartmann number of the equal-area square duct. It then sizes
 one PbLi duct (573 K) that runs 0.982 m radially through an outboard blanket in a $1/R$ field of 0.5 T at the first
 wall, at $Q = 2.4\times10^{-6}$ m³/s. There the smallest allowed mean velocity, 10 mm/s, sets the area. `jax.grad` of
 the solve in its field scale confirms the sign of $d\Delta p/d\ln A$, so the aspect ratio is the one choice left.
 
-The steps below find the optimum for one $H$, 30, as the example does. Work in double precision, because the optimum
+The steps below find the optimum for one $H$, 30, as the script does. Work in double precision, because the optimum
 is a shallow minimum that float32 solves would blur.
 
 ```python
@@ -130,12 +130,12 @@ print(f"beta* {beta:.5f}, Ha* {ha:.1f}, s* {beta * np.sqrt(ha):.4f}, {100 * savi
 beta* 0.27147, Ha* 57.6, s* 2.0599, 26.3% below the square
 ```
 
-This is the example's line for $H = 30$. The example repeats it for four values of $H$, then sums the pressure drop
+This is the script's line for $H = 30$. The script repeats it for four values of $H$, then sums the pressure drop
 over six stations of the $1/R$ field for the blanket duct.
 
 ## What is established
 
-On 48/6 cells the example reproduces the study's optima to the digits printed. The study's own checks are these:
+On 48/6 cells the script reproduces the study's optima to the digits printed. The study's own checks are these:
 - $\beta^*$ has a grid convergence index of 0.18–0.42 % across 32/4, 48/6 and 72/9 cells at $H$ = 30, 100 and 300.
 - The core's $s^*$ is 0.1–0.8 % above the spectral reference (`validation.shercliff`, with its `aspect` keyword).
 - `validation.open_axis.ramp_excess` compares the locally fully developed station sum with a 3-D open duct in a
