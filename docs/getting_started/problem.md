@@ -110,3 +110,9 @@ conduct, material properties and scheme names are static, and a traced one
 raises an error instead of returning a zero. HARTMAX builds the factorizations on
 the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
+
+One limit on an `Open` axis: the derivative with respect to the field amplitude holds the inlet profile at its
+solved value. The inlet is the developed flow in the field at the inlet, so it does follow the amplitude, and the
+derivative leaves that part out. On a short fringe duct (upstream length 2 half-widths, Ha 10) the pressure drop's
+derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
+A longer upstream length makes the difference smaller.
