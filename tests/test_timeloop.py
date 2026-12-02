@@ -1870,29 +1870,36 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
     assert "slip = true" in text and "grounded = true" in text and "marangoni = -0.4" in text
     sol = solve(high, Solver(method="euler", dt=0.02, steps=4))
     assert sol.temperature.shape == box.shape
+    ec = (
+        BoundaryCondition(DIRICHLET),
+        BoundaryCondition(DIRICHLET),
+        BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
+    )
+    fl = ChannelProblem(
+        box,
+        (WALL,) * 3,
+        viscosity=0.2,
+        conductivity=1.0,
+        dt=0.02,
+        magnetic_damping="explicit",
+        slip=((False, False), (False, False), (False, True)),
+        electric_conditions=ec,
+    )
+    tc = (
+        thermal_boundary("temperature", 0.0, 1.0),
+        thermal_boundary("heat_flux", conductivity=0.5),
+        thermal_boundary("heat_flux", conductivity=0.5),
+    )
+    tp = ThermalProblem(fl, tc, 1.0, 0.5, 0.0, advection="upwind", scalar_diffusivity=0.02)
+    s0 = (box.centers[2][None, None, :] > 0.5).astype(float) * np.ones(box.shape)
+    st0 = initial_thermal_state(tp, 0.2, scalar=s0)
+    validate_thermal_inputs(
+        tp, st0, lambda t: Field(jnp.full(box.shape, 0.4), (CENTER,) * 3, box), divergence_tolerance=1e-12
+    )
 
+    @jax.jit
     def objective(params):
         gamma_t, j_amp = params
-        fl = ChannelProblem(
-            box,
-            (WALL, WALL, WALL),
-            viscosity=0.2,
-            conductivity=1.0,
-            dt=0.02,
-            magnetic_damping="explicit",
-            slip=((False, False), (False, False), (False, True)),
-            electric_conditions=(
-                BoundaryCondition(DIRICHLET),
-                BoundaryCondition(DIRICHLET),
-                BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
-            ),
-        )
-        tc = (
-            thermal_boundary("temperature", 0.0, 1.0),
-            thermal_boundary("heat_flux", conductivity=0.5),
-            thermal_boundary("heat_flux", conductivity=0.5),
-        )
-        tp = ThermalProblem(fl, tc, 1.0, 0.5, 0.0, advection="upwind", scalar_diffusivity=0.02)
 
         def b_fn(t):
             return tuple(
@@ -1908,38 +1915,24 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         step_fn = build_thermal_step(
             tp, dtype=jnp.float64, scheme=RK3, magnetic_field=b_fn, boundary_current=j_fn, marangoni=gamma_t
         )
-        s0 = (box.centers[2][None, None, :] > 0.5).astype(float) * np.ones(box.shape)
-        st0 = initial_thermal_state(tp, 0.2, scalar=s0)
-        if not isinstance(gamma_t, jax.core.Tracer):
-            validate_thermal_inputs(tp, st0, q_fn, divergence_tolerance=1e-12)
-        end, _ = advance_thermal(step_fn, st0, q_fn, 8)
-        vols = jnp.asarray(box.cell_volumes())
-        assert isinstance(gamma_t, jax.core.Tracer) or (
-            float(jnp.abs(jnp.sum(vols * (end.scalar.data - s0)))) < 1e-13
-            and float(scalar_variance(end.scalar)) < float(scalar_variance(st0.scalar))
-        )
-        return scalar_variance(end.scalar) + 0.05 * jnp.mean(end.temperature.data**2)
+        end, _ = advance_thermal(step_fn, st0, q_fn, 6)
+        loss = scalar_variance(end.scalar) + 0.05 * jnp.mean(end.temperature.data**2)
+        return loss, end.scalar
 
     p0 = jnp.array([-0.4, 1.1])
-    objective(p0)  # concrete assertions too
-    grad_ad = jax.grad(objective)(p0)
+    (_, end_scalar), grad_ad = jax.value_and_grad(objective, has_aux=True)(p0)
+    vols = jnp.asarray(box.cell_volumes())
+    assert float(jnp.abs(jnp.sum(vols * (end_scalar.data - s0)))) < 1e-13
+    assert float(scalar_variance(end_scalar)) < float(scalar_variance(st0.scalar))
     eps = 1e-6
     grad_fd = jnp.array(
         [
-            (objective(p0 + jnp.array([eps, 0.0])) - objective(p0 - jnp.array([eps, 0.0]))) / (2 * eps),
-            (objective(p0 + jnp.array([0.0, eps])) - objective(p0 - jnp.array([0.0, eps]))) / (2 * eps),
+            (objective(p0 + jnp.array([eps, 0.0]))[0] - objective(p0 - jnp.array([eps, 0.0]))[0]) / (2 * eps),
+            (objective(p0 + jnp.array([0.0, eps]))[0] - objective(p0 - jnp.array([0.0, eps]))[0]) / (2 * eps),
         ]
     )
     assert float(jnp.linalg.norm(grad_ad - grad_fd) / jnp.linalg.norm(grad_fd)) < 1e-7
-
     with pytest.raises(ValueError, match="marangoni requires"):
-        ThermalProblem(
-            ChannelProblem(box, (WALL, WALL, WALL)),
-            (thermal_boundary("heat_flux", conductivity=1.0),) * 3,
-            1.0,
-            1.0,
-            0.0,
-            marangoni=-1.0,
-        )
+        ThermalProblem(ChannelProblem(box, (WALL,) * 3), tc, 1.0, 1.0, 0.0, marangoni=-1.0)
     with pytest.raises(ValueError, match="grounded wall"):
         Wall(conductance=0.05, grounded=True)

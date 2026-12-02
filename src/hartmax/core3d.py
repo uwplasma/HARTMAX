@@ -594,9 +594,9 @@ class ChannelProblem:
 
     def _check_slip_and_electric(self) -> None:
         slip = ((False, False),) * 3 if self.slip is None else self.slip
-        if len(slip) != 3 or any(len(pair) != 2 for pair in slip):
+        if len(slip) != 3 or any(len(p) != 2 for p in slip):
             raise ValueError("slip needs one (lower, upper) boolean pair per axis")
-        slip = tuple((bool(pair[0]), bool(pair[1])) for pair in slip)
+        slip = tuple((not not p[0], not not p[1]) for p in slip)
         for axis, pair in enumerate(slip):
             if any(pair) and (self.conditions[axis].is_periodic or self.conditions[axis].is_mixed):
                 raise ValueError(f"axis {axis} is periodic or inflow-outflow and takes no free-slip wall")
