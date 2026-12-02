@@ -46,18 +46,13 @@ The drive elimination is the quickest way to see the numerics at work. One solve
 gives, and the drive for any flow rate follows exactly. The example takes under half a minute on a laptop CPU.
 
 ```python
-import jax
+import hartmax
 
-from hartmax.core3d import duct_problem
-from hartmax.steady import channel_flow_rate, channel_flow_response, solve_steady_state
-
-jax.config.update("jax_enable_x64", True)
-problem = duct_problem(hartmann=20.0, cells=24)  # square duct, insulating walls, Stokes limit
-response = channel_flow_response(problem)  # one solve at unit drive measures G
-drive = float(response.drive_for(0.02))  # f = Q / G
-solution = solve_steady_state(problem, forcing=(drive, 0.0, 0.0))
-flow = float(channel_flow_rate(problem, solution.velocity[0].data[0]))
-print(f"G = {float(response.flow_per_unit_drive):.5f}, drive {drive:.4f}, flow rate {flow:.6f}")
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(20, 24, flow_rate=0.02)  # square duct, insulating walls, Stokes limit
+solution = hartmax.solve(problem)  # one solve at unit drive measures G; the drive is f = Q / G
+drive, flow = float(solution.pressure_gradient), float(solution.flow_rate)
+print(f"G = {flow / drive:.5f}, drive {drive:.4f}, flow rate {flow:.6f}")
 # G = 0.15614, drive 0.1281, flow rate 0.020000
 ```
 

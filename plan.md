@@ -523,6 +523,7 @@ D15-D38 have their text in the ADRs named in the registry; the older plan summar
 | Joule dissipation density | `core3d.joule_density` | `thermal._joule_heating`; the `energy_budget` integral | HC4 |
 | Open pipe (evidence for validation row 6) | `validation/open_pipe.py` | none | HC3, done #326 |
 | Time loop | `core3d._trajectory` over `_step` | `thermal.advance_thermal` calling `_advance_momentum` | H7.4 |
+| Duct and fringe-duct setup | the presets `duct` and `fringe_duct` of `problem.py`, through `channel_kernel` | none: `core3d.duct_problem` and `axial.fringe_duct` call the presets; `pipe` and `pipe_problem` share `pipe_grid` | #354 (one constructor per object) |
 
 Hygiene with no concept of its own (chronology comments, plan IDs in messages, the `ops.charge_residual` alias, the lazy pipe re-export of `poisson`, `ops._wall_half_width`) is HC1.
 

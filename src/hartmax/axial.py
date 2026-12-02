@@ -57,9 +57,7 @@ from .core3d import (
     ChannelProblem,
     ImposedField,
     _step,
-    duct_problem,
     face_currents,
-    fringe_field,
     project,
     zero_velocity,
 )
@@ -95,7 +93,6 @@ __all__ = [
     "station_pressure",
 ]
 
-_INSULATING = BoundaryCondition(NEUMANN)
 # How a march ended: at a steady residual under the tolerance, stalled above it, or with no steady state.
 CONVERGED, STAGNATED, UNSTEADY = 0, 1, 2
 # A varying field gives every cell the largest damping rate in the implicit part and leaves the rest of its
@@ -225,30 +222,28 @@ def fringe_duct(
     conductivity being one, the Reynolds number is the mean velocity,
     ``flow_rate / 4``, and ``N = Ha^2 / Re``. ``growth`` is the buffer cells'
     growth per cell (:func:`axial_faces`); with transport keep it at 1 so the
-    buffers stay at ``spacing`` (see :func:`solve_open_duct`).
+    buffers stay at ``spacing`` (see :func:`solve_open_duct`). This is the kernel problem of the preset
+    :func:`hartmax.fringe_duct`; ``controls`` go to :func:`fully_developed_inlet`.
     """
-    base = duct_problem(
-        hartmann=hartmann, cells=cells, wall_conductance=wall_conductance, cells_in_layer=cells_in_layer
-    )
-    # Uniform from 2 x0 upstream of the centre, which holds TM-228's window [-6, 2], through the ramp.
-    faces = axial_faces(
-        -half_length - upstream,
-        half_length + downstream,
-        (-half_length - min(half_length, upstream), half_length),
+    from . import enable_x64
+    from .problem import channel_kernel
+    from .problem import fringe_duct as preset
+
+    enable_x64()
+    problem = preset(
+        hartmann,
+        wall_conductance,
+        half_length,
+        upstream,
+        downstream,
         spacing,
-        growth,
-    )
-    grid = Grid(faces, base.grid.y_faces, base.grid.z_faces)
-    field = fringe_field(grid, half_length=half_length, strength=hartmann, solenoidal=solenoidal)
-    walled = ChannelProblem(
-        grid=grid,
-        conditions=(BoundaryCondition(PERIODIC), _INSULATING, _INSULATING),
-        conductivity=base.conductivity,
-        magnetic_field=field,
-        dt=base.dt,
-        wall_conductance=(0.0, float(wall_conductance), float(wall_conductance)),
+        cells,
+        cells_in_layer,
+        solenoidal=solenoidal,
         advection=advection,
+        growth=growth,
     )
+    walled = channel_kernel(problem.replace(bc=("periodic", *problem.bc[1:]), flow_rate=None))[0]
     return open_duct(walled, flow_rate, **controls)
 
 

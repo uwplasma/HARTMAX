@@ -121,15 +121,15 @@ import jax.numpy as jnp
 import hartmax
 from hartmax.core3d import ChannelProblem, zero_velocity
 from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field
-from hartmax.pipe import pipe_problem, solve_pipe
+from hartmax.problem import pipe
 from hartmax.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
 
 hartmax.enable_x64()
-pipe = pipe_problem(hartmann=0.0, radial=32, azimuthal=16)  # radius, azimuth and one axial cell
+pipe = pipe(0.0, 32, 16)  # Poiseuille: radius, azimuth and one axial cell
 periodic, wall = BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)
 flow = ChannelProblem(pipe.grid, (wall, periodic, periodic))
 rest = zero_velocity(flow)
-axial = jnp.broadcast_to(solve_pipe(pipe)[0].data, rest[2].shape)  # the developed flow on the axial faces
+axial = jnp.broadcast_to(hartmax.solve(pipe).velocity[0].data, rest[2].shape)  # the developed flow on the axial faces
 velocity = (*rest[:2], rest[2].replace_data(axial))
 heated = thermal_boundary("heat_flux", -1.0, -1.0, conductivity=1.0)  # a unit flux in through the wall
 thermal = ThermalProblem(flow, (heated, periodic, periodic), 1.0, 1.0, 0.0, joule_heating=False)

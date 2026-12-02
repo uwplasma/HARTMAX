@@ -142,7 +142,6 @@ _TEST_SHARDS = {
             "test_resolved_layers_differentiate_in_conductivity_and_thickness_as_the_thin_wall_does_to_a_percent",
             "test_the_wall_conductance_derivative_meets_the_derivative_standard",
             "test_two_conducting_axes_differentiate_through_the_corner_correction",
-            "test_the_fringe_duct_gradient_is_the_older_field_scale_derivative",
             "test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_available",
             "test_the_problem_gradient_pairs_forward_and_reverse_mode",
             "test_ha_derivative_has_a_second_order_taylor_remainder_and_matches_central_differences",

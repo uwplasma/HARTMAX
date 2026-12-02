@@ -120,12 +120,9 @@ from .grid import (
     DIRICHLET,
     FACE,
     NEUMANN,
-    PERIODIC,
     BoundaryCondition,
     Field,
     Grid,
-    uniform_faces,
-    wall_resolving_faces,
 )
 from .ops import (
     advective_step_limit,
@@ -939,15 +936,12 @@ def duct_problem(
     advection: str = "off",
     cells_in_layer: int = 6,
 ) -> ChannelProblem:
-    """Build a square insulating or Hunt duct at a given Hartmann number.
+    """The :class:`ChannelProblem` of the preset :func:`hartmax.duct`: a square insulating or Hunt duct.
 
     Non-dimensionalised the way the analytic solutions are: half width, density,
     kinematic viscosity and conductivity all one, the field along ``y`` with
-    magnitude ``hartmann``, and ``forcing`` the axial pressure gradient. The two
-    transverse meshes resolve the layers that actually exist -- ``a/Ha`` against
-    the walls normal to the field and ``a/sqrt(Ha)`` against the others -- with
-    the gentlest stretching that spans the duct, which is the difference between
-    a converged flow rate and a fine mesh in the wrong place.
+    magnitude ``hartmann``, and ``forcing`` the axial pressure gradient. The mesh
+    is the preset's, which resolves the ``a/Ha`` and ``a/sqrt(Ha)`` layers.
 
     The duct is solved in float64: JAX's float64 mode is turned on if it is
     off, since the steady solve at these tolerances does not converge in
@@ -956,27 +950,18 @@ def duct_problem(
     if hartmann < 0.0:
         raise ValueError("hartmann must not be negative")
     from . import enable_x64
+    from .problem import channel_kernel, duct
 
     enable_x64()
-    # A layer as thick as the half-width (Ha <= 1) is no layer: that axis is uniform.
-    transverse, spanwise = (
-        wall_resolving_faces(
-            cells, -1.0, 1.0, layer_thickness=thickness, cells_in_layer=cells_in_layer, max_ratio=None
-        )
-        if thickness < 1.0
-        else uniform_faces(cells, -1.0, 1.0)
-        for thickness in ((1.0 / hartmann, 1.0 / np.sqrt(hartmann)) if hartmann else (np.inf, np.inf))
-    )
-    return ChannelProblem(
-        grid=Grid(uniform_faces(1, 0.0, 1.0), transverse, spanwise),
-        conditions=(BoundaryCondition(PERIODIC), _INSULATING, _INSULATING),
-        conductivity=1.0 if hartmann else 0.0,
-        magnetic_field=(0.0, float(hartmann), 0.0),
+    preset = duct(
+        hartmann,
+        cells,
+        wall_conductance=wall_conductance,
+        cells_in_layer=cells_in_layer,
         forcing=(float(forcing), 0.0, 0.0),
-        dt=1.0,
         advection=advection,
-        wall_conductance=(0.0, float(wall_conductance), 0.0),
     )
+    return channel_kernel(preset)[0]
 
 
 def zero_velocity(problem: ChannelProblem) -> tuple[Field, Field, Field]:

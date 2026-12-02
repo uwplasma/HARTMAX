@@ -46,14 +46,14 @@ result reports:
 | `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
 | `advection`, `thermal` | `"off"`, `"central"` or `"limited"` transport; a `Thermal(...)` adds heat transport. |
 
-The presets return the grids and fields of the older constructors:
+Each preset has a kernel counterpart for the advanced layer, built from the same code:
 
-| Preset | Older constructor |
+| Preset | Kernel object |
 |---|---|
-| `duct` | `duct_problem` |
-| `fringe_duct` | `hartmax.axial.fringe_duct` |
-| `hartmax.problem.pipe` | `pipe_problem` |
-| `hartmax.problem.q2d` | `make_q2d_case` |
+| `duct` | `hartmax.core3d.duct_problem`, the preset through `channel_kernel` |
+| `fringe_duct` | `hartmax.axial.fringe_duct`, the preset through `channel_kernel` |
+| `hartmax.problem.pipe` | `hartmax.pipe.pipe_problem`; both take the mesh of `pipe_grid` |
+| `hartmax.problem.q2d` | `hartmax.q2d.make_q2d_case`, which the preset calls |
 
 `channel` is a plane channel at constant bulk velocity and half-width one. It
 takes the bulk Reynolds number `re`, or `R = U0 delta / nu` of Boeck, Krasnov
