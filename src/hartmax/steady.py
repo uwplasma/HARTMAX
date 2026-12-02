@@ -161,11 +161,13 @@ def momentum_terms(
     drive = _drive(problem, forcing)
     _, force = electric_state(velocity, problem, factorization, field_scale)
     body = face_lorentz_force(force, problem)
-    conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
+    from .core3d import component_conditions
+
+    per_component = tuple(component_conditions(problem, c) for c in range(3))
     transport = (
         None
         if problem.advection == "off"
-        else momentum_advection(velocity, conditions, limited=problem.advection == "limited")
+        else momentum_advection(velocity, per_component, limited=problem.advection == "limited")
     )
     viscosity, density = attribute(problem, "viscosity"), attribute(problem, "density")
     terms = []
@@ -174,7 +176,7 @@ def momentum_terms(
         # face force already carries the whole Lorentz contribution, so subtracting
         # it here as well would count the same physics twice.
         value = (
-            viscosity * staggered_laplacian(field, conditions).data
+            viscosity * staggered_laplacian(field, per_component[component]).data
             + (body[component].data + drive[component]) / density
         )
         if transport is not None:
@@ -268,12 +270,13 @@ def _isotropic_viscous(
     """
     if rate is None:
         rate = float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
-    conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
+    from .core3d import component_conditions
+
     return tuple(
         fast_diagonal_helmholtz(
             problem.grid,
             velocity_offset(component),
-            conditions,
+            component_conditions(problem, component),
             shift=1.0 + pseudo_step * rate,
             coefficient=pseudo_step * float(problem.viscosity),
             precision=problem.precision,
@@ -488,7 +491,11 @@ def _projection_solves(problem: ChannelProblem, pseudo_step: float) -> tuple:
     solves = list(_isotropic_viscous(problem, pseudo_step))
     field = np.asarray(problem.magnetic_field, dtype=float) * float(problem.conductivity)
     axis = int(np.argmax(np.abs(field)))
-    if np.count_nonzero(field) == 1 and not problem.conditions[axis].is_periodic:
+    if (
+        np.count_nonzero(field) == 1
+        and not problem.conditions[axis].is_periodic
+        and not any(s for pair in problem.slip for s in pair)
+    ):
         for component in range(3):
             if component != axis and problem.conditions[component].is_periodic:
                 solves[component] = _FieldLine(problem, component, axis, pseudo_step)

@@ -36,7 +36,8 @@ $$
 | $c_p$, $k$ | specific heat, thermal conductivity | `ThermalProblem.specific_heat`, `.thermal_conductivity` |
 | $\alpha=k/(\rho_0 c_p)$ | thermal diffusivity | `ThermalProblem.diffusivity`, derived |
 | $T_r$, $\beta$, $\mathbf g$ | reference temperature, expansion coefficient, gravity (pointing down) | `.reference_temperature`, `.expansion_coefficient`, `.gravity` |
-| $q$ | external heat per unit volume and time | the `heat_source` cell field passed to each step |
+| $\gamma_T = \partial\gamma/\partial T$, $D_c$ | surface-tension temperature slope, passive-scalar diffusivity | `.marangoni`, `.scalar_diffusivity` |
+| $q$ | external heat per unit volume and time | the `heat_source` cell field (or `t -> Field` callable) passed to each step |
 
 The model assumes a small magnetic Reynolds number, an incompressible flow, Fourier conduction with
 constant properties, and density that varies only in the buoyancy force. The flow should satisfy
@@ -123,6 +124,21 @@ Buoyancy goes onto the velocity faces by the same averaging as the Lorentz force
 on wall faces and adds it before the division by density and the projection. While $\beta>0$,
 building the problem refuses a component of $\mathbf g$ along a periodic axis, because no periodic
 pressure balances its mean and the step does not subtract the mean temperature (ADR 0008, D32).
+
+On a free-slip boundary (`ChannelProblem.slip` or `Wall(slip=True)`), setting `ThermalProblem.marangoni`
+($\gamma_T = \partial\gamma/\partial T$) applies the thermocapillary shear stress
+$\boldsymbol\tau = \gamma_T\nabla_t T_s$ as the boundary-cell force density $(\gamma_T/\Delta x_n)\nabla_t T_s$,
+reproducing Birikh's closed-slot velocity profile and its Hartmann braking. Surface-injected normal current
+`core3d.boundary_current_faces` (with optional grounded electrodes `Wall(grounded=True)` or
+`ChannelProblem.electric_conditions`) and time-dependent `magnetic_field(t)`, `boundary_current(t)` and
+`heat_source(t)` callables let multi-electrode arc drives evolve and differentiate end to end. Setting
+`scalar_diffusivity` evolves a conservative passive solute field `ThermalState.scalar` on `flow.grid`,
+whose homogenization is measured by `thermal.scalar_variance`.
+
+```{image} ../_static/crucible_mixing.webp
+:alt: Animated midplane passive-scalar homogenization under rotating surface arc current and Marangoni shear
+:align: center
+```
 
 The step is first order and partitioned, with every source taken from the old state $n$:
 

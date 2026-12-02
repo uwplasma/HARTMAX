@@ -638,6 +638,8 @@ def _heated(
             )
             pressure = Field(heat_problem.on_thermal_grid(pressure.data), _CELL, grid)
         found = {"velocity": velocity, "temperature": s.temperature}
+        if s.scalar is not None:
+            found["scalar"] = s.scalar
         if not hold_flow:
             found["pressure"] = pressure
         if s.statistics is not None:
@@ -658,6 +660,8 @@ def _heated(
     )
     state, history, summary = _drive(run, subject, solver, output, record)
     found = {"velocity": state.velocity, "temperature": state.temperature, "state": state}
+    if state.scalar is not None:
+        found["scalar"] = state.scalar
     if not hold_flow:
         found["pressure"] = state.pressure
     if state.statistics is not None:

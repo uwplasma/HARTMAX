@@ -1671,3 +1671,66 @@ def test_the_summed_lorentz_force_is_the_boundary_term_and_the_current_is_diverg
     assert (np.max(np.abs(summed)) > 1e-3 * scale) == periodic
     charge = float(jnp.max(jnp.abs(divergence(currents).data)))
     assert charge <= 1e-12 * max(float(jnp.max(jnp.abs(c.data))) for c in currents)
+
+
+def test_free_slip_open_channel_and_injected_surface_current_meet_exact_profiles():
+    """Open-channel half-Poiseuille/Hartmann steady profile, and exact Lorentz force from surface-injected current."""
+    from hartmax.core3d import boundary_current_faces, electric_state, face_currents, kinetic_energy, step
+    from hartmax.grid import DIRICHLET
+    from hartmax.problem import Problem, Sides, Wall
+    from hartmax.solver import solve
+
+    # z in [-1, 1], no-slip at -1, free-slip at +1: exact u(z) = 0.5 * (3 + 2 z - z^2) at Ha = 0.
+    grid = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(32, -1.0, 1.0))
+    prob = Problem(grid, bc=("periodic", "periodic", Sides(Wall(), Wall(slip=True))), forcing=(1.0, 0.0, 0.0))
+    sol = solve(prob)
+    z = grid.centers[2]
+    assert np.max(np.abs(np.asarray(sol.velocity[0].data[0, 0]) - 0.5 * (3.0 + 2.0 * z - z**2))) < 1e-3
+    assert float(kinetic_energy(sol.velocity, hartmax.problem.channel_kernel(prob)[0])) > 0.0
+
+    # Grounded z=0 electrode, free-slip insulated z=1 top with injected J_z = -2.5 in B = (0, 3.0, 0).
+    box = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(8, 0.0, 1.0))
+    e_cond = (
+        BoundaryCondition(PERIODIC),
+        BoundaryCondition(PERIODIC),
+        BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
+    )
+    flow = ChannelProblem(
+        box,
+        (BoundaryCondition(PERIODIC), BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)),
+        conductivity=2.0,
+        magnetic_field=(0.0, 3.0, 0.0),
+        dt=0.01,
+        magnetic_damping="explicit",
+        slip=((False, False), (False, False), (False, True)),
+        electric_conditions=e_cond,
+    )
+    rest = zero_velocity(flow)
+    j_bc = boundary_current_faces(box, "z", lower=0.0, upper=-2.5)
+    _, currents, _ = face_currents(rest, flow, boundary_current=j_bc)
+    _, force = electric_state(rest, flow, boundary_current=j_bc)
+    assert float(jnp.max(jnp.abs(currents[2].data - (-2.5)))) < 1e-13
+    assert float(jnp.max(jnp.abs(divergence(currents).data))) < 1e-13
+    assert float(jnp.max(jnp.abs(force[0].data - 7.5))) < 1e-13
+    u1, _, _ = step(
+        rest,
+        flow,
+        viscous=flow.viscous_factorizations(),
+        magnetic_field=lambda t: tuple(
+            Field(jnp.full(box.shape, v), (CENTER,) * 3, box) for v in (0.0, 3.0 + 0.1 * t, 0.0)
+        ),
+        boundary_current=lambda t: boundary_current_faces(box, "z", upper=-2.5 * (1.0 + 0.1 * t)),
+    )
+    assert float(jnp.max(jnp.abs(divergence(u1).data))) < 1e-13 and float(jnp.mean(u1[0].data)) > 0.0
+
+    with pytest.raises(ValueError, match="free-slip"):
+        ChannelProblem(
+            box, (BoundaryCondition(PERIODIC),) * 3, slip=((True, False), (False, False), (False, False))
+        )
+    with pytest.raises(ValueError, match="electric_conditions"):
+        ChannelProblem(
+            box,
+            (BoundaryCondition(NEUMANN),) * 3,
+            wall_conductance=(0.1, 0.0, 0.0),
+            electric_conditions=(BoundaryCondition(DIRICHLET),) * 3,
+        )

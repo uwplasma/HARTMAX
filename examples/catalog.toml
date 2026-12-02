@@ -89,3 +89,12 @@ status = "research-stage"
 runtime = "portable"
 outputs = ["mean profile", "friction Reynolds number and centreline velocity", "stationarity figure", "diagnostics"]
 docs = "docs/validation/channel_turbulence.md"
+
+[[example]]
+id = "crucible-pool"
+path = "examples/crucible_pool_example.py"
+command = "python examples/crucible_pool_example.py"
+status = "research-stage"
+runtime = "portable"
+outputs = ["variance ratio", "drive sensitivity", "surface and midplane figure", "diagnostics"]
+docs = "docs/physics/thermal.md"

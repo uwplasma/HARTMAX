@@ -164,6 +164,8 @@ __all__ = [
     "Trajectory",
     "advance",
     "at_walls",
+    "boundary_current_faces",
+    "component_conditions",
     "conjugate_grid",
     "courant_step",
     "duct_problem",
@@ -233,6 +235,45 @@ def velocity_condition(
     if condition.is_mixed:
         return condition.homogeneous()
     return condition if condition.is_periodic else _NO_SLIP
+
+
+def component_conditions(
+    problem: ChannelProblem, component: int
+) -> tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition]:
+    """Return the boundary conditions seen by velocity ``component`` along all three axes.
+
+    A free-slip wall end (``problem.slip[axis][side]``) is homogeneous Neumann for tangential
+    components and Dirichlet (impermeable) for the wall-normal component.
+    """
+    result = []
+    for axis in range(3):
+        base, pair = velocity_condition(problem.conditions, axis), problem.slip[axis]
+        if axis == component or base.is_periodic or problem.conditions[axis].is_mixed or not any(pair):
+            result.append(base)
+        else:
+            kinds = tuple(NEUMANN if s else DIRICHLET for s in pair)
+            result.append(BoundaryCondition(kinds[0], upper_kind=kinds[1] if kinds[0] != kinds[1] else None))
+    return tuple(result)
+
+
+def boundary_current_faces(
+    grid: Grid, axis: int | str, lower: float | jnp.ndarray = 0.0, upper: float | jnp.ndarray = 0.0
+) -> tuple[Field, Field, Field]:
+    """Return a 3-tuple of face fields carrying normal current ``lower`` and ``upper`` on the two ends of ``axis``.
+
+    Values are oriented along the positive coordinate axis (so downward current entering at the upper ``z`` face is
+    negative). Differentiable with respect to ``lower`` and ``upper``.
+    """
+    index, dtype = grid.axis_index(axis), jnp.result_type(float)
+    faces = []
+    for c in range(3):
+        data = jnp.zeros(grid.face_shape(c), dtype=dtype)
+        if c == index:
+            slab = (slice(None),) * index
+            data = data.at[slab + (0,)].set(jnp.asarray(lower, dtype=dtype))
+            data = data.at[slab + (-1,)].set(jnp.asarray(upper, dtype=dtype))
+        faces.append(Field(data, velocity_offset(c), grid))
+    return tuple(faces)
 
 
 @dataclass(frozen=True, eq=False)
@@ -449,6 +490,8 @@ class ChannelProblem:
     wall_layers: tuple = (None, None, None)
     solid_walls: tuple = ((None, None), (None, None), (None, None))
     magnetic_damping: str = "implicit"
+    slip: tuple = ((False, False), (False, False), (False, False))
+    electric_conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition] | None = None
     potential_walls: object = dataclasses.field(default=None, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -472,6 +515,7 @@ class ChannelProblem:
         self._freeze_wall_layers()
         self._check_open_axis()
         self._check_solid_walls()
+        self._check_slip_and_electric()
         field = self.magnetic_field
         if not isinstance(field, ImposedField):
             if len(field) != 3:
@@ -548,6 +592,33 @@ class ChannelProblem:
         if not float(self.conductivity):
             raise ValueError("solid walls carry current from a conducting fluid")
 
+    def _check_slip_and_electric(self) -> None:
+        slip = ((False, False),) * 3 if self.slip is None else self.slip
+        if len(slip) != 3 or any(len(pair) != 2 for pair in slip):
+            raise ValueError("slip needs one (lower, upper) boolean pair per axis")
+        slip = tuple((bool(pair[0]), bool(pair[1])) for pair in slip)
+        for axis, pair in enumerate(slip):
+            if any(pair) and (self.conditions[axis].is_periodic or self.conditions[axis].is_mixed):
+                raise ValueError(f"axis {axis} is periodic or inflow-outflow and takes no free-slip wall")
+        object.__setattr__(self, "slip", slip)
+        if self.electric_conditions is None:
+            return
+        if len(self.electric_conditions) != 3 or any(
+            not isinstance(c, BoundaryCondition) for c in self.electric_conditions
+        ):
+            raise ValueError("electric_conditions needs three BoundaryCondition entries")
+        if self.conducting_walls or self.has_solid_walls:
+            raise ValueError("electric_conditions takes no thin, resolved or solid walls beside it")
+        for axis, (ec, fc) in enumerate(zip(self.electric_conditions, self.conditions, strict=True)):
+            if ec.is_periodic != fc.is_periodic or not ec.is_homogeneous:
+                raise ValueError(f"axis {axis} electric_conditions must be homogeneous and match periodicity")
+        object.__setattr__(self, "electric_conditions", tuple(self.electric_conditions))
+
+    @property
+    def charge_conditions(self) -> tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition]:
+        """Conditions for the electric potential: :attr:`electric_conditions`, or :attr:`scalar_conditions`."""
+        return self.scalar_conditions if self.electric_conditions is None else self.electric_conditions
+
     @property
     def open_circuit_axes(self) -> tuple[int, ...]:
         """The periodic cross-stream axes along which ``u_x`` times the field drives a current: a Hartmann channel's.
@@ -557,7 +628,10 @@ class ChannelProblem:
         potential's gradient has zero mean on a periodic axis, so the potential is unchanged, and so is the charge.
         An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on.
         """
-        if self.open_axis is not None:
+        if self.open_axis is not None or (
+            self.electric_conditions is not None
+            and any(DIRICHLET in c.kinds for c in self.electric_conditions)
+        ):
             return ()
         field = self.magnetic_field
         peak = [np.max(np.abs(c)) for c in field.components] if isinstance(field, ImposedField) else field
@@ -668,13 +742,13 @@ class ChannelProblem:
         solve with float64 correction of :mod:`hartmax.poisson` for float64 states.
         A multi-stage ``scheme`` gets one tuple of components per stage, each at its implicit weight.
         """
-        conditions = tuple(velocity_condition(self.conditions, axis) for axis in range(3))
+        per_component = tuple(component_conditions(self, component) for component in range(3))
         stages = tuple(
             tuple(
                 fast_diagonal_helmholtz(
                     self.grid,
                     velocity_offset(component),
-                    conditions,
+                    per_component[component],
                     shift=1.0 + weight * float(self.dt) * self.implicit_damping_rates[component],
                     coefficient=weight * float(self.dt) * float(self.viscosity),
                     precision=self.precision,
@@ -709,6 +783,8 @@ class ChannelProblem:
         if self.potential_walls is not None:
             return self.potential_walls
         if not self.conducting_walls:
+            if self.electric_conditions is not None:
+                return _neumann_factorization(self.grid, self.charge_conditions, self.precision)
             if self.open_axis is None:
                 return self.factorization()
             return _neumann_factorization(self.grid, self.scalar_conditions, self.precision)
@@ -750,6 +826,9 @@ def face_currents(
     problem: ChannelProblem,
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
+    *,
+    magnetic_field: tuple[Field, Field, Field] | None = None,
+    boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> tuple[Field, tuple[Field, Field, Field], tuple[Field, Field, Field]]:
     """Inductionless Ohm's law, the one closure of the 3-D core: potential, face currents and imposed field.
 
@@ -761,15 +840,37 @@ def face_currents(
     traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
     inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
     net current through each section is zero. ``factorization`` is the potential solve of insulating and thin
-    walls; solid walls solve on their own extended grid and do not read it.
+    walls; solid walls solve on their own extended grid and do not read it. ``magnetic_field`` overrides the
+    imposed field in the trace, and ``boundary_current`` injects normal current across Neumann boundary faces.
     """
-    field, conductivities, emfs, motional = _motional(velocity, problem, field_scale)
+    field, conductivities, emfs, motional = _motional(velocity, problem, field_scale, magnetic_field)
+    charge = problem.charge_conditions
+    injected = (
+        None
+        if boundary_current is None
+        else tuple(_boundary_only(boundary_current[a], a, charge[a]) for a in range(3))
+    )
     if problem.has_solid_walls:
+        if injected is not None:
+            motional = tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
         return (*_solid_wall_currents(motional, problem), field)
     factorization = problem.factorization() if factorization is None else factorization
-    potential, walls = _solve_potential(divergence(motional), problem, factorization)
+    rhs = (
+        motional
+        if injected is None
+        else tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
+    )
+    potential, walls = _solve_potential(divergence(rhs), problem, factorization)
     currents = [
-        _closed_current(potential, walls[axis], conductivities[axis], emfs[axis], axis, problem)
+        _closed_current(
+            potential,
+            walls[axis],
+            conductivities[axis],
+            emfs[axis],
+            axis,
+            problem,
+            None if injected is None else injected[axis],
+        )
         for axis in range(3)
     ]
     for axis in problem.open_circuit_axes:
@@ -780,12 +881,23 @@ def face_currents(
     return potential, tuple(currents), field
 
 
-def _motional(velocity, problem: ChannelProblem, field_scale=1.0):
+def _boundary_only(current: Field, axis: int, condition: BoundaryCondition) -> Field:
+    """Keep only the boundary faces of ``current`` on Neumann ends of ``condition``."""
+    data = jnp.zeros_like(current.data)
+    if condition.is_periodic:
+        return current.replace_data(data)
+    slab = (slice(None),) * axis
+    for face, kind in zip((0, -1), condition.kinds, strict=True):
+        if kind == NEUMANN:
+            data = data.at[slab + (face,)].set(current.data[slab + (face,)])
+    return current.replace_data(data)
+
+
+def _motional(velocity, problem: ChannelProblem, field_scale=1.0, magnetic_field=None):
     """The imposed field, the face conductivities and electromotive forces, and the motional flux ``sigma u x B``."""
-    scalar = problem.scalar_conditions
-    field = tuple(
-        component.replace_data(field_scale * component.data) for component in _imposed_field(problem)
-    )
+    scalar, charge = problem.scalar_conditions, problem.charge_conditions
+    base = _imposed_field(problem) if magnetic_field is None else magnetic_field
+    field = tuple(component.replace_data(field_scale * component.data) for component in base)
     conductivities = [
         face_conductivity(_constant(problem, _attribute_value, "conductivity"), axis, scalar[axis])
         for axis in range(3)
@@ -795,7 +907,7 @@ def _motional(velocity, problem: ChannelProblem, field_scale=1.0):
         wall_insulated(
             conductivities[axis].replace_data(conductivities[axis].data * emfs[axis].data),
             axis,
-            scalar[axis],
+            charge[axis],
         )
         for axis in range(3)
     )
@@ -854,6 +966,9 @@ def electric_state(
     problem: ChannelProblem,
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
+    *,
+    magnetic_field: tuple[Field, Field, Field] | None = None,
+    boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> tuple[Field, tuple[Field, Field, Field]]:
     """Return the induced potential and the Lorentz force it carries, from :func:`face_currents`.
 
@@ -861,7 +976,14 @@ def electric_state(
     walls in a uniform field left the Stokes operator asymmetric by 1.1e-3 (Ha 20, 24 cells); without, round-off, and
     the flow rate moves by at most 2.2e-4 of itself on 24 and 48 cells.
     """
-    potential, currents, field = face_currents(velocity, problem, factorization, field_scale)
+    potential, currents, field = face_currents(
+        velocity,
+        problem,
+        factorization,
+        field_scale,
+        magnetic_field=magnetic_field,
+        boundary_current=boundary_current,
+    )
     return potential, _lorentz_from_currents(currents, field, problem)
 
 
@@ -870,7 +992,10 @@ def _lorentz_from_currents(
 ) -> tuple[Field, Field, Field]:
     """Return the cell-centred Lorentz force of :func:`face_currents`, a thin wall's half-cell current left out."""
     scalar = problem.scalar_conditions
-    closed = tuple(wall_insulated(current, axis, scalar[axis]) for axis, current in enumerate(currents))
+    if problem.conducting_walls or problem.has_solid_walls:
+        closed = tuple(wall_insulated(current, axis, scalar[axis]) for axis, current in enumerate(currents))
+    else:
+        closed = currents
     return lorentz_force(closed, field, scalar)
 
 
@@ -889,11 +1014,19 @@ def face_lorentz_force(
 
 
 def _closed_current(
-    potential: Field, wall: Field | None, conductivity: Field, emf: Field, axis: int, problem: ChannelProblem
+    potential: Field,
+    wall: Field | None,
+    conductivity: Field,
+    emf: Field,
+    axis: int,
+    problem: ChannelProblem,
+    injected: Field | None = None,
 ) -> Field:
-    """Ohm's law inside, and the half-cell current into a thin conducting wall on its wall faces."""
-    scalar = problem.scalar_conditions
-    ohmic = wall_insulated(face_current(potential, conductivity, emf, axis, scalar[axis]), axis, scalar[axis])
+    """Ohm's law inside, plus any prescribed Neumann current or thin-wall sheet current on boundary faces."""
+    charge = problem.charge_conditions
+    ohmic = wall_insulated(face_current(potential, conductivity, emf, axis, charge[axis]), axis, charge[axis])
+    if injected is not None:
+        ohmic = ohmic.replace_data(ohmic.data + injected.data)
     if wall is None:
         return ohmic
     return ohmic.replace_data(ohmic.data + thin_wall_current(potential, wall, conductivity, axis).data)
@@ -910,7 +1043,7 @@ def _solve_potential(
     """
     scaled = source.replace_data(host_scalar(problem, _resistivity) * source.data)
     if not problem.conducting_walls:
-        if problem.open_axis is not None:
+        if problem.open_axis is not None or problem.electric_conditions is not None:
             factorization = bound(problem, _potential_factorization)
         return factorization.solve(scaled), (None, None, None)
     return bound(problem, _potential_factorization).solve_with_walls(scaled)
@@ -1037,6 +1170,9 @@ def step(
     force: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
     time: float = 0.0,
     pressure: Field | None = None,
+    *,
+    magnetic_field: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
+    boundary_current: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
 ) -> tuple[tuple[Field, Field, Field], Field, Field]:
     """Advance one step of ``scheme`` and return velocity, pressure and potential.
 
@@ -1046,10 +1182,34 @@ def step(
     on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
     ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
     """
-    return _step(velocity, problem, factorization, viscous, scheme, force, time, pressure)[:3]
+    return _step(
+        velocity,
+        problem,
+        factorization,
+        viscous,
+        scheme,
+        force,
+        time,
+        pressure,
+        magnetic_field=magnetic_field,
+        boundary_current=boundary_current,
+    )[:3]
 
 
-def _step(velocity, problem, factorization, viscous, scheme, force, time, pressure=None, dynamic=None):
+def _step(
+    velocity,
+    problem,
+    factorization,
+    viscous,
+    scheme,
+    force,
+    time,
+    pressure=None,
+    dynamic=None,
+    *,
+    magnetic_field=None,
+    boundary_current=None,
+):
     """:func:`step` with ``dynamic = (dt, field_scale, lift)``, any of which may be traced, for a marched duct."""
     if (dynamic is None or dynamic[2] is None) and problem.open_axis is not None:
         raise NotImplementedError(
@@ -1060,7 +1220,12 @@ def _step(velocity, problem, factorization, viscous, scheme, force, time, pressu
     carried, solves = None, []
     for k, weights in enumerate(zip(scheme.explicit, scheme.carried, scheme.implicit, strict=True)):
         potential, current = electric_state(
-            velocity, problem, factorization, 1.0 if dynamic is None else dynamic[1]
+            velocity,
+            problem,
+            factorization,
+            1.0 if dynamic is None else dynamic[1],
+            magnetic_field=None if magnetic_field is None else magnetic_field(time),
+            boundary_current=None if boundary_current is None else boundary_current(time),
         )
         velocity, pressure, info, carried = _advance_momentum(
             velocity,
@@ -1211,15 +1376,15 @@ def _advance_momentum(
     inverse, gradient, constrained, solve = build(
         grid, problem.conditions, scalar, shifts, coefficient, viscous
     )
-    velocity_conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
+    per_component = tuple(component_conditions(problem, axis) for axis in range(3))
     transport = (
         None
         if problem.advection == "off"
-        else momentum_advection(velocity, velocity_conditions, limited=problem.advection == "limited")
+        else momentum_advection(velocity, per_component, limited=problem.advection == "limited")
     )
     # The zero-mean-current field leaves the mean of u_x undamped: implicitly too.
     if problem.open_circuit_axes:
-        undamped = _undamped_mean(inverse[0], implicit * dt * rates[0], velocity[0], velocity_conditions[0])
+        undamped = _undamped_mean(inverse[0], implicit * dt * rates[0], velocity[0], per_component[0][0])
         inverse = (undamped, *inverse[1:])
     predicted, rate = [], []
     for axis, field in enumerate(velocity):
@@ -1228,8 +1393,8 @@ def _advance_momentum(
             force = force + extra_force[axis].data
         damping = rates[axis] * field.data
         if axis == 0 and problem.open_circuit_axes:
-            damping = damping - rates[0] * _face_mean(field.data, field, velocity_conditions[0])
-        viscous_term = problem.viscosity * staggered_laplacian(field, velocity_conditions).data
+            damping = damping - rates[0] * _face_mean(field.data, field, per_component[0][0])
+        viscous_term = problem.viscosity * staggered_laplacian(field, per_component[axis]).data
         now = force / problem.density - (0.0 if transport is None else transport[axis].data) + damping
         now = now + (viscous_term if viscous is None else 0.0)
         old = -damping + (0.0 if viscous is None else viscous_term)
@@ -1242,7 +1407,7 @@ def _advance_momentum(
             carry = lift[axis]
             lifted = -rates[axis] * carry.data
             if viscous is not None:
-                lifted = lifted + problem.viscosity * staggered_laplacian(carry, velocity_conditions).data
+                lifted = lifted + problem.viscosity * staggered_laplacian(carry, per_component[axis]).data
             right = field.data - carry.data + dt * (change + implicit * lifted)
         if outlet_pressure is not None and axis == problem.open_axis:
             outlet = (slice(None),) * axis + (-1,)
@@ -1616,27 +1781,32 @@ def energy_budget(
     """Return the mechanical power balance of one state."""
     factorization = problem.factorization() if factorization is None else factorization
     scalar = problem.scalar_conditions
-    conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
+    per_component = tuple(component_conditions(problem, axis) for axis in range(3))
     potential, currents, field = face_currents(velocity, problem, factorization)
     force = _lorentz_from_currents(currents, field, problem)
     density = float(problem.density)
     drive = sum(
         float(problem.forcing[axis])
         * face_inner_product(
-            component, component.replace_data(jnp.ones_like(component.data)), axis, conditions[axis]
+            component, component.replace_data(jnp.ones_like(component.data)), axis, per_component[axis][axis]
         )
         for axis, component in enumerate(velocity)
     )
     body = face_lorentz_force(force, problem)
     lorentz = sum(
-        face_inner_product(component, body[axis], axis, conditions[axis])
+        face_inner_product(component, body[axis], axis, per_component[axis][axis])
         for axis, component in enumerate(velocity)
     )
     viscous = (
         -density
         * float(problem.viscosity)
         * sum(
-            face_inner_product(component, staggered_laplacian(component, conditions), axis, conditions[axis])
+            face_inner_product(
+                component,
+                staggered_laplacian(component, per_component[axis]),
+                axis,
+                per_component[axis][axis],
+            )
             for axis, component in enumerate(velocity)
         )
     )

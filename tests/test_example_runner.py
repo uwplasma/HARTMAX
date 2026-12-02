@@ -86,3 +86,14 @@ def test_open_duct_inertia_example_reports_a_small_positive_share(tmp_path: Path
     shares = [row["inertial_share_percent"] for row in summary["rows"]]
     assert all(0.0 < share < 10.0 for share in shares) and shares == sorted(shares)
     assert all(row["relative_residual"] <= 1e-9 and row["status"] == 0 for row in summary["rows"])
+
+
+def test_crucible_pool_example_mixes_solute_and_differentiates_drive(tmp_path: Path):
+    script = Path(__file__).resolve().parents[1] / "examples/crucible_pool_example.py"
+    subprocess.run([sys.executable, script], cwd=tmp_path, timeout=90, check=True)
+    summary_path = next((tmp_path / "artifacts").rglob("crucible_pool_summary.json"))
+    summary = json.loads(summary_path.read_text())
+    assert 0.0 < summary["rotating_variance_ratio"] < 1.0
+    assert summary["max_charge_residual"] < 1e-12 and summary["max_mass_residual"] < 1e-12
+    assert isinstance(summary["d_variance_ratio_d_amplitude"], float)
+    assert (summary_path.parent / summary["plot"]).is_file()

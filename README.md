@@ -50,8 +50,11 @@ answer against the exact profile.
   without inertia (`method="auto"` picks Newton or marching the Runge-Kutta step).
 - **Runs in time,** by `Solver(method="euler" | "rk3", dt=, steps=)`. An `Output` writes records, ParaView files and
   a summary, and a later run restarts from them bit for bit.
-- **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
+- **Heat transfer,** with conduction through solid walls, Joule heat, Boussinesq buoyancy, free-surface Marangoni
+  thermocapillary shear, surface-injected electric currents, and passive-scalar mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
+
+![Thermocapillary slot braking, crucible flow and solute homogenization](docs/_static/thermal_marangoni.webp)
 
 ## Validation
 
@@ -70,6 +73,7 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
+| `python examples/crucible_pool_example.py` | Marangoni shear, rotating arc current and solute mixing |
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and

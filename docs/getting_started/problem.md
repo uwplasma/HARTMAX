@@ -40,7 +40,7 @@ result reports:
 | Field | Meaning |
 |---|---|
 | `grid` | A `hartmax.grid.Grid`; an axis is `hartmax.grid.axis(cells, lower, upper)` with `beta=` (tanh), `ratio=` (geometric), `layer_thickness=` (wall-resolving) or `blend=` (the sine blend of Krasnov, Zikanov and Boeck, `z = a sin(pi xi/2) + (1 - a) xi`). |
-| `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
+| `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=, slip=, grounded=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
 | `B` | From `hartmax.fields`: `Uniform(bx, by, bz)`, `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
 | `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
