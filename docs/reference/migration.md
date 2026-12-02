@@ -5,8 +5,9 @@ LMhdX is HARTMAX from 2.0. The 1.x releases stay on PyPI as `lmhdx`; 2.0 and lat
 `lmhdx.record` files written by a 2.0 development version are still read.
 
 Every 1.x entry point below is removed in 2.0 (1.12 and the releases before 2.0 warn). The numbers do not change: each
-replacement reaches the same kernel, and `tests/test_problem.py` pins the duct, Hunt and fringe presets against
-the older constructors bit for bit.
+replacement reaches the same kernel. The kernel constructors `hartmax.core3d.duct_problem` and
+`hartmax.axial.fringe_duct` are the presets `duct` and `fringe_duct` passed through `channel_kernel`, so both build
+the same object.
 
 | 1.x | 2.0 |
 |---|---|

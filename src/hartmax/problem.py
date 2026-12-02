@@ -10,7 +10,8 @@ traced.
 
 :func:`hartmax.solve` translates a problem to :class:`~hartmax.core3d.ChannelProblem`,
 :class:`~hartmax.thermal.ThermalProblem`, :class:`~hartmax.pipe.PipeProblem` or
-:class:`~hartmax.q2d.Q2DProblem`; the presets return the grids and fields of the kernel constructors.
+:class:`~hartmax.q2d.Q2DProblem`. The kernel constructors :func:`hartmax.core3d.duct_problem` and
+:func:`hartmax.axial.fringe_duct` are the presets :func:`duct` and :func:`fringe_duct` passed through :func:`channel_kernel`.
 """
 
 from __future__ import annotations
@@ -460,7 +461,13 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
 
 
 def _cross_section(ha: float, cells: int, cells_in_layer: int):
-    """The y and z faces of the unit-half-width section, resolving the Hartmann (``1/Ha``) and side (``1/sqrt(Ha)``) layers."""
+    """The y and z faces of the unit-half-width section, resolving the Hartmann (``1/Ha``) and side (``1/sqrt(Ha)``) layers.
+
+    A layer as thick as the half-width (``Ha <= 1``) is no layer, and its axis is uniform; a layer is spanned with
+    the gentlest stretching that reaches it (``max_ratio=None``), not the finest available.
+    """
+    if ha < 0.0:
+        raise ValueError("ha must not be negative")
     layers = (1.0 / ha, 1.0 / sqrt(ha)) if ha else (np.inf, np.inf)
     wall = dict(cells_in_layer=cells_in_layer, max_ratio=None)
     return [axis(cells, -1.0, 1.0, **(wall | {"layer_thickness": t} if t < 1.0 else {})) for t in layers]
@@ -485,8 +492,6 @@ def duct(
     :class:`Problem` field is a keyword.
     """
     ha = float(ha)
-    if ha < 0.0:
-        raise ValueError("ha must not be negative")
     y, z = _cross_section(ha, cells, cells_in_layer)
     nu = fields.get("density", 1.0) * fields.get("viscosity", 1.0) / fields.get("conductivity", 1.0)
     bc = {"y": Wall(wall_conductance), "z": "wall"} | (walls or {})
@@ -614,6 +619,7 @@ def fringe_duct(
     conductance is on all four walls; ``flow_rate`` 4 is a unit mean velocity.
     """
     y, z = _cross_section(float(ha), cells, cells_in_layer)
+    # Uniform from 2 x0 upstream of the centre, which holds TM-228's window [-6, 2], through the ramp.
     window = (-half_length - min(half_length, upstream), half_length)
     x = axial_faces(-half_length - upstream, half_length + downstream, window, spacing, growth)
     return Problem(

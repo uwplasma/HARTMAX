@@ -37,9 +37,9 @@ from `hartmax.units`. The energy budget is in `hartmax.core3d` and the analytica
 an inlet and an outlet is solved by `hartmax.axial.solve_open_duct`. A pipe with an inlet and an outlet on the polar grid
 (`fringe_pipe` of `validation/open_pipe.py`) is solved in the Stokes limit by `solve_open_pipe` there.
 
-`duct_problem(hartmann=..., cells=..., wall_conductance=...)` builds a square
-insulating or Hunt duct with meshes that resolve the layers that exist -- `a/Ha`
-against the walls normal to the field, `a/sqrt(Ha)` against the others -- and
+`duct_problem(hartmann=..., cells=..., wall_conductance=...)` is the `ChannelProblem` of the
+preset `duct`: a square insulating or Hunt duct with meshes that resolve the layers that exist --
+`a/Ha` against the walls normal to the field, `a/sqrt(Ha)` against the others -- and
 `solve_steady_state` finds its steady state as a differentiable root. `advance`
 runs the same physics as one compiled trajectory when the transient is what is
 wanted. The kernel result types expose `converged`, `status`, `steps`,

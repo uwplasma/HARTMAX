@@ -1,8 +1,9 @@
-"""The 2.0 facade (plan H4.1): Problem, the presets and solve agree with the kernels they wrap.
+"""The 2.0 interface (plan H4.1): Problem, the presets and solve agree with the kernels they wrap.
 
-Every equivalence test builds the case twice, once through the older entry point and once
-through ``Problem``, and compares the arrays bit for bit. The derivative tests differentiate
-the leaves of a ``Problem`` with Taylor remainders, central differences and the JVP/VJP pairing.
+The kernel constructors ``duct_problem`` and ``axial.fringe_duct`` are the presets through ``channel_kernel``, so
+one cheap check pins that each pair builds the same object. The run tests compare ``solve`` on a ``Problem`` with the
+kernel run it dispatches to, bit for bit. The derivative tests differentiate the leaves of a ``Problem`` with Taylor
+remainders, central differences and the JVP/VJP pairing.
 """
 
 import dataclasses
@@ -18,12 +19,11 @@ import pytest
 
 import hartmax
 from hartmax import Problem, Solver, duct
-from hartmax.axial import fringe_duct as old_fringe_duct
-from hartmax.axial import pressure_drop, solve_open_duct
+from hartmax.axial import fringe_duct as kernel_fringe_duct
 from hartmax.core3d import ChannelProblem, advance, duct_problem
 from hartmax.fields import Fringe, Func, Table, Uniform
 from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
-from hartmax.pipe import pipe_problem, solve_pipe
+from hartmax.pipe import pipe_problem
 from hartmax.problem import (
     _BKZ_DOMAINS,
     Open,
@@ -110,30 +110,45 @@ def test_the_kzb_blend_reproduces_the_published_wall_cells():
     assert np.allclose(axis(8, 0.0, 2.0, blend=1e-12), uniform_faces(8, 0.0, 2.0), atol=1e-9)
 
 
-@pytest.mark.parametrize("conductance", [0.0, 0.05])
-def test_the_duct_preset_is_the_older_duct_bit_for_bit(conductance):
-    new = duct(20, 32, wall_conductance=conductance)
-    old = duct_problem(hartmann=20.0, cells=32, wall_conductance=conductance)
-    assert all(np.array_equal(a, b) for a, b in zip(new.grid.faces, old.grid.faces))
-    found, expected = hartmax.solve(new), hartmax.solve(old)
-    assert _same(
-        (found.velocity, found.pressure, found.potential),
-        (expected.velocity, expected.pressure, expected.potential),
+_SMALL_FRINGE = dict(
+    wall_conductance=0.02,
+    half_length=1.0,
+    upstream=2.0,
+    downstream=2.0,
+    spacing=1.0,
+    cells=8,
+    cells_in_layer=2,
+)
+
+
+def test_the_kernel_constructors_build_the_objects_of_the_presets():
+    """``duct_problem`` and ``axial.fringe_duct`` are the presets through ``channel_kernel``; ``pipe_problem``
+    shares ``pipe_grid``. A layer as thick as the half-width (Ha <= 1) is no layer: that axis is uniform."""
+    fields = dataclasses.astuple
+    for ha, conductance in ((20.0, 0.05), (0.5, 0.0), (1.0, 0.0)):
+        kernel = duct_problem(hartmann=ha, cells=12, cells_in_layer=2, wall_conductance=conductance)
+        preset = channel_kernel(duct(ha, 12, cells_in_layer=2, wall_conductance=conductance))[0]
+        assert _same(fields(kernel), fields(preset))
+        if ha <= 1.0:
+            for faces in kernel.grid.faces[1:]:
+                np.testing.assert_allclose(faces, uniform_faces(12, -1.0, 1.0), rtol=0, atol=1e-15)
+    kernel = kernel_fringe_duct(hartmann=10.0, **_SMALL_FRINGE)
+    assert _same(fields(kernel), fields(channel_kernel(fringe_duct(10.0, **_SMALL_FRINGE))[0]))
+    preset, kernel = (
+        pipe(10, 16, 24, wall_conductance=0.02),
+        pipe_problem(hartmann=10, radial=16, azimuthal=24, wall_conductance=0.02),
     )
-    assert found.pressure_gradient == 1.0
-    assert float(found.residual) == float(expected.residual_norm)
+    assert _same(preset.grid.faces, kernel.grid.faces) and preset.grid.geometry == kernel.grid.geometry
+    assert (preset.B.strength, preset.bc[0].conductance, preset.forcing[2]) == (
+        kernel.hartmann,
+        kernel.wall_conductance,
+        kernel.forcing,
+    )
+    with pytest.raises(NotImplementedError, match="Stokes"):
+        hartmax.solve(preset.replace(advection="central"), Solver(method="newton"))
 
 
-@pytest.mark.parametrize("ha", [0.5, 1.0])
-def test_a_duct_below_hartmann_one_has_no_layer_to_resolve(ha):
-    """A layer as thick as the half-width is no layer: both constructors give the uniform mesh."""
-    faces = duct_problem(hartmann=ha, cells=12).grid.faces[1:]
-    for found, preset in zip(faces, duct(ha, 12).grid.faces[1:], strict=True):
-        np.testing.assert_allclose(found, uniform_faces(12, -1.0, 1.0), rtol=0, atol=1e-15)
-        np.testing.assert_array_equal(found, preset)
-
-
-def test_resolved_walls_are_the_older_wall_layers():
+def test_resolved_walls_are_the_kernel_wall_layers():
     new = duct(
         10,
         32,
@@ -168,44 +183,6 @@ def test_a_flow_rate_sets_the_drive_of_the_stokes_duct_exactly():
         hartmax.solve(duct(20, 32, flow_rate=4.0, advection="central"))
 
 
-_SMALL_FRINGE = dict(
-    wall_conductance=0.02,
-    half_length=1.0,
-    upstream=2.0,
-    downstream=2.0,
-    spacing=1.0,
-    cells=8,
-    cells_in_layer=2,
-)
-
-
-def test_the_fringe_duct_preset_is_the_older_open_duct_bit_for_bit():
-    found = hartmax.solve(fringe_duct(10.0, **_SMALL_FRINGE))
-    expected = solve_open_duct(old_fringe_duct(hartmann=10.0, **_SMALL_FRINGE))
-    assert _same(
-        (found.velocity, found.pressure, found.potential, found.fields["currents"]),
-        (expected.velocity, expected.pressure, expected.potential, expected.currents),
-    )
-    assert float(found.pressure_drop(-1.0, 1.0)) == float(pressure_drop(expected.pressure, -1.0, 1.0))
-    assert float(found.flow_rate) == pytest.approx(4.0, rel=1e-8)
-
-
-def test_the_fringe_duct_gradient_is_the_older_field_scale_derivative():
-    new, old = fringe_duct(10.0, **_SMALL_FRINGE), old_fringe_duct(hartmann=10.0, **_SMALL_FRINGE)
-
-    def old_drop(scale):
-        return pressure_drop(solve_open_duct(old, field_scale=scale).pressure, -1.0, 1.0)
-
-    # The leaf is the amplitude: d drop / d strength is the kernel's d / d field_scale over the strength.
-    gradient = jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(new)
-    assert float(gradient.B.strength) == pytest.approx(float(jax.grad(old_drop)(1.0)) / 10.0, rel=1e-10)
-    # The Stokes solution is linear in the flow rate, so its derivative is the drop over the rate.
-    drop = float(hartmax.solve(new).pressure_drop(-1.0, 1.0))
-    assert float(gradient.flow_rate) == pytest.approx(drop / 4.0, rel=1e-8)
-    with pytest.raises(NotImplementedError, match="flow rate"):
-        jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(new.replace(advection="central"))
-
-
 def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature():
     from hartmax.problem import channel_kernel, thermal_kernel
 
@@ -231,22 +208,7 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
         thermal_kernel(problem.replace(thermal=Thermal(1.0, 0.5, 0.0)), kernel)
 
 
-def test_the_pipe_preset_is_the_older_pipe_bit_for_bit():
-    found, (velocity, potential) = (
-        hartmax.solve(pipe(10, 16, 24)),
-        solve_pipe(pipe_problem(hartmann=10, radial=16, azimuthal=24)),
-    )
-    assert np.array_equal(found.velocity[0].data, velocity.data) and np.array_equal(
-        found.potential.data, potential.data
-    )
-    assert 0.0 < found.flow_rate < 1.0
-    with pytest.raises(NotImplementedError, match="Stokes"):
-        hartmax.solve(
-            pipe(10, 16, 24, wall_conductance=0.02).replace(advection="central"), Solver(method="newton")
-        )
-
-
-def test_the_q2d_preset_is_the_older_q2d_bit_for_bit_and_differentiates_in_its_coefficients():
+def test_the_q2d_preset_is_the_kernel_q2d_bit_for_bit_and_differentiates_in_its_coefficients():
     problem = q2d(shape=(16, 16))
     found = hartmax.solve(problem, Solver(dt=0.01, steps=20))
     expected = solve_q2d(make_q2d_case(shape=(16, 16), dt=0.01, steps=20))
@@ -312,7 +274,7 @@ def _heated_duct():
     return new, flow, heated
 
 
-def test_the_heated_duct_run_is_the_older_thermal_run_bit_for_bit():
+def test_the_heated_duct_run_is_the_kernel_thermal_run_bit_for_bit():
     new, flow, heated = _heated_duct()
     found = hartmax.solve(new, Solver(dt=2.0e-3, steps=40))
     state = initial_thermal_state(heated, 0.0)
@@ -356,7 +318,7 @@ def test_the_heated_duct_run_is_the_older_thermal_run_bit_for_bit():
         jax.grad(lambda q: jnp.sum(hartmax.solve(q, solver).temperature.data))(new)
 
 
-def test_the_unsteady_duct_is_the_older_projection_run_bit_for_bit(tmp_path):
+def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
     problem = duct(5, 12, cells_in_layer=3)
     run = hartmax.solve(problem, Solver(dt=0.01, steps=8))
     kernel = ChannelProblem(
@@ -860,12 +822,27 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
             lambda c: _drive(_hunt(Wall(c)).replace(bc=("periodic", Sides(Wall(c), Wall(2.0 * c)), "wall")))
         )(0.05)
     # An open duct and an unsteady run take the primal; their derivative in a wall number is NaN, not a silent zero.
-    small = dict(_SMALL_FRINGE) | dict(wall_conductance=0.02)
-    fringe = fringe_duct(10.0, **small)
+    fringe = fringe_duct(10.0, **_SMALL_FRINGE)
     gradient = jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe)
-    assert np.isnan(float(gradient.bc[1].conductance)) and np.isfinite(float(gradient.flow_rate))
+    solved = hartmax.solve(fringe)
+    drop = float(solved.pressure_drop(-1.0, 1.0))
+    assert np.isnan(float(gradient.bc[1].conductance)) and float(solved.flow_rate) == pytest.approx(
+        4.0, rel=1e-8
+    )
     exact = hartmax.solve(fringe.replace(bc=(Open(), Wall(jnp.asarray(0.02)), Wall(0.02))))
-    assert float(exact.pressure_drop(-1.0, 1.0)) == float(hartmax.solve(fringe).pressure_drop(-1.0, 1.0))
+    assert float(exact.pressure_drop(-1.0, 1.0)) == drop
+    # The Stokes solution is linear in the flow rate, so its derivative is the drop over the rate.
+    assert float(gradient.flow_rate) == pytest.approx(drop / 4.0, rel=1e-8)
+    # The inlet profile is solved at the primal field and held, so d drop / d strength is the held-inlet duct's.
+    held = fringe.replace(
+        bc=(Open(np.asarray(channel_kernel(fringe)[0].conditions[0].lower)), *fringe.bc[1:])
+    )
+    drops = [
+        hartmax.solve(held.replace(B=Fringe(10.0 + h, 1.0))).pressure_drop(-1.0, 1.0) for h in (1e-3, -1e-3)
+    ]
+    assert float(gradient.B.strength) == pytest.approx(float(drops[0] - drops[1]) / 2e-3, rel=1e-8)
+    with pytest.raises(NotImplementedError, match="flow rate"):
+        jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe.replace(advection="central"))
 
 
 def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_refuses_cfl():
