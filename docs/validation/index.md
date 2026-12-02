@@ -111,6 +111,39 @@ the project has withdrawn the 10x float64 target on an A4000. Two GPUs give the 
 solve, with no speed-up yet. `python scripts/run_benchmarks.py` reproduces the table, and the results are in
 `benchmarks/results`.
 
+The table above is one Euler step of a duct started from rest. On an Apple M3 Max (14 cores, float64,
+`precision="state"`, JAX 0.12.1, 2026-12-01, host load 6–19 from other jobs, so upper bounds) the same benchmark
+takes 121 ms per step at 64³ and 1.54 s at 128³ (0.46 and 0.73 µs per cell).
+
+**The RK3 channel step** costs far more than that benchmark. Each of its three stages solves the exact Schur system
+$-DH^{-1}G$ by conjugate gradients to $10^{-13}$, and every iteration applies the three viscous Helmholtz inverses.
+Measured on 2026-12-01 in float64, median of five warm runs after the compile, ms per step (µs per cell):
+
+| RK3 channel step | 32³ | 64³ | 96³ | 128³ |
+|---|---|---|---|---|
+| Hartmann channel (R 500, Ha 20), M3 Max, `state` | 32 (0.98) | 196–247 (0.75–0.94) | 720–766 (0.81–0.87) | – |
+| Spanwise-field channel (Re 6667, Ha 30), M3 Max, `state` | 38–89 (1.1–2.7) | 183–288 (0.70–1.10) | 739–858 (0.84–0.97) | – |
+| Hartmann channel, one RTX A4000, `state` | – | 68.7 (0.26) | – | 1132 (0.54) |
+| Hartmann channel, one RTX A4000, `mixed` | – | 35.4 (0.14) | – | 416 (0.20) |
+
+The host load was 5–25 during the CPU rows; the A4000 had no other job on it. The spanwise channel on the A4000
+matches the Hartmann rows (70.9 and 1136 ms with `state`). A step takes 13–17 Schur iterations over its three stages
+(4–6 per stage), so about 60 Helmholtz solves at 64³, each three dense eigenbasis contractions there and back. At 64³
+on the CPU, one Helmholtz solve takes 1.9–2.7 ms, one Poisson solve 2.2–2.4 ms, a projection 3.0–4.1 ms, the
+potential with its Lorentz force 7.6 ms and the transport 1.9–2.7 ms. The Helmholtz solves take about 60 % of the step
+(two thirds of them inside the Schur iterations), the Schur preconditioner and the potential about 25 %, and the
+transport and the field algebra the rest. The dense contractions cost $O(n^4)$ on $n^3$ cells, so the cost per cell
+grows with the cells per side. The pressure projection is not the cost.
+
+For comparison, published double-precision RK3 codes for channel flow, on CPUs and with explicit diffusion, take
+1.3–2.4 µs of core time per cell per step: CaNS at 6.8×10⁸ cells on 2048 cores (Costa et al. 2021,
+[doi:10.1016/j.camwa.2020.01.002](https://doi.org/10.1016/j.camwa.2020.01.002), Table 1; the code is Costa 2018,
+[doi:10.1016/j.camwa.2018.07.034](https://doi.org/10.1016/j.camwa.2018.07.034)), and AFiD at 2048³ on 768–1024
+cores (Zhu et al. 2018, [doi:10.1016/j.cpc.2018.03.026](https://doi.org/10.1016/j.cpc.2018.03.026), Table 1). Implicit
+diffusion makes the CaNS step 2.8 times slower on GPUs, which puts an implicit FFT step near 4–7 µs of core time. The
+M3 Max step at 0.7–0.95 µs per cell, spread over 10 performance cores, is 7–10 µs of core time, also with an
+electric-potential solve in every stage: within a factor of two of the implicit estimate, on a loaded host.
+
 (smolentsev-table-i)=
 ## Smolentsev et al. 2015 Table I on the staggered core (plan step 1.13)
 
