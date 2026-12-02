@@ -105,28 +105,30 @@ def test_kzb_2012_table_2_laminar_columns(ha):
     assert limits["ReTauHa"] == pytest.approx(np.sqrt(1e5 * ha * limits["Ucl"]), rel=1e-3)
 
 
-@pytest.mark.parametrize("ha, expected", [(300, 31.662), (500, 52.106), (1000, 102.88)])
+@pytest.mark.parametrize("ha, expected", [(300, 31.65782), (500, 52.08406), (1000, 102.86971)])
 def test_shercliff_pressure_gradient_of_ni_2007(ha, expected):
-    """Ni et al. 2007, Parts I-III: dp/dx of the insulating duct at Re 10, flow rate 4 (plan T2, 0.3 %)."""
+    """Ni et al. 2007 I-III, plan T2: Shercliff's series at Re 10, flow rate 4; 127 cells are 1.6-1.9e-3 low.
+    Ni's printed 31.662 / 52.106 / 102.88 are 1.0e-4 to 4.2e-4 above the series."""
     found = hartmax.solve(_duct(ha, 127, viscosity=0.1))
-    assert float(found.pressure_gradient) == pytest.approx(expected, rel=3e-3)
+    assert float(found.pressure_gradient) == pytest.approx(expected, rel=2e-3)
     assert float(found.flow_rate) == pytest.approx(4.0, rel=1e-12)
 
 
 @pytest.mark.parametrize(
-    "ha, conductance, expected", [(300, 0.05, 374.897), (300, 0.1, 585.4302), (500, 0.05, 953.14475)]
+    "ha, conductance, expected", [(300, 0.05, 374.95663), (300, 0.1, 585.71789), (500, 0.05, 953.50434)]
 )
 def test_hunt_pressure_gradient_of_ni_2007(ha, conductance, expected):
-    """Ni et al. 2007: dp/dx of Hunt's duct with conducting Hartmann walls at Re 10 (plan T3, 0.1 %)."""
+    """Ni et al. 2007, plan T3: Hunt's series at Re 10; 127 cells are 5.8e-4 to 7.9e-4 low.
+    Ni's printed 374.897 / 585.4302 / 953.14475 are 1.6e-4 to 4.9e-4 below the series."""
     found = hartmax.solve(_duct(ha, 127, conductance=conductance, viscosity=0.1))
     assert float(found.pressure_gradient) == pytest.approx(expected, rel=1e-3)
 
 
 def test_the_inertia_free_pressure_gradient_scales_with_the_inverse_reynolds_number():
-    """Ni et al. 2007 Tables 3-4: Hunt, Ha 300, c 0.05, dp/dx 374.897 / 37.490 / 7.498 / 3.749 at Re 10-1000."""
-    for reynolds, expected in ((10, 374.897), (100, 37.490), (500, 7.498), (1000, 3.749)):
+    """Ni et al. 2007 Tables 3-4: Hunt, Ha 300, c 0.05 at Re 10-1000; Hunt's series gives Re dp/dx = 3749.5663."""
+    for reynolds in (10, 100, 500, 1000):
         found = hartmax.solve(_duct(300, 127, conductance=0.05, viscosity=1.0 / reynolds))
-        assert float(found.pressure_gradient) == pytest.approx(expected, rel=1e-3)
+        assert reynolds * float(found.pressure_gradient) == pytest.approx(3749.5663, rel=1e-3)
 
 
 @pytest.mark.parametrize("ha, f_exact, f_dns", [(17, 1.5243e-2, 1.531e-2), (20, 1.7397e-2, 1.747e-2)])

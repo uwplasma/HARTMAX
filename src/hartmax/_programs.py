@@ -65,7 +65,7 @@ def shape_program(function, *arguments):
     Tracing leaves every array the solve closes over -- the grid's metric, the
     field, the factorizations -- as a constant of the program. Embedded, a new
     Hartmann number, field or conductance on the same mesh is a new program and
-    compiles again, 4-5 s on a 48-cell duct. Here the constants are packed into
+    compiles again. Here the constants are packed into
     one device buffer per dtype, which the program takes as an argument, and the
     executable is looked up by a hash of the lowered program, so two problems
     whose programs differ only in those arrays share it, in the process and, as
@@ -389,11 +389,10 @@ def enable_compilation_cache(
     With ``share_across_values`` the arrays a solve closes over (the field, the
     factorizations) are passed to the compiled program as arguments rather than
     embedded in it, where the installed JAX supports it, so a new Hartmann
-    number or field on the same mesh reuses the cached executable: on an RTX
-    A4000 a new Hartmann number then compiled in 0.45 s against 4.4 s. The
-    arguments are handed over on every call, which slowed a warm 48-cell solve
-    from 6.0 to 8–10 ms on a CPU, so it suits sweeps over new problems rather
-    than loops that reuse one compiled function; the default keeps them embedded.
+    number or field on the same mesh reuses the cached executable instead of
+    compiling again. The arguments are handed over on every call, which slows a
+    warm solve, so it suits sweeps over new problems rather than loops that
+    reuse one compiled function; the default keeps them embedded.
     """
 
     target = Path(cache_dir or (Path.home() / ".cache" / "hartmax" / "jax_compilation"))
