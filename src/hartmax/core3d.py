@@ -760,7 +760,8 @@ def face_currents(
     current included (it heats, it exerts no force); the field at cell centres, scaled by ``field_scale`` (may be
     traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
     inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
-    net current through each section is zero.
+    net current through each section is zero. ``factorization`` is the potential solve of insulating and thin
+    walls; solid walls solve on their own extended grid and do not read it.
     """
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale)
     if problem.has_solid_walls:
