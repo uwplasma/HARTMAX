@@ -37,6 +37,7 @@ linkcheck_ignore = [
     r"https://doi\.org/10\.1073/pnas\.2101784118",
     r"https://doi\.org/10\.1080/01495728408961817",
     r"https://doi\.org/10\.3390/fluids6030110",
+    r"https://doi\.org/10\.1137/19M1260372",
 ]
 
 # GitHub renders a Markdown heading's anchor as "user-content-<slug>", so the checker cannot find the anchor
