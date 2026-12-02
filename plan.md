@@ -54,6 +54,12 @@ surfaces, magnetic induction (Rm ≪ 1 stays), 3-D turbulent heat transfer.
 
 ## 2. State
 
+### State at e54b32f (2026-12-01, release 2.0.1)
+
+- **Release.** `hartmax` 2.0.1 on PyPI (2026-12-01, #358), after 2.0.0 the same day; the package and repository are HARTMAX (formerly LMhdX). The text below this block describes 1.12.0 and is kept as the record.
+- **Package.** Measured by `scripts/audit_architecture.py` at e54b32f: 19 modules in `src/hartmax/`, 12,775 lines (largest `core3d.py`, 1,845); 10 root exports. Tests: 26 files, 16,952 lines (1.33× the package). Validation: 14 files, the largest 599 lines. Checkout 4,418,841 bytes. Every budget equals its measured value.
+- **Open.** The gaps of the 2.0.0 audit (#354) and the research-results storage (#336).
+
 ### State at 7f8b8dd (2026-11-16)
 
 - **Release.** 1.12.0 (#313, 2026-11-13); Python ≥ 3.11, < 3.14; JAX ≥ 0.7.2; SOLVAX ≥ 0.36.2, < 1 (#312). The JAX floor (#305) avoids JAX 0.6.2's CUDA crash on the thermal step. CI hardened (#308); a pull request's tests run as four jobs (#307), the three regression jobs on the project's self-hosted Macs for a same-repository PR (#312); CPU, GPU and multi-device defaults documented (#306).
@@ -113,7 +119,8 @@ Section 11.
    `x0 = 3`, c = 0.02): total 0.0932 vs fully developed 0.0754. Dimensional B2:
    2a = 0.0878 m, t_w = 6.25 mm, σ_w = 1.51e6 S/m, B_max = 1.1 T, U = 0.337 m/s,
    Re = 15,574. B1: a = 0.0541 m, t_w = 3.01 mm, σ_w = 1.39e6 S/m, B_max = 2.08 T,
-   U = 0.07 m/s, Re = 3,986.
+   U = 0.07 m/s, Re = Ha²/N = 6600²/10700 = 4,071 (Smolentsev et al. 2015 Table II
+   gives Ha 6600 and N 10700 and defines N = Ha²/Re; B2's 2900²/540 = 15,574 above).
 8. **Field inputs** [V Votyakov 2009]: the ALEX profile was measured; use div- and
    curl-free analytic fringes so `B_x` is consistent with `B_y(x)`; run B2 with
    `B_y` only and with the solenoidal pair.
@@ -1050,8 +1057,8 @@ the last column is the step that carries the test.
 | ID | Test | Reference numbers | Tolerance | Step |
 |---|---|---|---|---|
 | T1 | Square duct, insulating, mean velocity 1, Ha 100 / 200 / 300 / 350 / 400 | KZB 2012 Table 2, laminar: Ucl 1.1033 / 1.0688 / 1.0548 / 1.0507 / 1.0465; Cf_Ha·Re 197.7 / 396.0 / 594.7 / 694.1 / 793.6; Cf_Sh·Re 23.3 / 32.1 / 38.8 / 41.9 / 44.6 | 5e-4 on at least 8 cells per Hartmann layer; the exact (Chebyshev) values of T15 are the stricter gate | H4.1 |
-| T2 | Shercliff, Ha 300 / 500 / 1,000, Re 10, flow rate 4 | dp/dx 31.662 / 52.106 / 102.88 (Ni I–III; one of them misprints a value, so check against the spectral solve before gating; use 52.106 at Ha 500) | 0.3 % on 62² stretched | H4.1 |
-| T3 | Hunt, c_w 0.05 / 0.1 | dp/dx 374.897 (Ha 300, c_w 0.05, Re 10), 585.4302 (Ha 300, 0.1), 953.14475 (Ha 500, 0.05) | 0.1 % | H4.1 |
+| T2 | Shercliff, Ha 300 / 500 / 1,000, Re 10, flow rate 4 | dp/dx 31.662 / 52.106 / 102.88 (Ni I–III; one of them misprints a value, so check against the spectral solve before gating; use 52.106 at Ha 500). Since #354 the test gates on Shercliff's series, 31.6578 / 52.0841 / 102.870; Ni's values are 1.0–4.2e-4 above it | 0.3 % on 62² stretched; since #354 0.2 % on 127² (measured 1.6–1.9e-3) | H4.1 |
+| T3 | Hunt, c_w 0.05 / 0.1 | dp/dx 374.897 (Ha 300, c_w 0.05, Re 10), 585.4302 (Ha 300, 0.1), 953.14475 (Ha 500, 0.05). Since #354 the test gates on Hunt's series, 374.957 / 585.718 / 953.504; Ni's values are 1.6–4.9e-4 below it | 0.1 % (127², measured 5.8–7.9e-4) | H4.1 |
 | T4, T5 | Inertia-free invariance of dp·Re; Ha 10,000 | see H3.2 | 0.2 %; 1.5 % | H3.2 |
 | T6 | Charge and momentum conservation | max abs(div J) at solver tolerance; sum F·vol equals the boundary term | 1e-12 | H0.4 |
 | T7 | Grid builder | z = 0.96 sin(pi xi/2) + 0.04 xi, N = 769: dz_min 1.12e-4, dz_max 4.03e-3; at least 7 points per MHD layer (10 at Ha 1,000) | 1 % | H4.1 (`axis(blend=0.96)`) |
@@ -1646,7 +1653,7 @@ Thermal and devices: Lienhard & Lienhard, *A Heat Transfer Textbook*, 6th ed., �
 
 Data and comparators: FreeMHD [repo](https://github.com/PlasmaControl/FreeMHD), [Zenodo 13964055](https://zenodo.org/records/13964055) · `rogeriojorge/freemhd_install` · GridapMHD · UKAEA input files DOI 10.14468/43ys-0z67 · GeophysicalFlows.jl · Dedalus.
 
-2026-09-22 review (Section 3.7): Hua, Walker, Picologlou & Reed, ANL/FPP/TM-228 (1988) [OSTI 6789158](https://www.osti.gov/servlets/purl/6789158) · Molokov & Politis, FED 209 (2024) 114688 · Mistrangelo et al., FED 173 (2021) 112795 [OSTI 1977147](https://www.osti.gov/servlets/purl/1977147) · Mistrangelo et al., Nucl. Fusion 65 (2025) 116006 [OSTI 3002035](https://www.osti.gov/servlets/purl/3002035) · Smolentsev et al., FED 100 (2015) 65 · Reed et al., ALEX results (1987) [OSTI 5332375](https://www.osti.gov/biblio/5332375) · Rhodes, Smolentsev & Abdou, Phys. Fluids 30 (2018) 057101 · Albets-Chico et al., FED 86 (2011) 5 · Formaggia, Gerbeau, Nobile & Quarteroni, SINUM 40 (2002) 376 · Dong, JCP 302 (2015) 300 · Urgorri et al., PPCF 66 (2024) 015015 · Àlvarez-Hostos, Urgorri & Principe, CMAME 452 (2026) 118787 · Klüber, KIT thesis (2023) doi:10.5445/IR/1000156159 · Koehly, Courtessole & Bühler, FED 215 (2025) 115031 (MaPLE) · Costa et al., CaNS-EIGEN [arXiv:2603.09528](https://arxiv.org/abs/2603.09528) · Lehmann et al., PRE 106 (2022) 015308 · NVIDIA GA102 whitepaper · Lee, Wu, Xu & Zikatanov, M3AS 17 (2007) · Tang, Nabben, Vuik & Erlangga, JSC 39 (2009) · Vasilyeva, Wimmer & Southworth [arXiv:2412.08355](https://arxiv.org/abs/2412.08355) · van der Vorst & Ye, SISC 22 (2000) · Notay, SISC 22 (2000) · Stathopoulos & Orginos [arXiv:0707.0131](https://arxiv.org/abs/0707.0131) · Soodhalter, de Sturler & Kilmer [arXiv:2001.10347](https://arxiv.org/abs/2001.10347) · Carter, SISC 14 (1993) · Kouri & Ridzal (2018) · Pierce & Giles, SIREV 42 (2000) · Carson & Higham, SISC 40 (2018) · JAX [constants](https://docs.jax.dev/en/latest/internals/constants.html), [persistent cache](https://docs.jax.dev/en/latest/persistent_compilation_cache.html), [AOT](https://docs.jax.dev/en/latest/aot.html) · spineax (cuDSS for JAX) · JAX-AMG [arXiv:2606.09001](https://arxiv.org/abs/2606.09001) · GridapMHD.jl.
+2026-09-22 review (Section 3.7): Hua, Walker, Picologlou & Reed, ANL/FPP/TM-228 (1988) [OSTI 6789158](https://www.osti.gov/servlets/purl/6789158) · Molokov & Politis, FED 209 (2024) 114688 · Mistrangelo et al., FED 173 (2021) 112795 [OSTI 1977147](https://www.osti.gov/servlets/purl/1977147) · Mistrangelo et al., Nucl. Fusion 65 (2025) 116006 [OSTI 3002035](https://www.osti.gov/servlets/purl/3002035) · Smolentsev et al., FED 100 (2015) 65 · Reed et al., ALEX results (1987) [OSTI 5332375](https://www.osti.gov/biblio/5332375) · Rhodes, Smolentsev & Abdou, Phys. Fluids 30 (2018) 057101 · Albets-Chico et al., FED 86 (2011) 5 · Formaggia, Gerbeau, Nobile & Quarteroni, SINUM 40 (2002) 376 · Dong, JCP 302 (2015) 300 · Urgorri et al., PPCF 66 (2024) 105007 · Àlvarez-Hostos, Urgorri & Principe, CMAME 452 (2026) 118787 · Klüber, KIT thesis (2023) doi:10.5445/IR/1000156159 · Koehly, Courtessole & Bühler, FED 215 (2025) 115031 (MaPLE) · Costa et al., CaNS-EIGEN [arXiv:2603.09528](https://arxiv.org/abs/2603.09528) · Lehmann et al., PRE 106 (2022) 015308 · NVIDIA GA102 whitepaper · Lee, Wu, Xu & Zikatanov, M3AS 17 (2007) · Tang, Nabben, Vuik & Erlangga, JSC 39 (2009) · Vasilyeva, Wimmer & Southworth [arXiv:2412.08355](https://arxiv.org/abs/2412.08355) · van der Vorst & Ye, SISC 22 (2000) · Notay, SISC 22 (2000) · Stathopoulos & Orginos [arXiv:0707.0131](https://arxiv.org/abs/0707.0131) · Soodhalter, de Sturler & Kilmer [arXiv:2001.10347](https://arxiv.org/abs/2001.10347) · Carter, SISC 14 (1993) · Kouri & Ridzal (2018) · Pierce & Giles, SIREV 42 (2000) · Carson & Higham, SISC 40 (2018) · JAX [constants](https://docs.jax.dev/en/latest/internals/constants.html), [persistent cache](https://docs.jax.dev/en/latest/persistent_compilation_cache.html), [AOT](https://docs.jax.dev/en/latest/aot.html) · spineax (cuDSS for JAX) · JAX-AMG [arXiv:2606.09001](https://arxiv.org/abs/2606.09001) · GridapMHD.jl.
 
 Process: pyOpenSci README guide · JOSS review criteria · Google small CLs · DESC workflows · GitHub self-hosted-runner security guidance · pytest-regressions, pytest-benchmark, asv · Nygard, ADRs · FAIR4RS · Diátaxis.
 

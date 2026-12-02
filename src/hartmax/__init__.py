@@ -32,9 +32,8 @@ def enable_x64() -> None:
     This also sets JAX's ``jax_default_matmul_precision`` to ``'highest'`` when
     that option is unset. ``'highest'`` is the same level as ``'float32'``.
     Unset, JAX lets Ampere and newer GPUs run float32 matrix products and
-    convolutions in TensorFloat-32. On an RTX A4000, float32 contractions then
-    differed from float64 by 3e-4 relative. With the pinned precision the
-    difference was 2.6-6.1e-7. CPUs and float64 arrays are unaffected.
+    convolutions in TensorFloat-32, whose 10-bit mantissa costs about three
+    digits; the pin keeps full float32 accuracy. CPUs and float64 arrays are unaffected.
 
     A value the user already chose is kept, whether set through
     ``jax.config.update`` or the ``JAX_DEFAULT_MATMUL_PRECISION`` environment
@@ -51,8 +50,7 @@ def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
 
     ``dtype="float64"`` enables float64 and pins the matmul precision (:func:`enable_x64`); ``"float32"``
     keeps JAX as it is. ``gpu_gemm=True`` adds ``--xla_gpu_enable_triton_gemm=false`` to ``XLA_FLAGS`` (cuBLAS
-    instead of Triton GEMMs halves the GPU compile of a steady solve, 9.4 s to 4.2 s on an RTX A4000, at about
-    10 % warm cost); XLA reads the flag when the GPU backend starts, so call it before the first array is
+    instead of Triton GEMMs shortens the GPU compile of a steady solve at a small warm cost); XLA reads the flag when the GPU backend starts, so call it before the first array is
     made, and a flag the user already set is kept. :func:`hartmax.solve` calls ``configure(dtype=solver.dtype)``.
     """
     from jax import config
@@ -87,7 +85,7 @@ def _enable_default_cache(config) -> None:
     """Keep compiled solves on disk unless the user chose otherwise, so a new process starts warm.
 
     Programs are shared across field values, so a new Hartmann number on the same
-    mesh reuses them (compile 4.4 s to 0.45 s on an A4000) at a 35-60 % warm cost.
+    mesh reuses them instead of compiling again, at some warm cost.
     Only compiles over one second are kept, in at most 2 GiB. ``HARTMAX_COMPILATION_CACHE=0``
     disables it; a path in it sets the directory. It stays off on macOS with jaxlib
     older than 0.10, which can crash reading back a large cached CPU program.
