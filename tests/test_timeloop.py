@@ -1822,7 +1822,7 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         validate_thermal_inputs,
     )
 
-    # Birikh slot: u_x(0, z) = (gamma_T G / (4 mu H)) (3 z^2 - 2 H z), Ha = 0 against Ha = 6.
+    # Birikh slot profile u_x(0, z), Ha = 0 against Ha = 6.
     slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(20, 0.0, 1.0))
     t_cond = (
         thermal_boundary("temperature", -3.0, 3.0),
@@ -1849,11 +1849,9 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
             z = slot.centers[2]
             birikh = -0.25 * (3.0 * z**2 - 2.0 * z)
             assert np.max(np.abs(u_mid - birikh)) < 2e-3
-    assert (
-        peaks[6.0] < 0.45 * peaks[0.0]
-    )  # Rudraiah et al. (1995): vertical B brakes the surface Marangoni roll
+    assert peaks[6.0] < 0.45 * peaks[0.0]
 
-    # RK3 with scalar conservation, variance decay, the TOML round trip and the gradient check.
+    # RK3: scalar conservation, variance decay, TOML round trip, gradient.
     box = Grid(uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, 0.0, 1.0))
     high = Problem(
         box,

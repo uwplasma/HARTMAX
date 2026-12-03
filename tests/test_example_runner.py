@@ -93,7 +93,8 @@ def test_crucible_pool_example_mixes_solute_and_differentiates_drive(tmp_path: P
     subprocess.run([sys.executable, script], cwd=tmp_path, timeout=90, check=True)
     summary_path = next((tmp_path / "artifacts").rglob("crucible_pool_summary.json"))
     summary = json.loads(summary_path.read_text())
-    assert 0.0 < summary["rotating_variance_ratio"] < 1.0
+    assert summary["rotating_variance_ratio"] == pytest.approx(0.7124, abs=2e-3)
+    assert summary["d_variance_ratio_d_amplitude"] == pytest.approx(-0.00884, rel=0.05)
     assert summary["max_charge_residual"] < 1e-12 and summary["max_mass_residual"] < 1e-12
     assert isinstance(summary["d_variance_ratio_d_amplitude"], float)
     assert (summary_path.parent / summary["plot"]).is_file()

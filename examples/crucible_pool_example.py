@@ -1,9 +1,8 @@
 """Simulate a surface-driven liquid-metal crucible pool with Marangoni shear, arc current, and solute mixing.
 
 Edit the inputs below, then run ``python examples/crucible_pool_example.py``.
-The script compares static and rotating surface current/magnetic drives in a grounded crucible with a
-free-slip thermocapillary top surface, tracks passive-scalar homogenization, and differentiates the
-mixing objective with respect to the drive amplitude.
+The script compares static and rotating surface drives in a grounded crucible with a free-slip top surface,
+tracks the scalar variance, and differentiates it with respect to the drive amplitude.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from hartmax.thermal import (
     thermal_boundary,
 )
 
-# Inputs: crucible geometry, liquid-metal properties, surface arc drive, and time step.
+# Inputs: geometry, metal, arc drive, time step.
 OUTPUT_DIR = Path("artifacts/examples/crucible_pool")
 CELLS = (12, 12, 8)
 HALF_WIDTH = 1.0
@@ -77,23 +76,23 @@ def pool_run(omega: float, amplitude: float | jax.Array, grid: Grid):
     )
 
     def spot_profile(t):
-        """Gaussian arc footprint rotating at angular speed ``omega``."""
+        """Rotating Gaussian arc footprint."""
         xc, yc = 0.50 * jnp.cos(omega * t + 0.7), 0.50 * jnp.sin(omega * t + 0.7)
         return jnp.exp(-5.0 * ((xx - xc) ** 2 + (yy - yc) ** 2))
 
     def current_drive(t):
-        """Downward normal current density injected across the free top surface."""
+        """Normal current across the top surface."""
         return boundary_current_faces(grid, "z", upper=-amplitude * spot_profile(t))
 
     def magnetic_drive(t):
-        """Rotating horizontal field plus axial guide field across the melt."""
+        """Rotating horizontal plus axial field."""
         bx = -0.8 * jnp.sin(omega * t) * jnp.ones(grid.shape)
         by = 0.8 * jnp.cos(omega * t) * jnp.ones(grid.shape)
         bz = 1.2 * jnp.ones(grid.shape)
         return tuple(Field(b, (CENTER,) * 3, grid) for b in (bx, by, bz))
 
     def heat_drive(t):
-        """Top-layer volumetric heat deposition moving with the arc spot."""
+        """Heat deposited in the top layer."""
         top_layer = jnp.zeros(grid.shape).at[:, :, -1].set(3.5 * spot_profile(t) / float(grid.widths[2][-1]))
         return Field(top_layer, (CENTER,) * 3, grid)
 
@@ -107,7 +106,7 @@ def pool_run(omega: float, amplitude: float | jax.Array, grid: Grid):
     return final, history, ratio
 
 
-# Run static and rotating drives, evaluate the exact gradient, and save diagnostics.
+# Run both drives, take the gradient, save results.
 enable_x64()
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 mesh = Grid(
