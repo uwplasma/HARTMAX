@@ -1734,3 +1734,13 @@ def test_free_slip_open_channel_and_injected_surface_current_meet_exact_profiles
             wall_conductance=(0.1, 0.0, 0.0),
             electric_conditions=(BoundaryCondition(DIRICHLET),) * 3,
         )
+
+
+def test_unbalanced_boundary_current_without_a_ground_is_refused():
+    from hartmax.core3d import boundary_current_faces, face_currents
+
+    box = Grid(*(uniform_faces(4, 0.0, 1.0),) * 3)
+    flow = ChannelProblem(box, (WALL,) * 3, conductivity=1.0, magnetic_field=(0.0, 0.0, 1.0))
+    current = boundary_current_faces(box, "z", upper=-1.0)
+    with pytest.raises(ValueError, match="grounded"):
+        face_currents(zero_velocity(flow), flow, boundary_current=current)

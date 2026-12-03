@@ -845,22 +845,20 @@ def face_currents(
     """
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale, magnetic_field)
     charge = problem.charge_conditions
-    injected = (
-        None
-        if boundary_current is None
-        else tuple(_boundary_only(boundary_current[a], a, charge[a]) for a in range(3))
-    )
+    injected = None
+    if boundary_current is not None:
+        injected = tuple(_boundary_only(boundary_current[a], a, charge[a]) for a in range(3))
+        motional = tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
+        grounded = any(DIRICHLET in c.kinds for c in charge)
+        if not (grounded or is_traced(boundary_current) or problem.has_solid_walls):
+            faces = [b.data * problem.grid.face_areas(a) for a, b in enumerate(injected)]
+            net = sum(float(jnp.sum(f.take(-1, a)) - jnp.sum(f.take(0, a))) for a, f in enumerate(faces))
+            if abs(net) > 1e-9:
+                raise ValueError("a net boundary current needs a grounded (Dirichlet) electric boundary")
     if problem.has_solid_walls:
-        if injected is not None:
-            motional = tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
         return (*_solid_wall_currents(motional, problem), field)
     factorization = problem.factorization() if factorization is None else factorization
-    rhs = (
-        motional
-        if injected is None
-        else tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
-    )
-    potential, walls = _solve_potential(divergence(rhs), problem, factorization)
+    potential, walls = _solve_potential(divergence(motional), problem, factorization)
     currents = [
         _closed_current(
             potential,
