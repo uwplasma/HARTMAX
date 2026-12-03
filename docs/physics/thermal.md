@@ -185,7 +185,7 @@ What the model leaves out decides where it applies:
   zero. `advection="van_leer"` keeps the scalar within its bounds, but under the Euler step it steepens a
   smooth profile, so the variance can rise: after one period of a sine on 32 cells at $c=0.25$ it is 1.31
   times its start, where upwind leaves 0.40. In the pool example the variance left with the moving spot
-  is 0.74 with `van_leer` and 0.67 with upwind on 16 × 16 × 8 cells, and 0.77 and 0.71 on 32 × 32 × 16.
+  is 0.74 with `van_leer` and 0.67 with upwind on 16 × 16 × 8 cells, and 0.78 and 0.71 on 32 × 32 × 16.
   The order of its three cases holds on both meshes and with both schemes; the values are not converged.
   A variance used as an objective is meaningful where the scalar's own diffusivity exceeds the scheme's,
   or the mesh is refined until it does.
