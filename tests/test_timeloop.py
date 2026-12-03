@@ -1806,7 +1806,7 @@ def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_dia
 
 
 def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
-    """Birikh (1966) thermocapillary slot, Hartmann braking, passive-scalar conservation, RK3 and AD gradients."""
+    """Birikh thermocapillary slot, Hartmann braking, scalar conservation, RK3 and AD gradients."""
     from hartmax.config import dumps
     from hartmax.core3d import RK3, boundary_current_faces
     from hartmax.grid import CENTER, Field
@@ -1822,7 +1822,7 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         validate_thermal_inputs,
     )
 
-    # 1. Birikh (1966) closed thermocapillary slot: u_x(0, z) = (gamma_T G / (4 mu H)) (3 z^2 - 2 H z), Ha=0 vs Ha=6.
+    # Birikh slot: u_x(0, z) = (gamma_T G / (4 mu H)) (3 z^2 - 2 H z), Ha = 0 against Ha = 6.
     slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(20, 0.0, 1.0))
     t_cond = (
         thermal_boundary("temperature", -3.0, 3.0),
@@ -1853,7 +1853,7 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         peaks[6.0] < 0.45 * peaks[0.0]
     )  # Rudraiah et al. (1995): vertical B brakes the surface Marangoni roll
 
-    # 2. RK3 Marangoni + passive-scalar conservation, variance decay, Problem/TOML round-trip, and AD gradient check.
+    # RK3 with scalar conservation, variance decay, the TOML round trip and the gradient check.
     box = Grid(uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, 0.0, 1.0))
     high = Problem(
         box,
@@ -1864,17 +1864,13 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         ),
         viscosity=0.2,
         conductivity=1.0,
-        thermal=Thermal(1.0, 0.5, 0.0, marangoni=-0.4, scalar_diffusivity=0.02),
+        thermal=Thermal(1.0, 0.5, 0.0, marangoni=-0.4),
     )
     text = dumps(high, Solver(method="euler", dt=0.02, steps=4))
     assert "slip = true" in text and "grounded = true" in text and "marangoni = -0.4" in text
     sol = solve(high, Solver(method="euler", dt=0.02, steps=4))
     assert sol.temperature.shape == box.shape
-    ec = (
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
-    )
+    ec = (BoundaryCondition(DIRICHLET),) * 2 + (BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),)
     fl = ChannelProblem(
         box,
         (WALL,) * 3,
@@ -1926,10 +1922,7 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
     assert float(scalar_variance(end_scalar)) < float(scalar_variance(st0.scalar))
     eps = 1e-6
     grad_fd = jnp.array(
-        [
-            (objective(p0 + jnp.array([eps, 0.0]))[0] - objective(p0 - jnp.array([eps, 0.0]))[0]) / (2 * eps),
-            (objective(p0 + jnp.array([0.0, eps]))[0] - objective(p0 - jnp.array([0.0, eps]))[0]) / (2 * eps),
-        ]
+        [(objective(p0 + eps * e)[0] - objective(p0 - eps * e)[0]) / (2 * eps) for e in jnp.eye(2)]
     )
     assert float(jnp.linalg.norm(grad_ad - grad_fd) / jnp.linalg.norm(grad_fd)) < 1e-7
     with pytest.raises(ValueError, match="marangoni requires"):

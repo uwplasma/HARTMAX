@@ -164,7 +164,6 @@ Bc = Wall | Sides | Open | str  # one entry of ``Problem.bc``: what each axis is
         "outlet_backflow",
         "hold_flow",
         "marangoni",
-        "scalar_diffusivity",
     ),
 )
 @dataclass(frozen=True, eq=False)
@@ -184,7 +183,6 @@ class Thermal:
     initial_temperature: float = 0.0
     hold_flow: bool = False
     marangoni: float = 0.0
-    scalar_diffusivity: float | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -472,11 +470,6 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
         n: float(host(getattr(thermal, n), n))
         for n in ("specific_heat", "reference_temperature", "expansion_coefficient", "marangoni")
     }
-    diffusivity = (
-        None
-        if thermal.scalar_diffusivity is None
-        else float(host(thermal.scalar_diffusivity, "scalar_diffusivity"))
-    )
     return ThermalProblem(
         flow,
         tuple(conditions),
@@ -485,7 +478,6 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
         gravity=tuple(float(g) for g in thermal.gravity),
         advection=thermal.advection,
         outlet_backflow=thermal.outlet_backflow,
-        scalar_diffusivity=diffusivity,
         **numbers,
     )
 
