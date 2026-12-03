@@ -470,6 +470,11 @@ class ChannelProblem:
     :func:`hartmax.solve` run takes; with explicit diffusion as well a step needs
     ``dt * lambda / 2 + dt / diffusive_step_limit < 1``.
 
+    ``slip`` marks wall ends, per axis ``(lower, upper)``, as flat free surfaces: no flow through them and no
+    tangential stress (a duct open along ``x`` takes none). ``electric_conditions`` gives the potential its
+    own conditions, with at least one end grounded (``DIRICHLET``, the potential zero): an electrode, for
+    the driven currents of :func:`face_currents`. It takes no conducting wall beside it.
+
     The wall fields are the static pattern and the values the host factorization is built from. A
     wall parameter under a derivative rides as an argument instead: :meth:`with_walls` attaches the
     factorization built from it in the trace as ``potential_walls``, which is neither hashed nor
@@ -598,8 +603,8 @@ class ChannelProblem:
             raise ValueError("slip needs one (lower, upper) boolean pair per axis")
         slip = tuple((not not p[0], not not p[1]) for p in slip)
         for axis, pair in enumerate(slip):
-            if any(pair) and (self.conditions[axis].is_periodic or self.conditions[axis].is_mixed):
-                raise ValueError(f"axis {axis} is periodic or inflow-outflow and takes no free-slip wall")
+            if any(pair) and (self.conditions[axis].is_periodic or self.open_axis is not None):
+                raise ValueError(f"axis {axis} takes no free-slip wall: it is periodic, or the duct is open")
         object.__setattr__(self, "slip", slip)
         if self.electric_conditions is None:
             return
@@ -612,6 +617,8 @@ class ChannelProblem:
         for axis, (ec, fc) in enumerate(zip(self.electric_conditions, self.conditions, strict=True)):
             if ec.is_periodic != fc.is_periodic or not ec.is_homogeneous:
                 raise ValueError(f"axis {axis} electric_conditions must be homogeneous and match periodicity")
+        if not any(DIRICHLET in c.kinds for c in self.electric_conditions):
+            raise ValueError("electric_conditions grounds at least one end; without one, leave it None")
         object.__setattr__(self, "electric_conditions", tuple(self.electric_conditions))
 
     @property
@@ -626,12 +633,13 @@ class ChannelProblem:
         No circuit closes such an axis, so it carries no net current: :func:`face_currents` removes
         the face-volume mean of the current along it, which is a uniform electric field ``E = -<u x B>``. The
         potential's gradient has zero mean on a periodic axis, so the potential is unchanged, and so is the charge.
-        An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on.
+        An inflow-outflow axis has none: an inlet breaks the uniform mean the correction relies on. Nor has a
+        walled ``x``: the mean of ``u_x`` is then zero by continuity, and so is the mean current of a uniform
+        field. A grounded boundary (:attr:`electric_conditions`) is an ideal conductor that returns any net
+        current, so beside one a periodic axis is short-circuited. A field given in time keeps the axes of
+        this static one, which bounds it component by component (:func:`face_currents`).
         """
-        if self.open_axis is not None or (
-            self.electric_conditions is not None
-            and any(DIRICHLET in c.kinds for c in self.electric_conditions)
-        ):
+        if not self.conditions[0].is_periodic or self.electric_conditions is not None:
             return ()
         field = self.magnetic_field
         peak = [np.max(np.abs(c)) for c in field.components] if isinstance(field, ImposedField) else field
@@ -840,19 +848,20 @@ def face_currents(
     traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
     inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
     net current through each section is zero. ``factorization`` is the potential solve of insulating and thin
-    walls; solid walls solve on their own extended grid and do not read it. ``magnetic_field`` overrides the
-    imposed field in the trace, and ``boundary_current`` injects normal current across Neumann boundary faces.
+    walls; solid walls solve on their own extended grid and do not read it.
+
+    ``magnetic_field`` is the field at this instant in place of the problem's, which then only bounds it: each
+    component stays within the largest magnitude of the problem's own, so the stability limit of the explicit
+    damping and the open-circuit axes hold for it. The currents its change in time induces are left out.
+    ``boundary_current`` is a normal current driven across insulating boundary faces, positive along the axis.
+    It closes through a grounded end, or else sums to zero over the boundary. Either argument out of its
+    bounds raises, or under a trace returns NaN, the only signal a trace carries.
     """
+    if magnetic_field is not None:
+        magnetic_field = _bounded_field(magnetic_field, problem)
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale, magnetic_field)
-    charge = problem.charge_conditions
-    injected = (
-        None
-        if boundary_current is None
-        else tuple(_boundary_only(boundary_current[a], a, charge[a]) for a in range(3))
-    )
+    injected = None if boundary_current is None else _injected(boundary_current, problem)
     if problem.has_solid_walls:
-        if injected is not None:
-            motional = tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
         return (*_solid_wall_currents(motional, problem), field)
     factorization = problem.factorization() if factorization is None else factorization
     rhs = (
@@ -881,16 +890,52 @@ def face_currents(
     return potential, tuple(currents), field
 
 
-def _boundary_only(current: Field, axis: int, condition: BoundaryCondition) -> Field:
-    """Keep only the boundary faces of ``current`` on Neumann ends of ``condition``."""
-    data = jnp.zeros_like(current.data)
-    if condition.is_periodic:
-        return current.replace_data(data)
-    slab = (slice(None),) * axis
-    for face, kind in zip((0, -1), condition.kinds, strict=True):
-        if kind == NEUMANN:
-            data = data.at[slab + (face,)].set(current.data[slab + (face,)])
-    return current.replace_data(data)
+def _checked(ok, values: tuple[Field, Field, Field], message: str) -> tuple[Field, Field, Field]:
+    """``values`` if ``ok``; otherwise raise ``message``, or under a trace return NaN in their place."""
+    if not is_traced(ok):  # a host value: nothing here runs inside a compiled loop
+        if not ok:
+            raise ValueError(message)
+        return values
+    return tuple(value.replace_data(jnp.where(ok, value.data, jnp.nan)) for value in values)
+
+
+def _bounded_field(field: tuple[Field, Field, Field], problem: ChannelProblem) -> tuple[Field, Field, Field]:
+    """A field given in time, checked against the bound the problem's own field declares for it."""
+    if problem.magnetic_damping != "explicit":
+        raise ValueError("a magnetic field given in time needs magnetic_damping='explicit'")
+    static = problem.magnetic_field
+    peaks = static.components if isinstance(static, ImposedField) else static
+    ok = jnp.stack(
+        [
+            jnp.max(jnp.abs(c.data)) <= (1.0 + 1e-12) * float(np.max(np.abs(peak)))
+            for c, peak in zip(field, peaks)
+        ]
+    ).all()
+    return _checked(
+        ok, field, "a magnetic field given in time exceeds the problem's magnetic_field, its bound"
+    )
+
+
+def _injected(current: tuple[Field, Field, Field], problem: ChannelProblem) -> tuple[Field, Field, Field]:
+    """The boundary faces of ``current`` on insulating ends, checked to have somewhere to close."""
+    if problem.conducting_walls or problem.has_solid_walls:
+        raise ValueError("a boundary current takes insulating or grounded boundaries, not conducting walls")
+    faces, net, size = [], 0.0, 0.0
+    for axis, (given, condition) in enumerate(zip(current, problem.charge_conditions, strict=True)):
+        data = jnp.zeros_like(given.data)
+        slab, area = (slice(None),) * axis, problem.grid.face_areas(axis)
+        for face, sign, kind in zip((0, -1), (-1.0, 1.0), condition.kinds, strict=True):
+            if kind == NEUMANN:
+                at = slab + (face,)
+                data = data.at[at].set(given.data[at])
+                net = net + sign * jnp.sum(given.data[at] * area[at])
+                size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
+        faces.append(given.replace_data(data))
+    if problem.electric_conditions is not None:
+        return tuple(faces)
+    return _checked(
+        jnp.abs(net) <= 1e-10 * size, tuple(faces), "a boundary current needs a grounded end or a zero sum"
+    )
 
 
 def _motional(velocity, problem: ChannelProblem, field_scale=1.0, magnetic_field=None):

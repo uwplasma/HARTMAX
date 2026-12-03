@@ -1,5 +1,6 @@
 """The compiled trajectory: equivalence with the host loop, and no host synchronisation."""
 
+import dataclasses
 import inspect
 import re
 
@@ -1805,8 +1806,126 @@ def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_dia
     assert float(final.time) == pytest.approx(3 * thermal.flow.dt) and not np.any(history.finite)
 
 
-def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
-    """Birikh (1966) thermocapillary slot, Hartmann braking, passive-scalar conservation, RK3 and AD gradients."""
+def _return_flow(ha, z):
+    """Thermocapillary return flow in a layer of unit depth, unit viscosity and surface stress -1, under a normal field.
+
+    ``u'' - Ha^2 u = dp/dx`` with ``u(0) = 0``, ``u'(1) = -1`` and no net flow: Birikh (1966) at ``Ha = 0``.
+    """
+    if not ha:
+        return -0.25 * (3.0 * z**2 - 2.0 * z)
+    rows = [[-ha * np.sinh(ha), ha * np.cosh(ha)], [1.0 - np.sinh(ha) / ha, (np.cosh(ha) - 1.0) / ha]]
+    core, layer = np.linalg.solve(rows, [-1.0, 0.0])
+    return core * (1.0 - np.cosh(ha * z)) + layer * np.sinh(ha * z)
+
+
+def test_the_thermocapillary_return_flow_meets_its_exact_profile_with_and_without_a_field():
+    """A closed slot under a surface temperature gradient: second order in the depth, and braked as the series says."""
+    from hartmax.thermal import (
+        ThermalProblem,
+        advance_thermal,
+        build_thermal_step,
+        initial_thermal_state,
+        thermal_boundary,
+    )
+
+    def error(cells, ha):
+        slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(cells, 0.0, 1.0))
+        flow = ChannelProblem(
+            slot,
+            (WALL, PERIODIC_AXIS, WALL),
+            conductivity=1.0 if ha else 0.0,
+            magnetic_field=(0.0, 0.0, ha),
+            dt=0.025,
+            slip=((False, False), (False, False), (False, True)),
+        )
+        ends = (
+            thermal_boundary("temperature", -3.0, 3.0),
+            thermal_boundary("periodic"),
+            thermal_boundary("heat_flux", conductivity=1.0),
+        )
+        thermal = ThermalProblem(
+            flow, ends, 1.0, 1.0, 0.0, joule_heating=False, advection="off", marangoni=-1.0
+        )
+        start = initial_thermal_state(thermal, slot.centers[0][:, None, None] * np.ones(slot.shape))
+        step = build_thermal_step(thermal, dtype=jnp.float64)
+        state, _ = advance_thermal(step, start, _cells(thermal, 0.0), 320)
+        assert float(jnp.max(jnp.abs(divergence(state.velocity).data))) < 1e-12
+        return float(
+            np.max(np.abs(np.asarray(state.velocity[0].data[18, 0]) - _return_flow(ha, slot.centers[2])))
+        )
+
+    coarse, fine = error(10, 0.0), error(20, 0.0)
+    assert fine < 6e-4 and np.log2(coarse / fine) > 1.8  # 1.9e-3 and 4.8e-4
+    assert error(20, 6.0) < 5e-4  # 3.1e-4, of a surface speed 0.110 against 0.225 without the field
+    assert error(20, 20.0) < 1e-3  # 6.6e-4: sigma B^2 dt = 10, far past the explicit limit
+
+
+def test_a_heat_source_in_time_is_taken_at_each_stage_and_the_ledger_closes():
+    """RK3 integrates ``q(t)`` to third order where one sample a step would be first order."""
+    from hartmax.core3d import RK3
+    from hartmax.grid import CENTER, Field
+    from hartmax.thermal import (
+        ThermalProblem,
+        advance_thermal,
+        build_thermal_step,
+        initial_thermal_state,
+        thermal_boundary,
+    )
+
+    box = Grid(*(uniform_faces(2, 0.0, 1.0),) * 3)
+    errors = []
+    for steps in (2, 4):
+        thermal = ThermalProblem(
+            ChannelProblem(box, (WALL,) * 3, dt=1.0 / steps),
+            (thermal_boundary("heat_flux", conductivity=1.0),) * 3,
+            1.0,
+            1.0,
+            0.0,
+        )
+        step = build_thermal_step(thermal, dtype=jnp.float64, scheme=RK3)
+        source = lambda t: Field(jnp.full(box.shape, jnp.cos(3.0 * t)), (CENTER,) * 3, box)  # noqa: E731
+        end, history = advance_thermal(step, initial_thermal_state(thermal, 0.0), source, steps)
+        errors.append(float(jnp.max(jnp.abs(end.temperature.data - np.sin(3.0) / 3.0))))
+        assert float(jnp.max(jnp.abs(history.heat_balance_residual))) < 1e-13
+    assert errors[1] < 2e-3 and np.log2(errors[0] / errors[1]) > 2.8
+
+
+def test_a_scalar_is_conserved_and_upwinding_mixes_it_at_the_von_neumann_rate():
+    """Without diffusivity a carried scalar keeps its total; its variance decays by the scheme alone, at a known rate."""
+    from hartmax.thermal import (
+        ThermalProblem,
+        advance_thermal,
+        build_thermal_step,
+        initial_thermal_state,
+        scalar_variance,
+        thermal_boundary,
+    )
+
+    cells, courant, steps = 32, 0.25, 64
+    line = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
+    flow = ChannelProblem(line, (PERIODIC_AXIS,) * 3, dt=courant / cells)
+    wave = np.sin(2.0 * np.pi * line.centers[0])[:, None, None] * np.ones(line.shape)
+    carried = tuple(
+        v.replace_data(jnp.full(v.shape, float(a == 0))) for a, v in enumerate(zero_velocity(flow))
+    )
+    kept = {}
+    for scheme in ("upwind", "van_leer"):
+        thermal = ThermalProblem(
+            flow, (thermal_boundary("periodic"),) * 3, 1.0, 1.0, 0.0, advection=scheme, scalar_diffusivity=0.0
+        )
+        start = initial_thermal_state(thermal, 0.0, velocity=carried, scalar=wave)
+        step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
+        end, _ = advance_thermal(step, start, _cells(thermal, 0.0), steps)
+        assert float(jnp.abs(jnp.mean(end.scalar.data))) < 1e-13
+        kept[scheme] = float(scalar_variance(end.scalar) / scalar_variance(start.scalar))
+    # Upwind Euler multiplies a mode's variance by 1 - 2 c (1 - c)(1 - cos k dx) each step: diffusivity u dx (1 - c)/2.
+    exact = (1.0 - 2.0 * courant * (1.0 - courant) * (1.0 - np.cos(2.0 * np.pi / cells))) ** steps
+    assert kept["upwind"] == pytest.approx(exact, rel=1e-12)  # 0.794 after half a period
+    assert 1.0 - kept["van_leer"] < 0.1 * (1.0 - kept["upwind"])
+
+
+def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
+    """Marangoni shear, a current and a field in time, and a scalar: conserved, and the gradient meets differences."""
     from hartmax.config import dumps
     from hartmax.core3d import RK3, boundary_current_faces
     from hartmax.grid import CENTER, Field
@@ -1822,117 +1941,80 @@ def test_birikh_marangoni_slot_magnetic_braking_scalar_mixing_and_gradients():
         validate_thermal_inputs,
     )
 
-    # 1. Birikh (1966) closed thermocapillary slot: u_x(0, z) = (gamma_T G / (4 mu H)) (3 z^2 - 2 H z), Ha=0 vs Ha=6.
-    slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(20, 0.0, 1.0))
-    t_cond = (
-        thermal_boundary("temperature", -3.0, 3.0),
-        thermal_boundary("periodic"),
-        thermal_boundary("heat_flux", conductivity=1.0),
-    )
-    x_init = slot.centers[0][:, None, None] * np.ones(slot.shape)
-    peaks = {}
-    for ha in (0.0, 6.0):
-        flow = ChannelProblem(
-            slot,
-            (WALL, PERIODIC_AXIS, WALL),
-            conductivity=1.0 if ha else 0.0,
-            magnetic_field=(0.0, 0.0, ha),
-            dt=0.025,
-            slip=((False, False), (False, False), (False, True)),
-        )
-        tp = ThermalProblem(flow, t_cond, 1.0, 1.0, 0.0, joule_heating=False, advection="off", marangoni=-1.0)
-        step_fn = build_thermal_step(tp, dtype=jnp.float64)
-        st, _ = advance_thermal(step_fn, initial_thermal_state(tp, x_init), _cells(tp, 0.0), 320)
-        u_mid = np.asarray(st.velocity[0].data[18, 0])
-        peaks[ha] = float(np.max(np.abs(u_mid)))
-        if ha == 0.0:
-            z = slot.centers[2]
-            birikh = -0.25 * (3.0 * z**2 - 2.0 * z)
-            assert np.max(np.abs(u_mid - birikh)) < 2e-3
-    assert (
-        peaks[6.0] < 0.45 * peaks[0.0]
-    )  # Rudraiah et al. (1995): vertical B brakes the surface Marangoni roll
-
-    # 2. RK3 Marangoni + passive-scalar conservation, variance decay, Problem/TOML round-trip, and AD gradient check.
     box = Grid(uniform_faces(6, -1.0, 1.0), uniform_faces(6, -1.0, 1.0), uniform_faces(6, 0.0, 1.0))
+    cold = Wall(grounded=True, temperature=0.0)
     high = Problem(
         box,
-        bc=(
-            Wall(grounded=True, temperature=0.0),
-            Wall(grounded=True, temperature=0.0),
-            Sides(Wall(grounded=True, temperature=0.0), Wall(slip=True, heat_flux=-1.0)),
-        ),
+        bc=(cold, cold, Sides(cold, Wall(slip=True, heat_flux=-1.0))),
         viscosity=0.2,
         conductivity=1.0,
-        thermal=Thermal(1.0, 0.5, 0.0, marangoni=-0.4, scalar_diffusivity=0.02),
+        thermal=Thermal(1.0, 0.5, 0.0, marangoni=-0.4),
     )
     text = dumps(high, Solver(method="euler", dt=0.02, steps=4))
     assert "slip = true" in text and "grounded = true" in text and "marangoni = -0.4" in text
-    sol = solve(high, Solver(method="euler", dt=0.02, steps=4))
-    assert sol.temperature.shape == box.shape
-    ec = (
+    assert solve(high, Solver(method="euler", dt=0.02, steps=4)).temperature.shape == box.shape
+    grounded = (
         BoundaryCondition(DIRICHLET),
         BoundaryCondition(DIRICHLET),
         BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
     )
-    fl = ChannelProblem(
+    flow = ChannelProblem(
         box,
         (WALL,) * 3,
         viscosity=0.2,
         conductivity=1.0,
+        magnetic_field=(0.0, 1.2, 0.0),
         dt=0.02,
         magnetic_damping="explicit",
         slip=((False, False), (False, False), (False, True)),
-        electric_conditions=ec,
+        electric_conditions=grounded,
     )
-    tc = (
+    ends = (
         thermal_boundary("temperature", 0.0, 1.0),
         thermal_boundary("heat_flux", conductivity=0.5),
         thermal_boundary("heat_flux", conductivity=0.5),
     )
-    tp = ThermalProblem(fl, tc, 1.0, 0.5, 0.0, advection="upwind", scalar_diffusivity=0.02)
-    s0 = (box.centers[2][None, None, :] > 0.5).astype(float) * np.ones(box.shape)
-    st0 = initial_thermal_state(tp, 0.2, scalar=s0)
-    validate_thermal_inputs(
-        tp, st0, lambda t: Field(jnp.full(box.shape, 0.4), (CENTER,) * 3, box), divergence_tolerance=1e-12
-    )
+    thermal = ThermalProblem(flow, ends, 1.0, 0.5, 0.0, advection="upwind", scalar_diffusivity=0.02)
+    layered = (box.centers[2][None, None, :] > 0.5).astype(float) * np.ones(box.shape)
+    start = initial_thermal_state(thermal, 0.2, scalar=layered)
+
+    def uniform(value):
+        return Field(jnp.full(box.shape, value), (CENTER,) * 3, box)
+
+    def field(t, peak=1.0):
+        return uniform(0.0), uniform(peak + 0.2 * jnp.cos(t)), uniform(0.0)
+
+    validate_thermal_inputs(thermal, start, lambda t: uniform(0.4), divergence_tolerance=1e-12)
 
     @jax.jit
-    def objective(params):
-        gamma_t, j_amp = params
-
-        def b_fn(t):
-            return tuple(
-                Field(jnp.full(box.shape, v), (CENTER,) * 3, box) for v in (0.0, 1.0 + 0.2 * jnp.cos(t), 0.0)
-            )
-
-        def j_fn(t):
-            return boundary_current_faces(box, "z", upper=-j_amp * (1.0 + 0.1 * jnp.sin(t)))
-
-        def q_fn(t):
-            return Field(jnp.full(box.shape, 0.4 * (1.0 + 0.1 * jnp.cos(t))), (CENTER,) * 3, box)
-
-        step_fn = build_thermal_step(
-            tp, dtype=jnp.float64, scheme=RK3, magnetic_field=b_fn, boundary_current=j_fn, marangoni=gamma_t
+    def objective(parameters):
+        step = build_thermal_step(
+            thermal,
+            dtype=jnp.float64,
+            scheme=RK3,
+            magnetic_field=field,
+            boundary_current=lambda t: boundary_current_faces(
+                box, "z", upper=-parameters[1] * (1.0 + 0.1 * jnp.sin(t))
+            ),
+            marangoni=parameters[0],
         )
-        end, _ = advance_thermal(step_fn, st0, q_fn, 6)
-        loss = scalar_variance(end.scalar) + 0.05 * jnp.mean(end.temperature.data**2)
-        return loss, end.scalar
+        end, _ = advance_thermal(step, start, lambda t: uniform(0.4 * (1.0 + 0.1 * jnp.cos(t))), 6)
+        return scalar_variance(end.scalar) + 0.05 * jnp.mean(end.temperature.data**2), end.scalar
 
-    p0 = jnp.array([-0.4, 1.1])
-    (_, end_scalar), grad_ad = jax.value_and_grad(objective, has_aux=True)(p0)
-    vols = jnp.asarray(box.cell_volumes())
-    assert float(jnp.abs(jnp.sum(vols * (end_scalar.data - s0)))) < 1e-13
-    assert float(scalar_variance(end_scalar)) < float(scalar_variance(st0.scalar))
-    eps = 1e-6
-    grad_fd = jnp.array(
-        [
-            (objective(p0 + jnp.array([eps, 0.0]))[0] - objective(p0 - jnp.array([eps, 0.0]))[0]) / (2 * eps),
-            (objective(p0 + jnp.array([0.0, eps]))[0] - objective(p0 - jnp.array([0.0, eps]))[0]) / (2 * eps),
-        ]
-    )
-    assert float(jnp.linalg.norm(grad_ad - grad_fd) / jnp.linalg.norm(grad_fd)) < 1e-7
+    at = jnp.array([-0.4, 1.1])
+    (_, scalar), gradient = jax.value_and_grad(objective, has_aux=True)(at)
+    assert float(jnp.abs(jnp.sum(jnp.asarray(box.cell_volumes()) * (scalar.data - layered)))) < 1e-13
+    assert float(scalar_variance(scalar)) < float(scalar_variance(start.scalar))
+    shifts = 1e-6 * jnp.eye(2)
+    differences = jnp.stack([(objective(at + e)[0] - objective(at - e)[0]) / 2e-6 for e in shifts])
+    assert float(jnp.linalg.norm(gradient - differences) / jnp.linalg.norm(differences)) < 1e-7
+
+    with pytest.raises(ValueError, match="exceeds the problem's magnetic_field"):
+        build_thermal_step(thermal, dtype=jnp.float64, magnetic_field=lambda t: field(t, peak=1.1))
+    implicit = dataclasses.replace(thermal, flow=dataclasses.replace(flow, magnetic_damping="implicit"))
+    with pytest.raises(ValueError, match="needs magnetic_damping='explicit'"):
+        build_thermal_step(implicit, dtype=jnp.float64, magnetic_field=field)
     with pytest.raises(ValueError, match="marangoni requires"):
-        ThermalProblem(ChannelProblem(box, (WALL,) * 3), tc, 1.0, 1.0, 0.0, marangoni=-1.0)
+        ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0, marangoni=-1.0)
     with pytest.raises(ValueError, match="grounded wall"):
         Wall(conductance=0.05, grounded=True)

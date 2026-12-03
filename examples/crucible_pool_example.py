@@ -1,9 +1,14 @@
-"""Simulate a surface-driven liquid-metal crucible pool with Marangoni shear, arc current, and solute mixing.
+"""Stir a liquid-metal pool with an arc on its surface, and differentiate the mixing with respect to the current.
 
 Edit the inputs below, then run ``python examples/crucible_pool_example.py``.
-The script compares static and rotating surface current/magnetic drives in a grounded crucible with a
-free-slip thermocapillary top surface, tracks passive-scalar homogenization, and differentiates the
-mixing objective with respect to the drive amplitude.
+A current enters through a spot on the flat free surface of a grounded crucible in a uniform axial field, and
+heats the surface there. The surface tension gradient and the Lorentz force stir the pool, and a solute that
+starts in one corner spreads. The script compares the pool at rest, a fixed spot and a spot moving in a circle
+by the variance of the solute, and takes the gradient of that variance with respect to the current.
+
+The model is the one of ``docs/physics/thermal.md``: the surface stays flat, and the field is the imposed one,
+without the field of the injected current itself. The variance also falls by the diffusion of the advection
+scheme, which the validation page measures.
 """
 
 from __future__ import annotations
@@ -28,86 +33,70 @@ from hartmax.thermal import (
     thermal_boundary,
 )
 
-# Inputs: crucible geometry, liquid-metal properties, surface arc drive, and time step.
+# Inputs: the crucible, the metal, the arc and the time step, in units of the half width and the viscous time.
 OUTPUT_DIR = Path("artifacts/examples/crucible_pool")
-CELLS = (12, 12, 8)
+CELLS = (16, 16, 8)
 HALF_WIDTH = 1.0
 DEPTH = 0.6
-DT = 0.025
-STEPS = 40
-MARANGONI = -0.35
-SCALAR_DIFFUSIVITY = 0.015
-CURRENT_AMPLITUDE = 1.8
-ROTATION_OMEGA = 2.5
+DT = 0.02
+STEPS = 100
+VISCOSITY = 0.05
+AXIAL_FIELD = 1.5
+MARANGONI = -0.35  # surface tension falls with temperature: the surface flows away from the spot
+SCALAR_DIFFUSIVITY = 0.002
+CURRENT = 1.8  # peak current density of the spot
+SPOT_RADIUS = 0.5  # of the circle the spot moves on
+SPOT_SPEED = 2.5  # angular
 
 
-def pool_run(omega: float, amplitude: float | jax.Array, grid: Grid):
-    """Advance the crucible pool for ``STEPS`` steps and return the end state and mixing ratio."""
-    electric = (
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
-    )
+def pool_run(current: float | jax.Array, speed: float, marangoni: float, grid: Grid):
+    """Advance the pool for ``STEPS`` steps and return the end state, the history and the variance left."""
+    grounded = BoundaryCondition(DIRICHLET)
     flow = ChannelProblem(
         grid,
         (BoundaryCondition(NEUMANN),) * 3,
-        viscosity=0.12,
+        viscosity=VISCOSITY,
         conductivity=1.0,
+        magnetic_field=(0.0, 0.0, AXIAL_FIELD),
         dt=DT,
-        magnetic_damping="explicit",
         slip=((False, False), (False, False), (False, True)),
-        electric_conditions=electric,
+        electric_conditions=(grounded, grounded, BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)),
     )
-    x, y, z = (jnp.asarray(c) for c in grid.centers)
-    xx, yy = x[:, None], y[None, :]
-    conditions = (
-        thermal_boundary("temperature", 0.0, 0.0),
-        thermal_boundary("temperature", 0.0, 0.0),
-        thermal_boundary("temperature", 0.0, 0.0, upper_kind="heat_flux", conductivity=0.4),
-    )
+    cold = thermal_boundary("temperature", 0.0, 0.0)
     problem = ThermalProblem(
         flow,
-        conditions,
+        (cold, cold, thermal_boundary("temperature", 0.0, 0.0, upper_kind="heat_flux", conductivity=0.4)),
         specific_heat=1.0,
         thermal_conductivity=0.4,
         reference_temperature=0.0,
-        advection="upwind",
-        marangoni=MARANGONI,
+        advection="van_leer",
+        marangoni=marangoni,
         scalar_diffusivity=SCALAR_DIFFUSIVITY,
     )
+    x, y = jnp.asarray(grid.centers[0])[:, None], jnp.asarray(grid.centers[1])[None, :]
 
-    def spot_profile(t):
-        """Gaussian arc footprint rotating at angular speed ``omega``."""
-        xc, yc = 0.50 * jnp.cos(omega * t + 0.7), 0.50 * jnp.sin(omega * t + 0.7)
-        return jnp.exp(-5.0 * ((xx - xc) ** 2 + (yy - yc) ** 2))
+    def spot(t):
+        """The arc's footprint on the surface, a Gaussian whose centre moves on a circle."""
+        xc, yc = SPOT_RADIUS * jnp.cos(speed * t + 0.7), SPOT_RADIUS * jnp.sin(speed * t + 0.7)
+        return jnp.exp(-5.0 * ((x - xc) ** 2 + (y - yc) ** 2))
 
-    def current_drive(t):
-        """Downward normal current density injected across the free top surface."""
-        return boundary_current_faces(grid, "z", upper=-amplitude * spot_profile(t))
+    def arc_current(t):
+        """The current density entering through the surface, downwards."""
+        return boundary_current_faces(grid, "z", upper=-current * spot(t))
 
-    def magnetic_drive(t):
-        """Rotating horizontal field plus axial guide field across the melt."""
-        bx = -0.8 * jnp.sin(omega * t) * jnp.ones(grid.shape)
-        by = 0.8 * jnp.cos(omega * t) * jnp.ones(grid.shape)
-        bz = 1.2 * jnp.ones(grid.shape)
-        return tuple(Field(b, (CENTER,) * 3, grid) for b in (bx, by, bz))
+    def arc_heat(t):
+        """The arc's heat, deposited in the surface layer of cells."""
+        layer = jnp.zeros(grid.shape).at[:, :, -1].set(3.5 * spot(t) / float(grid.widths[2][-1]))
+        return Field(layer, (CENTER,) * 3, grid)
 
-    def heat_drive(t):
-        """Top-layer volumetric heat deposition moving with the arc spot."""
-        top_layer = jnp.zeros(grid.shape).at[:, :, -1].set(3.5 * spot_profile(t) / float(grid.widths[2][-1]))
-        return Field(top_layer, (CENTER,) * 3, grid)
-
-    step = build_thermal_step(
-        problem, dtype=jnp.float64, magnetic_field=magnetic_drive, boundary_current=current_drive
-    )
-    solute0 = ((x[:, None, None] < -0.2) & (y[None, :, None] < -0.2)).astype(float) * jnp.ones(grid.shape)
-    start = initial_thermal_state(problem, 0.0, scalar=solute0)
-    final, history = advance_thermal(step, start, heat_drive, STEPS)
-    ratio = scalar_variance(final.scalar) / scalar_variance(start.scalar)
-    return final, history, ratio
+    step = build_thermal_step(problem, dtype=jnp.float64, boundary_current=arc_current)
+    corner = (jnp.asarray(grid.centers[0])[:, None, None] < -0.2) & (y[:, :, None] < -0.2)
+    start = initial_thermal_state(problem, 0.0, scalar=corner * jnp.ones(grid.shape))
+    final, history = advance_thermal(step, start, arc_heat, STEPS)
+    return final, history, scalar_variance(final.scalar) / scalar_variance(start.scalar)
 
 
-# Run static and rotating drives, evaluate the exact gradient, and save diagnostics.
+# Run the pool at rest, with a fixed spot and with a moving one; differentiate; save a figure and a summary.
 enable_x64()
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 mesh = Grid(
@@ -115,25 +104,33 @@ mesh = Grid(
     uniform_faces(CELLS[1], -HALF_WIDTH, HALF_WIDTH),
     uniform_faces(CELLS[2], 0.0, DEPTH),
 )
-static_state, static_hist, static_ratio = pool_run(0.0, CURRENT_AMPLITUDE, mesh)
-rot_state, rot_hist, rot_ratio = pool_run(ROTATION_OMEGA, CURRENT_AMPLITUDE, mesh)
-grad_amp = float(jax.grad(lambda a: pool_run(ROTATION_OMEGA, a, mesh)[2])(jnp.asarray(CURRENT_AMPLITUDE)))
+_, _, rest_left = pool_run(0.0, 0.0, 0.0, mesh)
+_, _, fixed_left = pool_run(CURRENT, 0.0, MARANGONI, mesh)
+moving, record, moving_left = pool_run(CURRENT, SPOT_SPEED, MARANGONI, mesh)
+gradient = jax.grad(lambda c: pool_run(c, SPOT_SPEED, MARANGONI, mesh)[2])(jnp.asarray(CURRENT))
 
 fig, axes = plt.subplots(1, 2, figsize=(8.5, 3.6), constrained_layout=True)
-axes[0].imshow(np.asarray(rot_state.temperature.data[:, :, -1]).T, origin="lower", cmap="inferno")
-axes[0].set_title("Top-surface temperature")
-axes[1].imshow(np.asarray(rot_state.scalar.data[:, CELLS[1] // 2, :]).T, origin="lower", cmap="viridis")
-axes[1].set_title("Midplane solute concentration")
+box = (-HALF_WIDTH, HALF_WIDTH, -HALF_WIDTH, HALF_WIDTH)
+shown = axes[0].imshow(
+    np.asarray(moving.temperature.data[:, :, -1]).T, origin="lower", cmap="inferno", extent=box
+)
+fig.colorbar(shown, ax=axes[0], label="temperature")
+axes[0].set(title="Surface temperature", xlabel="x", ylabel="y")
+shown = axes[1].imshow(np.asarray(moving.scalar.data[:, :, -1]).T, origin="lower", cmap="viridis", extent=box)
+fig.colorbar(shown, ax=axes[1], label="concentration")
+axes[1].set(title="Surface solute", xlabel="x", ylabel="y")
 plot_path = OUTPUT_DIR / "crucible_pool.png"
 fig.savefig(plot_path, dpi=140)
 plt.close(fig)
 
 summary = {
-    "static_variance_ratio": float(static_ratio),
-    "rotating_variance_ratio": float(rot_ratio),
-    "d_variance_ratio_d_amplitude": grad_amp,
-    "max_charge_residual": float(jnp.max(rot_hist.charge_residual)),
-    "max_mass_residual": float(jnp.max(rot_hist.mass_residual)),
+    "variance_left_at_rest": float(rest_left),
+    "variance_left_fixed_spot": float(fixed_left),
+    "variance_left_moving_spot": float(moving_left),
+    "d_variance_left_d_current": float(gradient),
+    "peak_speed": max(float(jnp.max(jnp.abs(u.data))) for u in moving.velocity),
+    "max_charge_residual": float(jnp.max(record.charge_residual)),
+    "max_mass_residual": float(jnp.max(record.mass_residual)),
     "plot": plot_path.name,
 }
 (OUTPUT_DIR / "crucible_pool_summary.json").write_text(json.dumps(summary, indent=2) + "\n")

@@ -1533,172 +1533,118 @@ def open_ducts() -> None:
 
 
 def thermal_marangoni() -> None:
-    """Birikh (1966) thermocapillary slot under vertical magnetic braking, and 3-D crucible solute mixing."""
+    """The thermocapillary return flow against its exact profile, and a pool stirred by an arc on its surface."""
     from hartmax.core3d import boundary_current_faces
     from hartmax.grid import DIRICHLET
     from hartmax.thermal import scalar_variance
 
     hartmax.enable_x64()
-    slot = Grid(uniform_faces(40, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(24, 0.0, 1.0))
-    t_cond = (
+    top_slip, wall = ((False, False), (False, False), (False, True)), BoundaryCondition(NEUMANN)
+
+    def exact(ha, z):  # u'' - Ha^2 u = dp/dx, u(0) = 0, u'(1) = -1, no net flow
+        if not ha:
+            return -0.25 * (3.0 * z**2 - 2.0 * z)
+        rows = [[-ha * np.sinh(ha), ha * np.cosh(ha)], [1.0 - np.sinh(ha) / ha, (np.cosh(ha) - 1.0) / ha]]
+        core, layer = np.linalg.solve(rows, [-1.0, 0.0])
+        return core * (1.0 - np.cosh(ha * z)) + layer * np.sinh(ha * z)
+
+    slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(40, 0.0, 1.0))
+    ends = (
         thermal_boundary("temperature", -3.0, 3.0),
         thermal_boundary("periodic"),
         thermal_boundary("heat_flux", conductivity=1.0),
     )
-    x_init = slot.centers[0][:, None, None] * np.ones(slot.shape)
-    z_slot = np.asarray(slot.centers[2])
     profiles = {}
-    for ha, dt_s, n_s in ((0.0, 0.025, 320), (4.0, 0.02, 320), (10.0, 0.008, 500)):
+    for ha in (0.0, 6.0, 20.0):
         flow = ChannelProblem(
-            slot,
-            (BoundaryCondition(NEUMANN), BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN)),
-            conductivity=1.0 if ha else 0.0,
-            magnetic_field=(0.0, 0.0, ha),
-            dt=dt_s,
-            slip=((False, False), (False, False), (False, True)),
+            slot, (wall, _WRAP, wall), conductivity=float(ha > 0), magnetic_field=(0.0, 0.0, ha), dt=0.025,
+            slip=top_slip,
+        )  # fmt: skip
+        thermal = ThermalProblem(
+            flow, ends, 1.0, 1.0, 0.0, joule_heating=False, advection="off", marangoni=-1.0
         )
-        tp = ThermalProblem(flow, t_cond, 1.0, 1.0, 0.0, joule_heating=False, advection="off", marangoni=-1.0)
-        st, _ = advance_thermal(
-            build_thermal_step(tp, dtype=jnp.float64),
-            initial_thermal_state(tp, x_init),
-            Field(jnp.zeros(slot.shape), (CENTER,) * 3, slot),
-            n_s,
-        )
-        profiles[ha] = np.asarray(st.velocity[0].data[20, 0])
+        start = initial_thermal_state(thermal, slot.centers[0][:, None, None] * np.ones(slot.shape))
+        still = Field(jnp.zeros(slot.shape), (CENTER,) * 3, slot)
+        state, _ = advance_thermal(build_thermal_step(thermal, dtype=jnp.float64), start, still, 320)
+        profiles[ha] = np.asarray(state.velocity[0].data[18, 0])
 
-    box = Grid(uniform_faces(16, -1.0, 1.0), uniform_faces(16, -1.0, 1.0), uniform_faces(10, 0.0, 0.6))
-    x, y, _ = (jnp.asarray(c) for c in box.centers)
-    xx, yy = x[:, None], y[None, :]
-    e_cond = (
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET),
-        BoundaryCondition(DIRICHLET, upper_kind=NEUMANN),
-    )
-    fl = ChannelProblem(
-        box,
-        (BoundaryCondition(NEUMANN),) * 3,
-        viscosity=0.06,
-        conductivity=1.0,
-        dt=0.025,
-        magnetic_damping="explicit",
-        slip=((False, False), (False, False), (False, True)),
-        electric_conditions=e_cond,
-    )
-    tc = (
-        thermal_boundary("temperature", 0.0, 0.0),
-        thermal_boundary("temperature", 0.0, 0.0),
-        thermal_boundary("temperature", 0.0, 0.0, upper_kind="heat_flux", conductivity=0.4),
-    )
-    tp_pool = ThermalProblem(fl, tc, 1.0, 0.4, 0.0, marangoni=-0.35, scalar_diffusivity=0.003)
-    s0 = ((x[:, None, None] < -0.2) & (y[None, :, None] < -0.2)).astype(float) * jnp.ones(box.shape)
+    box = Grid(uniform_faces(16, -1.0, 1.0), uniform_faces(16, -1.0, 1.0), uniform_faces(8, 0.0, 0.6))
+    x, y = jnp.asarray(box.centers[0])[:, None], jnp.asarray(box.centers[1])[None, :]
+    grounded, cold = BoundaryCondition(DIRICHLET), thermal_boundary("temperature", 0.0, 0.0)
+    pool = ChannelProblem(
+        box, (wall,) * 3, viscosity=0.05, conductivity=1.0, magnetic_field=(0.0, 0.0, 1.5), dt=0.02, slip=top_slip,
+        electric_conditions=(grounded, grounded, BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)),
+    )  # fmt: skip
+    lid = thermal_boundary("temperature", 0.0, 0.0, upper_kind="heat_flux", conductivity=0.4)
+    corner = ((x[:, :, None] < -0.2) & (y[:, :, None] < -0.2)) * jnp.ones(box.shape)
+    traces, last = {}, None
+    for label, current, speed, gamma in (("at rest", 0.0, 0.0, 0.0), ("fixed spot", 1.8, 0.0, -0.35), ("moving spot", 1.8, 2.5, -0.35)):  # fmt: skip
+        thermal = ThermalProblem(
+            pool,
+            (cold, cold, lid),
+            1.0,
+            0.4,
+            0.0,
+            advection="van_leer",
+            marangoni=gamma,
+            scalar_diffusivity=0.002,
+        )
 
-    traces, frames, end_states = {}, [], {}
-    for label, omega in (("Static 1-arc dwell", 0.0), ("Rotating 4-arc drive", 1.2)):
-        spot = lambda t, w=omega: jnp.exp(  # noqa: E731
-            -5.0 * ((xx - 0.52 * jnp.cos(w * t + 0.7)) ** 2 + (yy - 0.52 * jnp.sin(w * t + 0.7)) ** 2)
+        def spot(t, speed=speed):
+            return jnp.exp(-5.0 * ((x - 0.5 * jnp.cos(speed * t + 0.7)) ** 2 + (y - 0.5 * jnp.sin(speed * t + 0.7)) ** 2))  # fmt: skip
+
+        step = build_thermal_step(
+            thermal, dtype=jnp.float64,
+            boundary_current=lambda t, current=current, spot=spot: boundary_current_faces(box, "z", upper=-current * spot(t)),
+        )  # fmt: skip
+        heat = lambda t, spot=spot: Field(  # noqa: E731
+            jnp.zeros(box.shape).at[:, :, -1].set(3.5 * spot(t) / float(box.widths[2][-1])),
+            (CENTER,) * 3,
+            box,
         )
-        step_fn = build_thermal_step(
-            tp_pool,
-            dtype=jnp.float64,
-            magnetic_field=lambda t, w=omega: tuple(
-                Field(b, (CENTER,) * 3, box)
-                for b in (
-                    -1.1 * jnp.sin(w * t) * jnp.ones(box.shape),
-                    1.1 * jnp.cos(w * t) * jnp.ones(box.shape),
-                    1.4 * jnp.ones(box.shape),
-                )
-            ),
-            boundary_current=lambda t, s=spot: boundary_current_faces(box, "z", upper=-3.2 * s(t)),
-        )
-        q_fn = lambda t, s=spot: Field(  # noqa: E731
-            jnp.zeros(box.shape).at[:, :, -1].set(3.0 * s(t) / float(box.widths[2][-1])), (CENTER,) * 3, box
-        )
-        st = initial_thermal_state(tp_pool, 0.0, scalar=s0)
-        v0 = float(scalar_variance(st.scalar))
-        curve = [1.0]
+        state = initial_thermal_state(thermal, 0.0, scalar=corner)
+        start, curve = float(scalar_variance(state.scalar)), [1.0]
         for _ in range(25):
-            st, _ = advance_thermal(step_fn, st, q_fn, 4)
-            curve.append(float(scalar_variance(st.scalar)) / v0)
-            if omega > 0.0:
-                frames.append(np.asarray(st.scalar.data[:, :, -2]).T)
-        traces[label], end_states[label] = np.array(curve), st
+            state, _ = advance_thermal(step, state, heat, 4)
+            curve.append(float(scalar_variance(state.scalar)) / start)
+        traces[label], last = np.array(curve), state
 
     with plt.rc_context(PAPER):
         fig, axes = plt.subplots(1, 3, figsize=(12.2, 3.6), constrained_layout=True)
-        z_ref = np.linspace(0.0, 1.0, 120)
-        axes[0].plot(
-            -0.25 * (3.0 * z_ref**2 - 2.0 * z_ref),
-            z_ref,
-            "--",
-            color="tab:red",
-            lw=1.3,
-            label="Birikh (1966)",
-        )
-        for (ha, u_p), color in zip(profiles.items(), SERIES[:3], strict=True):
-            axes[0].plot(
-                u_p, z_slot, "o-" if ha == 0 else "-", ms=3, color=color, lw=1.5, label=f"Ha = {ha:g}"
-            )
+        z, fine = np.asarray(slot.centers[2]), np.linspace(0.0, 1.0, 200)
+        for (ha, profile), color in zip(profiles.items(), SERIES[:3], strict=True):
+            axes[0].plot(exact(ha, fine), fine, color=color, lw=1.3)
+            axes[0].plot(profile[::2], z[::2], "o", color=color, ms=4, label=f"Ha = {ha:g}", **OPEN)
         axes[0].axvline(0.0, color=MUTED, lw=0.7, ls=":")
-        axes[0].set(xlabel=r"$u_x(0, z)$", ylabel="z / H", title="Thermocapillary slot & braking")
+        axes[0].set(
+            xlabel=r"$u_x\,\mu / (\gamma_T\,\partial_x T\,H)$",
+            ylabel="z / H",
+            title="Return flow: exact (lines)",
+        )
         axes[0].legend(frameon=False, fontsize=8.5)
         _panel(axes[0], "a")
-
-        rot = end_states["Rotating 4-arc drive"]
-        im = axes[1].pcolormesh(
-            np.asarray(box.centers[0]),
-            np.asarray(box.centers[1]),
-            np.asarray(rot.scalar.data[:, :, -2]).T,
-            cmap="viridis",
-            shading="auto",
-            vmin=0.0,
-            vmax=1.0,
+        centres = [np.asarray(c) for c in box.centers[:2]]
+        shown = axes[1].pcolormesh(
+            *centres, np.asarray(last.scalar.data[:, :, -1]).T, cmap="viridis", shading="auto"
         )
-        u_slice = 0.5 * (
-            np.asarray(rot.velocity[0].data[:-1, :, -2]) + np.asarray(rot.velocity[0].data[1:, :, -2])
-        )
-        v_slice = 0.5 * (
-            np.asarray(rot.velocity[1].data[:, :-1, -2]) + np.asarray(rot.velocity[1].data[:, 1:, -2])
-        )
+        u, v = (np.asarray(c.data[:, :, -1]) for c in last.velocity[:2])
         axes[1].quiver(
-            np.asarray(box.centers[0])[::2],
-            np.asarray(box.centers[1])[::2],
-            u_slice[::2, ::2].T,
-            v_slice[::2, ::2].T,
-            color="white",
-            scale=4.5,
-            width=0.006,
-        )
+            centres[0][::2], centres[1][::2], (0.5 * (u[:-1] + u[1:]))[::2, ::2].T,
+            (0.5 * (v[:, :-1] + v[:, 1:]))[::2, ::2].T, color="white", scale=9.0, width=0.006,
+        )  # fmt: skip
         axes[1].set_aspect("equal")
-        axes[1].set(xlabel="x / R", ylabel="y / R", title="Subsurface swirl & solute")
-        fig.colorbar(im, ax=axes[1], shrink=0.85, label="Solute c")
+        axes[1].set(xlabel="x", ylabel="y", title="Surface flow and solute, moving spot")
+        fig.colorbar(shown, ax=axes[1], shrink=0.85, label="concentration")
         _panel(axes[1], "b")
-
-        t_axis = np.arange(len(traces["Static 1-arc dwell"])) * 4 * fl.dt
-        for (label, curve), color, ls in zip(traces.items(), SERIES[:2], ("--", "-"), strict=True):
-            axes[2].plot(t_axis, curve, ls, color=color, lw=1.7, label=label)
-        axes[2].set(
-            xlabel="time", ylabel=r"$\sigma_c^2(t)\,/\,\sigma_c^2(0)$", title="Passive-scalar homogenization"
-        )
+        times = np.arange(26) * 4 * pool.dt
+        for (label, curve), color, style in zip(
+            traces.items(), (MUTED, *SERIES[:2]), (":", "--", "-"), strict=True
+        ):
+            axes[2].plot(times, curve, style, color=color, lw=1.7, label=label)
+        axes[2].set(xlabel="time", ylabel="variance of the solute / initial", title="Mixing by the arc")
         axes[2].legend(frameon=False, fontsize=8.5)
         _panel(axes[2], "c")
         _save_webp(fig, STATIC / "thermal_marangoni.webp", dpi=110, palette=True)
-
-    cmap = plt.get_cmap("viridis")
-    pil_frames = [
-        Image.fromarray((cmap(np.clip(f[::-1], 0.0, 1.0))[:, :, :3] * 255).astype(np.uint8)).resize(
-            (220, 220), Image.NEAREST
-        )
-        for f in frames
-    ]
-    pil_frames[0].save(
-        STATIC / "crucible_mixing.webp",
-        save_all=True,
-        append_images=pil_frames[1:],
-        duration=110,
-        loop=0,
-        quality=55,
-        method=6,
-    )
 
 
 NUMERICS = {"grid": numerics_grid, "shift": numerics_shift, "fringe": open_ducts}

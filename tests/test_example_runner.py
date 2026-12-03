@@ -88,12 +88,13 @@ def test_open_duct_inertia_example_reports_a_small_positive_share(tmp_path: Path
     assert all(row["relative_residual"] <= 1e-9 and row["status"] == 0 for row in summary["rows"])
 
 
-def test_crucible_pool_example_mixes_solute_and_differentiates_drive(tmp_path: Path):
+def test_crucible_pool_example_stirs_more_than_diffusion_and_differentiates_the_current(tmp_path: Path):
     script = Path(__file__).resolve().parents[1] / "examples/crucible_pool_example.py"
-    subprocess.run([sys.executable, script], cwd=tmp_path, timeout=90, check=True)
+    subprocess.run([sys.executable, script], cwd=tmp_path, timeout=180, check=True)
     summary_path = next((tmp_path / "artifacts").rglob("crucible_pool_summary.json"))
     summary = json.loads(summary_path.read_text())
-    assert 0.0 < summary["rotating_variance_ratio"] < 1.0
+    left = [summary[f"variance_left_{case}"] for case in ("moving_spot", "fixed_spot", "at_rest")]
+    assert 0.0 < left[0] < left[1] - 0.03 < left[2] - 0.06 < 1.0  # 0.737, 0.800 and 0.871
     assert summary["max_charge_residual"] < 1e-12 and summary["max_mass_residual"] < 1e-12
-    assert isinstance(summary["d_variance_ratio_d_amplitude"], float)
+    assert summary["d_variance_left_d_current"] < 0.0  # more current mixes more
     assert (summary_path.parent / summary["plot"]).is_file()

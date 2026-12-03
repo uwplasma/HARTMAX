@@ -68,6 +68,8 @@ class Wall:
     ``temperature`` or ``heat_flux`` (outward conductive flux, positive cools; a
     number or an array over the two other axes) set the thermal condition; neither
     is adiabatic. Both are static until the thermal kernels take traced data.
+    ``slip`` makes the end a flat free surface, with no tangential stress but the thermocapillary one of
+    ``Thermal.marangoni``; ``grounded`` holds its potential at zero, an electrode.
 
     The numbers of a conducting wall are leaves of the :class:`Problem`: ``conductance``, ``conductivity``
     and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``,
@@ -164,13 +166,13 @@ Bc = Wall | Sides | Open | str  # one entry of ``Problem.bc``: what each axis is
         "outlet_backflow",
         "hold_flow",
         "marangoni",
-        "scalar_diffusivity",
     ),
 )
 @dataclass(frozen=True, eq=False)
 class Thermal:
     """Heat capacity, conductivity, Boussinesq buoyancy and heating, as :class:`hartmax.thermal.ThermalProblem`;
-    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`hartmax.thermal.build_thermal_step`)."""
+    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`hartmax.thermal.build_thermal_step`);
+    ``marangoni`` is the slope of the surface tension in temperature, acting on ``Wall(slip=True)`` ends."""
 
     specific_heat: float
     thermal_conductivity: float
@@ -184,7 +186,6 @@ class Thermal:
     initial_temperature: float = 0.0
     hold_flow: bool = False
     marangoni: float = 0.0
-    scalar_diffusivity: float | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -472,11 +473,6 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
         n: float(host(getattr(thermal, n), n))
         for n in ("specific_heat", "reference_temperature", "expansion_coefficient", "marangoni")
     }
-    diffusivity = (
-        None
-        if thermal.scalar_diffusivity is None
-        else float(host(thermal.scalar_diffusivity, "scalar_diffusivity"))
-    )
     return ThermalProblem(
         flow,
         tuple(conditions),
@@ -485,7 +481,6 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
         gravity=tuple(float(g) for g in thermal.gravity),
         advection=thermal.advection,
         outlet_backflow=thermal.outlet_backflow,
-        scalar_diffusivity=diffusivity,
         **numbers,
     )
 

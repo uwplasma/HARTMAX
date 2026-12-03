@@ -37,7 +37,7 @@ $$
 | $\alpha=k/(\rho_0 c_p)$ | thermal diffusivity | `ThermalProblem.diffusivity`, derived |
 | $T_r$, $\beta$, $\mathbf g$ | reference temperature, expansion coefficient, gravity (pointing down) | `.reference_temperature`, `.expansion_coefficient`, `.gravity` |
 | $\gamma_T = \partial\gamma/\partial T$, $D_c$ | surface-tension temperature slope, passive-scalar diffusivity | `.marangoni`, `.scalar_diffusivity` |
-| $q$ | external heat per unit volume and time | the `heat_source` cell field (or `t -> Field` callable) passed to each step |
+| $q$ | external heat per unit volume and time | the `heat_source` cell field, or function of time, passed to each step |
 
 The model assumes a small magnetic Reynolds number, an incompressible flow, Fourier conduction with
 constant properties, and density that varies only in the buoyancy force. The flow should satisfy
@@ -125,20 +125,65 @@ on wall faces and adds it before the division by density and the projection. Whi
 building the problem refuses a component of $\mathbf g$ along a periodic axis, because no periodic
 pressure balances its mean and the step does not subtract the mean temperature (ADR 0008, D32).
 
-On a free-slip boundary (`ChannelProblem.slip` or `Wall(slip=True)`), setting `ThermalProblem.marangoni`
-($\gamma_T = \partial\gamma/\partial T$) applies the thermocapillary shear stress
-$\boldsymbol\tau = \gamma_T\nabla_t T_s$ as the boundary-cell force density $(\gamma_T/\Delta x_n)\nabla_t T_s$,
-reproducing Birikh's closed-slot velocity profile and its Hartmann braking. Surface-injected normal current
-`core3d.boundary_current_faces` (with optional grounded electrodes `Wall(grounded=True)` or
-`ChannelProblem.electric_conditions`) and time-dependent `magnetic_field(t)`, `boundary_current(t)` and
-`heat_source(t)` callables let multi-electrode arc drives evolve and differentiate end to end. Setting
-`scalar_diffusivity` evolves a conservative passive solute field `ThermalState.scalar` on `flow.grid`,
-whose homogenization is measured by `thermal.scalar_variance`.
+### A free surface, a driven current and a carried scalar
 
-```{image} ../_static/crucible_mixing.webp
-:alt: Animated midplane passive-scalar homogenization under rotating surface arc current and Marangoni shear
+A wall end can be a flat free surface instead: `Wall(slip=True)`, or `ChannelProblem.slip`. The normal
+velocity is zero there and the tangential velocity has no normal gradient. With
+`ThermalProblem.marangoni` set to $\gamma_T=\partial\gamma/\partial T$, the surface carries the
+thermocapillary stress
+
+$$
+\mu\,\partial_n\mathbf u_t=\gamma_T\,\nabla_s T_s ,
+$$
+
+with $T_s$ the temperature on the surface. The step applies it as the force density
+$\gamma_T\nabla_s T_s/\Delta n$ in the layer of cells under the surface, $\Delta n$ their height. That
+is the stress integrated over the control volume, so the viscous operator keeps its homogeneous
+condition and its fast solve.
+
+A boundary can be an electrode. `Wall(grounded=True)`, or `ChannelProblem.electric_conditions`, holds
+the potential at zero on that end: an ideal conductor, which returns any net current, so the periodic
+axes beside it are short-circuited. `boundary_current` drives a normal current density through insulating
+ends (`core3d.boundary_current_faces` builds it). It must have somewhere to go: a grounded end, or a
+zero sum over the boundary. Otherwise the potential problem has no solution and the step refuses it. It
+is also refused beside thin, resolved or solid conducting walls, where the closure of a driven current is
+not formulated. With a driven current the mechanical balance gains a term: the Lorentz work plus the
+Joule heat equals the electrical power $-\sum J_n\phi_s A$ fed in through the driven faces, with
+$\phi_s$ the surface potential of Ohm's law. The test of the driven current checks it to round-off.
+
+`magnetic_field`, `boundary_current` and `heat_source` may be functions of time. RK3 takes each at the
+time of each stage. The problem's own `magnetic_field` then acts as a bound: every component of the
+field in time stays within the largest magnitude of the static one, which is what the stability limit
+of the explicit damping (`magnetic_damping="explicit"`, required here) and the open-circuit axes are
+computed from. A field beyond its bound is refused.
+
+`scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
+fluxes as the heat with no flux through any wall. Its total is conserved to round-off.
+`thermal.scalar_variance` measures how mixed it is.
+
+```{image} ../_static/thermal_marangoni.webp
+:alt: Thermocapillary return flow against its exact profile at three Hartmann numbers; surface flow and solute in a pool stirred by an arc; the solute's variance in time at rest, with a fixed spot and with a moving one
 :align: center
 ```
+
+What the model leaves out decides where it applies:
+
+- **The surface is flat and fixed.** Thermocapillary deflection is of the order of the capillary number
+  $|\gamma_T|\Delta T/\gamma$ (Zebib, Homsy and Meiburg 1985), and a current $I$ through a pool of radius
+  $R$ and depth $H$ lifts the surface by about $\mu_0 I^2/(2\rho g R^2)$ (Herreman et al. 2019). Both
+  must be small against $H$. Melting, solidification and the arc's pressure are not modelled.
+- **The field is the imposed one.** The current's own field, about $\mu_0 I/(2\pi R)$, is left out, so
+  the electro-vortex flow it drives (Shercliff 1970; Bojarevičs et al. 1989) is absent. The model
+  applies where the imposed field is much the larger, or the self-field is supplied as part of
+  `magnetic_field`.
+- **A field in time induces nothing.** The currents a changing field induces are left out, which
+  needs $\mu_0\sigma\omega R^2\ll1$ and $\sigma\omega B R\ll J$ for a field of frequency $\omega$ beside
+  a driven current density $J$. The stirring of a rotating field is that induced current, so this model
+  does not give it.
+- **The scheme mixes too.** First-order upwind adds the diffusivity $u\,\Delta x\,(1-c)/2$ at Courant
+  number $c$ (LeVeque 2002), which the tests reproduce to round-off with the scalar's own diffusivity at
+  zero; `advection="van_leer"` loses a tenth as much in the same test. A variance used as an objective
+  is meaningful where the scalar's diffusivity exceeds that, or the mesh is refined until it does.
 
 The step is first order and partitioned, with every source taken from the old state $n$:
 

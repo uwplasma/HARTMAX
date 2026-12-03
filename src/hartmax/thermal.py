@@ -75,6 +75,8 @@ from .core3d import (
     ChannelProblem,
     Tableau,
     _advance_momentum,
+    _bounded_field,
+    _injected,
     _lorentz_from_currents,
     conjugate_grid,
     enforce_face_constraints,
@@ -216,6 +218,9 @@ class ThermalProblem:
     ``"reservoir_flux"`` brings in the reservoir temperature each step is given
     as ``backflow_temperature``, a prescribed total heat flux ``C u T_res``.
 
+    ``marangoni`` is the slope of the surface tension in temperature: on the flow's free-slip ends it adds the
+    thermocapillary stress ``marangoni * grad_s T``. ``scalar_diffusivity``, when not ``None``, carries a
+    passive scalar (``ThermalState.scalar``) by the heat's fluxes, with no flux through any wall.
     ``walls`` adds solid walls that conduct and store heat: per axis ``(lower, upper)``, each
     ``None`` or a :class:`hartmax.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
     :attr:`thermal_grid`, ``thermal_conditions`` hold on its outer surface, and the flow stays on its own grid
@@ -887,7 +892,10 @@ def build_thermal_step(
     float64 with x64 enabled before setup, else float32. The step is bound to
     this problem's time step, properties, boundary data and precision; rebuild it
     when any of them changes. ``heat_source`` is the external heat per unit volume
-    and time on the cells.
+    and time on the cells, a field or a function of time; RK3 takes the function at each stage's time.
+
+    ``magnetic_field`` and ``boundary_current`` are functions of time for :func:`hartmax.core3d.face_currents`,
+    which states their bounds; ``marangoni`` replaces the problem's coefficient with a value that may be traced.
 
     Under Euler, the default, everything is taken from the old state, a first-order partitioned step: one
     electric solve gives the Lorentz force and the Joule heat, buoyancy comes from
@@ -952,6 +960,9 @@ def build_thermal_step(
     viscous = None if hold_flow else flow.viscous_factorizations(*(() if scheme is EULER else (scheme,)))
     if flow.conducting_walls or flow.electric_conditions is not None:
         flow.potential_factorization()  # built once here, so tracing only looks it up
+    for drive, check in ((magnetic_field, _bounded_field), (boundary_current, _injected)):
+        if drive is not None:  # refuse here what the first step would
+            check(drive(jnp.zeros((), dtype)), flow)
     dt, alpha, capacity = float(flow.dt), problem.diffusivity, problem.heat_capacity
     reference, beta = float(problem.reference_temperature), float(problem.expansion_coefficient)
     upwind = problem.advection != "off"  # either scheme carries heat with the flow
@@ -1016,6 +1027,8 @@ def build_thermal_step(
         state: ThermalState, heat_source: Field, *, backflow_temperature: float | jnp.ndarray | None = None
     ) -> tuple[ThermalState, ThermalDiagnostics]:
         state = _with_pressure(state)
+        if callable(heat_source):
+            heat_source = heat_source(state.time)
         velocity, temperature, pressure = state.velocity, state.temperature, state.pressure
         reservoir = _reservoir(problem, backflow_temperature, compute)
         _, currents, field = face_currents(
@@ -1155,6 +1168,8 @@ def _staged(
         u, heated, pressure_field, carried, before = velocity, temperature, state.pressure, None, None
         solute, s_before, now = state.scalar, None, state.time
         joule_power, transport_sum, conducted_sum, out = 0.0, 0.0, 0.0, 0.0
+        timed = callable(heat_source)  # a source in time is taken at each stage's own time
+        external_rate = 0.0 if timed else heat_source.data
         for k, (explicit, previous, implicit) in enumerate(
             zip(scheme.explicit, scheme.carried, scheme.implicit)
         ):
@@ -1167,7 +1182,8 @@ def _staged(
             )
             body = face_lorentz_force(_lorentz_from_currents(currents, field, flow), flow)
             joule, transport = heat_rate(heated, u, currents)
-            explicit_rate = (joule + heat_source.data) / capacity - transport
+            source = heat_source(now).data if timed else external_rate
+            explicit_rate = (joule + source) / capacity - transport
             old = explicit + previous - implicit
             conducted = alpha * laplacian(heated, conditions).data
             change = explicit * explicit_rate + old * conducted + implicit * alpha * lift.data
@@ -1194,6 +1210,10 @@ def _staged(
                 s_solver = replace(scalar_diffusion, coefficient=implicit * dt * s_diff)
                 solute, s_before = s_solver.solve(solute.replace_data(solute.data + dt * s_change)), s_adv
             joule_power = joule_power + explicit * joule + (0.0 if before is None else previous * before[1])
+            if timed:
+                external_rate = (
+                    external_rate + explicit * source + (0.0 if before is None else previous * before[3])
+                )
             transport_sum = (
                 transport_sum + explicit * transport + (0.0 if before is None else previous * before[2])
             )
@@ -1201,15 +1221,16 @@ def _staged(
                 conducted_sum + old * conducted + implicit * alpha * laplacian(new, conditions).data
             )
             out = out + old * _heat_out(heated, problem) + implicit * _heat_out(new, problem)
-            before, heated, now = (explicit_rate, joule, transport), new, now + (explicit + previous) * dt
+            before, heated = (explicit_rate, joule, transport, source), new
+            now = now + (explicit + previous) * dt
         stored = heated.data - temperature.data
-        sources = joule_power + heat_source.data
+        sources = joule_power + external_rate
         balance = stored / dt + transport_sum - conducted_sum - sources / capacity
         storage, sensible = (
             total(capacity * stored) / dt,
             total(capacity * (heated.data - reference)),
         )
-        joule_total, external = total(joule_power), total(heat_source.data)
+        joule_total, external = total(joule_power), total(external_rate)
         excess = jnp.maximum(*(jnp.max(jnp.abs(t.data - reference)) for t in (temperature, heated)))
         zero = jnp.zeros((), temperature.dtype)
         values = (
@@ -1268,8 +1289,7 @@ def advance_thermal(
     def single(carry: ThermalState, _) -> tuple[ThermalState, ThermalDiagnostics]:
         # A state that ends non-finite is not taken: the run holds its last finite state (the diagnostics' own
         # ``finite``, which counts the outlet values too, is only reported).
-        source = heat_source(carry.time) if callable(heat_source) else heat_source
-        new, diagnostics = thermal_step(carry, source, **options)
+        new, diagnostics = thermal_step(carry, heat_source, **options)
         ended = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in jax.tree_util.tree_leaves(new)]))
         if carry.statistics is not None:  # each step's end state, weighed by its step
             averages = plane_averages(new.velocity, thermal_step.problem.flow, new.temperature) | {

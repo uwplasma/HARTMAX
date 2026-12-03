@@ -96,5 +96,5 @@ path = "examples/crucible_pool_example.py"
 command = "python examples/crucible_pool_example.py"
 status = "research-stage"
 runtime = "portable"
-outputs = ["variance ratio", "drive sensitivity", "surface and midplane figure", "diagnostics"]
+outputs = ["variance left at rest, with a fixed and a moving spot", "its derivative in the current", "surface figure", "diagnostics"]
 docs = "docs/physics/thermal.md"
