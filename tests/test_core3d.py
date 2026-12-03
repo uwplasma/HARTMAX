@@ -1561,6 +1561,16 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
         advance(small, 1, dt=0.6)
 
 
+def test_explicit_damping_is_bounded_for_an_oblique_field_by_the_whole_damping_tensor():
+    """``sigma (B^2 I - B B^T) / rho`` of B = (1, 1, 1) has the eigenvalue 3, the diagonal only 2."""
+    grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(2, 0.0, 1.0), uniform_faces(4, -1.0, 1.0))
+    layer = (PERIODIC_X, PERIODIC_X, WALL)
+    oblique = dict(magnetic_field=(1.0, 1.0, 1.0), magnetic_damping="explicit")
+    assert ChannelProblem(grid, layer, dt=0.6, **oblique).damping_bound == pytest.approx(3.0)
+    with pytest.raises(ValueError, match="got 2.4"):  # 0.8 * max(diagonal) = 1.6 had passed
+        ChannelProblem(grid, layer, dt=0.8, **oblique)
+
+
 # The coupled thermal step's accuracy (plan step 5.1f).
 
 

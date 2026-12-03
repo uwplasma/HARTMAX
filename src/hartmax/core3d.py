@@ -716,13 +716,22 @@ class ChannelProblem:
         )
 
     @property
+    def damping_bound(self) -> float:
+        """Return ``sigma * sum(max|B_i|^2) / rho``, which bounds every eigenvalue of the damping tensor for any field direction."""
+        field = self.magnetic_field
+        peaks = field.components if isinstance(field, ImposedField) else field
+        return (
+            float(self.conductivity) * sum(float(np.max(np.abs(c))) ** 2 for c in peaks) / float(self.density)
+        )
+
+    @property
     def implicit_damping_rates(self) -> tuple[float, float, float]:
         """Return the damping rates the stage takes implicitly: :attr:`damping_rates`, or zeros when explicit."""
         return (0.0, 0.0, 0.0) if self.magnetic_damping == "explicit" else self.damping_rates
 
     def _check_explicit_damping(self, dt) -> None:
         """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma B^2 / rho`` is 2 or more."""
-        if self.magnetic_damping == "explicit" and (product := float(dt) * max(self.damping_rates)) >= 2:
+        if self.magnetic_damping == "explicit" and (product := float(dt) * self.damping_bound) >= 2:
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -736,7 +745,7 @@ class ChannelProblem:
         each axis. The magnetic damping imposes no such limit here when it is
         treated implicitly, so this is normally the binding constraint. With
         ``magnetic_damping="explicit"`` the two limits add: a step needs
-        ``dt * max(damping_rates) / 2 + dt / diffusive_step_limit < 1``.
+        ``dt * damping_bound / 2 + dt / diffusive_step_limit < 1``.
         """
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
