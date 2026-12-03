@@ -182,8 +182,15 @@ What the model leaves out decides where it applies:
   does not give it.
 - **The scheme mixes too.** First-order upwind adds the diffusivity $u\,\Delta x\,(1-c)/2$ at Courant
   number $c$ (LeVeque 2002), which the tests reproduce to round-off with the scalar's own diffusivity at
-  zero; `advection="van_leer"` loses a tenth as much in the same test. A variance used as an objective
-  is meaningful where the scalar's diffusivity exceeds that, or the mesh is refined until it does.
+  zero. `advection="van_leer"` keeps the scalar within its bounds, but under the Euler step it steepens a
+  smooth profile, so the variance can rise: after one period of a sine on 32 cells at $c=0.25$ it is 1.31
+  times its start, where upwind leaves 0.40. In the pool example the variance left with the moving spot
+  is 0.74 with `van_leer` and 0.67 with upwind on 16 × 16 × 8 cells, and 0.77 and 0.71 on 32 × 32 × 16.
+  The order of its three cases holds on both meshes and with both schemes; the values are not converged.
+  A variance used as an objective is meaningful where the scalar's own diffusivity exceeds the scheme's,
+  or the mesh is refined until it does.
+- **The stress acts in runs in time.** The steady solves carry no temperature, so a free surface there
+  is stress-free.
 
 The step is first order and partitioned, with every source taken from the old state $n$:
 

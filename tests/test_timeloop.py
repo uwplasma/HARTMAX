@@ -1891,7 +1891,7 @@ def test_a_heat_source_in_time_is_taken_at_each_stage_and_the_ledger_closes():
 
 
 def test_a_scalar_is_conserved_and_upwinding_mixes_it_at_the_von_neumann_rate():
-    """Without diffusivity a carried scalar keeps its total; its variance decays by the scheme alone, at a known rate."""
+    """Without diffusivity a carried scalar keeps its total and its bounds; its variance moves by the scheme alone."""
     from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
@@ -1916,12 +1916,17 @@ def test_a_scalar_is_conserved_and_upwinding_mixes_it_at_the_von_neumann_rate():
         start = initial_thermal_state(thermal, 0.0, velocity=carried, scalar=wave)
         step = build_thermal_step(thermal, dtype=jnp.float64, hold_flow=True)
         end, _ = advance_thermal(step, start, _cells(thermal, 0.0), steps)
-        assert float(jnp.abs(jnp.mean(end.scalar.data))) < 1e-13
+        assert (
+            float(jnp.abs(jnp.mean(end.scalar.data))) < 1e-13
+            and float(jnp.max(jnp.abs(end.scalar.data))) <= 1.0
+        )
         kept[scheme] = float(scalar_variance(end.scalar) / scalar_variance(start.scalar))
     # Upwind Euler multiplies a mode's variance by 1 - 2 c (1 - c)(1 - cos k dx) each step: diffusivity u dx (1 - c)/2.
     exact = (1.0 - 2.0 * courant * (1.0 - courant) * (1.0 - np.cos(2.0 * np.pi / cells))) ** steps
     assert kept["upwind"] == pytest.approx(exact, rel=1e-12)  # 0.794 after half a period
-    assert 1.0 - kept["van_leer"] < 0.1 * (1.0 - kept["upwind"])
+    assert (
+        1.0 < kept["van_leer"] < 1.2
+    )  # bounded, but van Leer under Euler steepens the wave: no mixing measure
 
 
 def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():

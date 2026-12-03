@@ -55,6 +55,7 @@ from .core3d import (
     ChannelProblem,
     ImposedField,
     _factorization,
+    component_conditions,
     electric_state,
     enforce_face_constraints,
     face_currents,
@@ -161,8 +162,6 @@ def momentum_terms(
     drive = _drive(problem, forcing)
     _, force = electric_state(velocity, problem, factorization, field_scale)
     body = face_lorentz_force(force, problem)
-    from .core3d import component_conditions
-
     per_component = tuple(component_conditions(problem, c) for c in range(3))
     transport = (
         None
@@ -270,8 +269,6 @@ def _isotropic_viscous(
     """
     if rate is None:
         rate = float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
-    from .core3d import component_conditions
-
     return tuple(
         fast_diagonal_helmholtz(
             problem.grid,
