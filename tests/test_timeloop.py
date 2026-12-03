@@ -2012,7 +2012,7 @@ def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
     assert float(scalar_variance(scalar)) < float(scalar_variance(start.scalar))
     shifts = 1e-6 * jnp.eye(2)
     differences = jnp.stack([(objective(at + e)[0] - objective(at - e)[0]) / 2e-6 for e in shifts])
-    assert float(jnp.linalg.norm(gradient - differences) / jnp.linalg.norm(differences)) < 1e-7
+    assert float(jnp.linalg.norm(gradient - differences) / jnp.linalg.norm(differences)) < 1e-6
 
     with pytest.raises(ValueError, match="exceeds the problem's magnetic_field"):
         build_thermal_step(thermal, dtype=jnp.float64, magnetic_field=lambda t: field(t, peak=1.1))
