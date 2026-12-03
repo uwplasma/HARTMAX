@@ -940,6 +940,8 @@ def _injected(current: tuple[Field, Field, Field], problem: ChannelProblem) -> t
                 net = net + sign * jnp.sum(given.data[at] * area[at])
                 size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
         faces.append(given.replace_data(data))
+    if float(problem.conductivity) <= 0.0:  # no fluid to carry it: only a zero current is consistent
+        return _checked(size == 0, tuple(faces), "a boundary current needs a conducting fluid")
     if problem.electric_conditions is not None:
         return tuple(faces)
     return _checked(

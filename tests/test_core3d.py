@@ -1780,6 +1780,12 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
         )
     )
     assert bool(jnp.all(jnp.isnan(traced(-2.5))))
+    inert = dataclasses.replace(closed, conductivity=0.0)
+    with pytest.raises(ValueError, match="needs a conducting fluid"):
+        face_currents(zero_velocity(inert), inert, boundary_current=through)
+    face_currents(
+        zero_velocity(inert), inert, boundary_current=boundary_current_faces(box, "z")
+    )  # none is fine
     thin = dataclasses.replace(closed, wall_conductance=(0.1, 0.0, 0.0))
     with pytest.raises(ValueError, match="not conducting walls"):
         face_currents(zero_velocity(thin), thin, boundary_current=through)
