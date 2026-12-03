@@ -96,5 +96,6 @@ def test_crucible_pool_example_stirs_more_than_diffusion_and_differentiates_the_
     left = [summary[f"variance_left_{case}"] for case in ("moving_spot", "fixed_spot", "at_rest")]
     assert 0.0 < left[0] < left[1] - 0.03 < left[2] - 0.06 < 1.0  # 0.737, 0.800 and 0.871
     assert summary["max_charge_residual"] < 1e-12 and summary["max_mass_residual"] < 1e-12
-    assert summary["d_variance_left_d_current"] < 0.0  # more current mixes more
+    assert summary["variance_left_moving_spot"] == pytest.approx(0.7374, abs=2e-3)
+    assert summary["d_variance_left_d_current"] == pytest.approx(-0.02166, rel=0.05)
     assert (summary_path.parent / summary["plot"]).is_file()
