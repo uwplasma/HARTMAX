@@ -140,6 +140,11 @@ whose homogenization is measured by `thermal.scalar_variance`.
 :align: center
 ```
 
+The Lorentz force uses the imposed field only, not the self-field of the injected current. Marangoni stress
+exists only in the time-marching path. The upwind scalar is numerically diffusive: with zero diffusivity a solid-body
+revolution loses 70 to 91 % of the variance at 32 to 128 cells, and `van_leer` under Euler can raise it. At a high
+Peclet number `scalar_variance` is therefore not a converged mixing measure.
+
 The step is first order and partitioned, with every source taken from the old state $n$:
 
 $$
