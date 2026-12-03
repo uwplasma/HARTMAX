@@ -180,6 +180,7 @@ __all__ = [
     "nusselt_number",
     "plane_averages",
     "project",
+    "self_field",
     "step",
     "trajectory_diagnostics",
     "turbulence_statistics",
@@ -274,6 +275,60 @@ def boundary_current_faces(
             data = data.at[slab + (-1,)].set(jnp.asarray(upper, dtype=dtype))
         faces.append(Field(data, velocity_offset(c), grid))
     return tuple(faces)
+
+
+def _prism(x, y, z):
+    """The integral of ``y / r^3`` over a box with a corner at ``(x, y, z)``, less terms that cancel between corners."""
+    r = jnp.sqrt(x**2 + y**2 + z**2)
+    return y * jnp.arctan(x * z / (y * r)) - x * jnp.log(z + r) - z * jnp.log(x + r)
+
+
+def self_field(
+    problem: ChannelProblem,
+    boundary_current: tuple[Field, Field, Field],
+    permeability: float | jnp.ndarray,
+    points: jnp.ndarray | None = None,
+    batch: int = 64,
+):
+    """Return the magnetic field of a driven current, at the cell centres or at ``points`` of shape ``(n, 3)``.
+
+    The current is the one ``boundary_current`` drives through the fluid at rest, and the field is its
+    Biot-Savart integral times ``permeability``, the vacuum's in the problem's units. Each face current fills
+    the prism between the two cell centres it joins, uniformly, and each current through a boundary face
+    continues straight out to infinity: a lead normal to the wall, which makes the whole current closed. A
+    prism's field is in closed form, so a uniform current through a box has the exact field of a bar. The
+    field of the currents the flow induces is left out, as everywhere in an inductionless model. The cost
+    is one term per cell and point: build it once and scale it with the current, to which it is linear.
+    Add it to the imposed field as an :class:`ImposedField`, or in time through ``magnetic_field``.
+    """
+    grid = problem.grid
+    if grid.is_polar or any(condition.is_periodic for condition in problem.conditions):
+        raise ValueError("a self field takes a Cartesian box with no periodic axis")
+    currents = face_currents(zero_velocity(problem), problem, boundary_current=boundary_current)[1]
+    centers, faces = (tuple(jnp.asarray(values) for values in group) for group in (grid.centers, grid.faces))
+
+    def at(point):
+        total = [0.0, 0.0, 0.0]
+        for axis in range(3):  # a current along ``axis`` turns the field about it, through the other two
+            b, c = (axis + 1) % 3, (axis + 2) % 3
+            x = jnp.expand_dims(faces[b] - point[b], (axis, c))
+            y = jnp.expand_dims(faces[c] - point[c], (axis, b))
+            z = jnp.expand_dims(centers[axis] - point[axis], (b, c))
+            log = jnp.log(x**2 + y**2)
+            for out, u, v, sign in ((b, x, y, 1.0), (c, y, x, -1.0)):
+                far = v * jnp.arctan(u / v)  # the leads: the corner term as z goes to minus and plus infinity
+                corners = jnp.concatenate([-u * log - far, _prism(u, v, z), far], axis=axis)
+                cells = jnp.diff(jnp.diff(jnp.diff(corners, axis=0), axis=1), axis=2)
+                total[out] = total[out] + sign * jnp.sum(cells * currents[axis].data)
+        return jnp.stack(total)
+
+    targets = (
+        jnp.stack(jnp.meshgrid(*centers, indexing="ij"), -1).reshape(-1, 3) if points is None else points
+    )
+    field = permeability / (4.0 * jnp.pi) * jax.lax.map(at, jnp.asarray(targets), batch_size=batch)
+    if points is not None:
+        return field
+    return tuple(Field(field[:, index].reshape(grid.shape), (CENTER,) * 3, grid) for index in range(3))
 
 
 @dataclass(frozen=True, eq=False)

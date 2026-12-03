@@ -157,6 +157,18 @@ field in time stays within the largest magnitude of the static one, which is wha
 of the explicit damping (`magnetic_damping="explicit"`, required here) and the open-circuit axes are
 computed from. A field beyond its bound is refused.
 
+`core3d.self_field` returns the magnetic field of a driven current: the Biot-Savart integral of the
+current that `boundary_current` drives through the fluid at rest, times the permeability of vacuum in
+the problem's units. Each face current fills the prism between the two cell centres it joins, and the
+current through a boundary face continues straight out to infinity, a lead normal to the wall, so the
+whole current is closed. The field of a prism is in closed form. A uniform current through a box is
+then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh; for a
+current that spreads, Ampère's law holds to second order. The field is linear in the current, so build
+it once, scale it, and add it to the imposed field as a `core3d.ImposedField`. The cost is one term
+per cell and point, the square of the cell count for the whole mesh. A uniform current then only
+pinches: its force is a gradient, and the fluid stays at rest. A current spreading from a spot drives
+a jet away from it, the electro-vortex flow, whose speed in slow flow goes as $\mu_0 I^2$.
+
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
 fluxes as the heat with no flux through any wall. Its total is conserved to round-off.
 `thermal.scalar_variance` measures how mixed it is.
@@ -172,10 +184,12 @@ What the model leaves out decides where it applies:
   $|\gamma_T|\Delta T/\gamma$ (Zebib, Homsy and Meiburg 1985), and a current $I$ through a pool of radius
   $R$ and depth $H$ lifts the surface by about $\mu_0 I^2/(2\rho g R^2)$ (Herreman et al. 2019). Both
   must be small against $H$. Melting, solidification and the arc's pressure are not modelled.
-- **The field is the imposed one.** The current's own field, about $\mu_0 I/(2\pi R)$, is left out, so
-  the electro-vortex flow it drives (Shercliff 1970; Bojarevičs et al. 1989) is absent. The model
-  applies where the imposed field is much the larger, or the self-field is supplied as part of
-  `magnetic_field`.
+- **The current's own field is its field at rest.** `core3d.self_field` gives the field of the driven
+  current, which the electro-vortex flow needs (Shercliff 1970; Bojarevičs et al. 1989); without it the
+  field is the imposed one alone, which holds where that is much the larger of the two, the self-field
+  being about $\mu_0 I/(2\pi R)$. The field of the currents the flow induces is left out in either
+  case, which needs a small magnetic Reynolds number, and so are instabilities that live on it, the
+  Tayler instability among them (Weber et al. 2013).
 - **A field in time induces nothing.** The currents a changing field induces are left out, which
   needs $\mu_0\sigma\omega R^2\ll1$ and $\sigma\omega B R\ll J$ for a field of frequency $\omega$ beside
   a driven current density $J$. The stirring of a rotating field is that induced current, so this model

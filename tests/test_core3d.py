@@ -20,8 +20,10 @@ from hartmax.core3d import (
     RK3,
     ChannelProblem,
     advance,
+    boundary_current_faces,
     duct_problem,
     enforce_face_constraints,
+    face_currents,
     project,
     step,
     velocity_condition,
@@ -1569,6 +1571,124 @@ def test_explicit_damping_is_bounded_for_an_oblique_field_by_the_whole_damping_t
     assert ChannelProblem(grid, layer, dt=0.6, **oblique).damping_bound == pytest.approx(3.0)
     with pytest.raises(ValueError, match="got 2.4"):  # 0.8 * max(diagonal) = 1.6 had passed
         ChannelProblem(grid, layer, dt=0.8, **oblique)
+
+
+def _spot_pool(cells, current, shape="spot", faces=None):
+    """A box grounded below with a current through its top, and the field of that current."""
+    from hartmax.core3d import ImposedField, self_field
+    from hartmax.grid import DIRICHLET
+
+    grid = Grid(*(faces or (uniform_faces(cells, -1.0, 1.0),) * 2 + (uniform_faces(cells // 2, 0.0, 1.0),)))
+    x, y = np.meshgrid(grid.centers[0], grid.centers[1], indexing="ij")
+    density = np.ones_like(x) if shape == "uniform" else np.exp(-6.0 * ((x - 0.3) ** 2 + y**2))
+    ground = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+    numbers = dict(viscosity=1.0, conductivity=1.0, dt=0.005, electric_conditions=(WALL, WALL, ground))
+    drive = boundary_current_faces(grid, "z", upper=-current * jnp.asarray(density))
+    field = self_field(ChannelProblem(grid, (WALL,) * 3, **numbers), drive, 1.0)
+    imposed = ImposedField(grid, tuple(np.asarray(b.data) for b in field))
+    return ChannelProblem(grid, (WALL,) * 3, magnetic_field=imposed, **numbers), drive, field
+
+
+def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_law():
+    """A uniform current through a box and its straight leads is an infinite bar of rectangular section, whose
+    field is in closed form; around any current the circulation of the field is the current enclosed."""
+    from hartmax.core3d import self_field
+
+    def corner(x, y):  # the antiderivative of x / (x^2 + y^2) in both
+        return 0.5 * y * np.log(x**2 + y**2) + np.abs(x) * np.arctan2(y, np.abs(x))
+
+    def bar(kernel, x, y):  # the double difference over the bar's four corners, half widths 1 and 0.5
+        return sum(a * b * kernel(x - a, y - 0.5 * b) for a in (1, -1) for b in (1, -1)) / (2.0 * np.pi)
+
+    faces = (
+        np.array([-1.0, -0.7, -0.2, 0.1, 0.6, 1.0]),
+        np.array([-0.5, -0.3, 0.0, 0.2, 0.5]),
+        uniform_faces(3, 0, 1),
+    )
+    problem, drive, field = _spot_pool(None, 1.0, "uniform", faces)
+    x, y = np.meshgrid(*problem.grid.centers[:2], indexing="ij")
+    exact = bar(lambda u, v: corner(v, u), x, y), -bar(corner, x, y), 0.0 * x  # the current runs down
+    for found, expected in zip(field, exact, strict=True):
+        assert np.max(np.abs(np.asarray(found.data) - expected[:, :, None])) < 1e-13
+    doubled = jax.jacfwd(
+        lambda c: self_field(problem, tuple(d.replace_data(c * d.data) for d in drive), 1.0)[1].data
+    )
+    assert float(jnp.max(jnp.abs(doubled(1.0) - field[1].data))) < 1e-14  # linear in the current
+    with pytest.raises(ValueError, match="no periodic axis"):
+        self_field(ChannelProblem(problem.grid, (PERIODIC_X, WALL, WALL)), drive, 1.0)
+
+    # A spot off the axis: on the plane of a layer of faces, the current through a loop is the faces' own.
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    errors = []
+    for cells in (8, 16):
+        problem, drive, _ = _spot_pool(cells, 1.0)
+        grid = problem.grid
+        down = np.asarray(face_currents(zero_velocity(problem), problem, boundary_current=drive)[1][2].data)
+        points, lengths, enclosed = [], [], []
+        for west, east, south, north in ((-0.55, 0.47, -0.22, 0.31), (-3.0, 3.0, -3.0, 3.0)):
+            edges = (
+                (west, east, south, 0),
+                (south, north, east, 1),
+                (east, west, north, 0),
+                (north, south, west, 1),
+            )
+            for start, stop, fixed, along in edges:
+                kinks = np.concatenate([grid.faces[along], grid.centers[along], [start, stop]])
+                knots = np.unique(kinks[(kinks >= min(start, stop)) & (kinks <= max(start, stop))])
+                edge = np.zeros((knots.size - 1, 12, 3)) + (0.0, 0.0, 0.5)
+                edge[:, :, along] = (
+                    0.5 * (knots[1:] + knots[:-1])[:, None] + 0.5 * np.diff(knots)[:, None] * nodes
+                )
+                edge[:, :, 1 - along] = fixed
+                step_along = np.zeros_like(edge)
+                step_along[:, :, along] = 0.5 * np.diff(knots)[:, None] * weights * np.sign(stop - start)
+                points.append(edge.reshape(-1, 3))
+                lengths.append(step_along.reshape(-1, 3))
+            overlap = [
+                np.clip(np.minimum(f[1:], hi) - np.maximum(f[:-1], lo), 0.0, None)
+                for f, lo, hi in zip(grid.faces[:2], (west, south), (east, north), strict=True)
+            ]
+            enclosed.append(
+                np.sum(down[:, :, grid.shape[2] // 2] * overlap[0][:, None] * overlap[1][None, :])
+            )
+        values = np.asarray(self_field(problem, drive, 1.0, points=jnp.asarray(np.concatenate(points))))
+        work, sizes = np.sum(values * np.concatenate(lengths), axis=1), [sum(len(e) for e in points[:4])]
+        for circulation, current in zip(
+            (work[: sizes[0]].sum(), work[sizes[0] :].sum()), enclosed, strict=True
+        ):
+            errors.append(abs(circulation / current - 1.0))
+    print(errors)
+    assert errors[1] < 1e-4 and errors[3] < 1e-4  # around the whole box, the quadrature's error
+    assert errors[2] < 4e-3 and errors[0] > 3.5 * errors[2]  # second order
+
+
+def test_a_uniform_current_pinches_without_flow_and_a_spot_drives_a_jet_as_the_current_squared():
+    """``J x B`` of a bar's own field is a gradient, which the pressure takes; a current that spreads from a
+    spot drives the electro-vortex jet away from it, and slow flow is linear in the force, ``I^2``."""
+
+    def settle(problem, drive, steps=200):
+        factorization, viscous = problem.factorization(), problem.viscous_factorizations()
+
+        def advance_one(carry, _):
+            velocity, pressure, _ = step(
+                carry[0], problem, factorization, viscous, pressure=carry[1], boundary_current=lambda t: drive
+            )
+            return (velocity, pressure), None
+
+        rest = zero_velocity(problem)
+        start = Field(jnp.zeros(problem.grid.shape), (CENTER,) * 3, problem.grid)
+        return jax.jit(lambda: jax.lax.scan(advance_one, (rest, start), None, length=steps)[0][0])()
+
+    def peak(velocity):
+        return max(float(jnp.max(jnp.abs(u.data))) for u in velocity)
+
+    problem, drive, field = _spot_pool(16, 1.0, "uniform")
+    force = float(jnp.max(jnp.abs(field[1].data)))  # the force density, for a unit current density
+    assert peak(settle(problem, drive)) < 1e-5 * force  # 2.7e-6, and 4.8 times less on twice the cells
+    jets = [settle(*_spot_pool(16, current)[:2]) for current in (1.0, 2.0)]
+    assert peak(jets[1]) == pytest.approx(4.0 * peak(jets[0]), rel=1e-4)
+    under = np.asarray(jets[0][2].data)[10, 8, 1:-1]  # the column under the spot, at x = 0.3
+    assert under.min() < -0.5 * peak(jets[0]) and under.max() <= 0.0  # downwards, away from the electrode
 
 
 # The coupled thermal step's accuracy (plan step 5.1f).
