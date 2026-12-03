@@ -1717,6 +1717,24 @@ def test_free_slip_and_grounded_walls_meet_their_exact_profiles():
         )
 
 
+@pytest.mark.parametrize(("field", "grounded"), [((0.0, 0.0, 3.0), False), ((2.0, 3.0, 0.0), True)])
+def test_a_free_surface_is_the_midplane_of_a_duct_of_twice_the_depth(field, grounded):
+    """By symmetry the midplane of a duct carries no shear. Under a field normal to it the potential is even,
+    so no current crosses it; under a field along it the potential is odd, so it is at zero: a grounded end."""
+    from hartmax.fields import Uniform
+    from hartmax.problem import Problem, Sides, Wall
+    from hartmax.solver import Solver
+
+    x, y = uniform_faces(2, 0.0, 1.0), uniform_faces(8, -1.0, 1.0)
+    numbers = dict(viscosity=0.3, conductivity=1.0, B=Uniform(*field), forcing=(1.0, 0.0, 0.0))
+    run = Solver(method="rk3", dt=0.01, steps=20, magnetic_damping="explicit")
+    surface = Sides(Wall(), Wall(slip=True, grounded=grounded))
+    half = Problem(Grid(x, y, uniform_faces(8, 0.0, 1.0)), bc=("periodic", Wall(), surface), **numbers)
+    whole = Problem(Grid(x, y, uniform_faces(16, 0.0, 2.0)), bc=("periodic", Wall(), Wall()), **numbers)
+    lower = np.asarray(hartmax.solve(whole, run).velocity[0].data)[:, :, :8]
+    assert np.max(np.abs(np.asarray(hartmax.solve(half, run).velocity[0].data) - lower)) < 1e-12 * lower.max()
+
+
 def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     """A current driven through the boundary: exact where uniform, refused with nowhere to close, and the Lorentz
     work plus the Joule heat is the electrical power fed in through the driven faces."""
