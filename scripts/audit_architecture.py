@@ -246,7 +246,11 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
             "maintenance_script_count_max": 5,
             "stable_root_exports_max": 10,
             "curated_examples_max": 10,
+<<<<<<< HEAD
             "checkout_bytes_max": 4306145,
+=======
+            "checkout_bytes_max": 4441444,
+>>>>>>> acb9fc6 (Pass the heat as an argument in the bit-for-bit thermal test, as solve does)
             "root_import_median_seconds_max": 0.25,
             "sdist_bytes_max": 240 * 1024,
             "wheel_bytes_max": 256 * 1024,
