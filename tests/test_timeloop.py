@@ -1625,6 +1625,41 @@ def test_a_walled_run_differentiates_in_its_heat_source_and_its_start():
         assert float(jax.jvp(along, (1.0,), (1.0,))[1]) == pytest.approx(difference, rel=1e-9)
 
 
+def test_a_buoyant_rollout_takes_a_hessian_vector_product():
+    """Forward-over-reverse and reverse-over-reverse agree, and match a central difference of the gradient (#365).
+
+    The warm start of each pressure solve carries no tangent: with one, forward-over-reverse raised in
+    ``jax.lax.custom_linear_solve`` on a symbolic zero. Measured: the two products differ by 2e-16 of their
+    size; the central difference at a step of 1e-3 by 1.5e-12 (1.3e-10 at 1e-2, so truncation, not noise)."""
+    from hartmax.grid import CENTER, Field
+    from hartmax.thermal import ThermalProblem, advance_thermal, build_thermal_step, initial_thermal_state
+    from hartmax.thermal import thermal_boundary as boundary
+
+    box = Grid(uniform_faces(4, -1.0, 1.0), uniform_faces(4, -1.0, 1.0), uniform_faces(4, 0.0, 1.0))
+    flow = ChannelProblem(
+        box, (WALL,) * 3, viscosity=0.2, conductivity=1.0, magnetic_field=(0.0, 1.0, 0.0), dt=0.02
+    )
+    ends = (boundary("temperature", 0.0, 1.0),) + (boundary("heat_flux", conductivity=0.5),) * 2
+    thermal = ThermalProblem(
+        flow, ends, 1.0, 0.5, 0.0, advection="upwind", expansion_coefficient=0.5, gravity=(0.0, 0.0, -300.0)
+    )
+    start, thermal_step = initial_thermal_state(thermal, 0.2), build_thermal_step(thermal, dtype=jnp.float64)
+    pattern = 4.0 * jnp.asarray(np.random.default_rng(365).random(box.shape))
+
+    def objective(p):  # buoyancy makes the end temperature nonlinear in the heat source's amplitude p[0]
+        heat = Field(p[0] * pattern, (CENTER,) * 3, box)
+        return p[1] * jnp.mean(advance_thermal(thermal_step, start, heat, 3)[0].temperature.data ** 2)
+
+    at, along, size = jnp.array([0.4, 1.0]), jnp.array([0.3, -0.7]), 1.0e-3
+    gradient = jax.jit(jax.grad(objective))
+    forward = jax.jit(lambda p: jax.jvp(jax.grad(objective), (p,), (along,))[1])(at)
+    reverse = jax.jit(jax.grad(lambda p: jnp.vdot(jax.grad(objective)(p), along)))(at)
+    central = (gradient(at + size * along) - gradient(at - size * along)) / (2.0 * size)
+    scale = float(jnp.max(jnp.abs(forward)))
+    assert float(jnp.max(jnp.abs(reverse - forward))) <= 2e-15 * scale
+    assert float(jnp.max(jnp.abs(central - forward))) <= 1e-11 * scale
+
+
 def test_solid_walls_are_refused_where_they_cannot_be_and_kept_in_records(tmp_path):
     import dataclasses
 
