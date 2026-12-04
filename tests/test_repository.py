@@ -191,7 +191,7 @@ def test_draft_ci_defers_numerics_without_skipping_ready_or_coverage_jobs(tmp_pa
                 "quality": full or targeted,
                 "pr-impact": event == "pull_request" and not draft and targeted,
                 "pr-tests": event == "pull_request" and not draft and full,
-                "compatibility": event != "pull_request" and full,
+                "compatibility": full and (event != "pull_request" or not draft),
                 "coverage": event != "pull_request" and full,
             }
             for job, enabled in expected.items():
