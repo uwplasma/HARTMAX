@@ -58,6 +58,7 @@ smallest eigenvalue of the cross-section.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import NamedTuple
@@ -1285,6 +1286,19 @@ def advance_thermal(
     state = _with_pressure(state)
 
     options = {} if backflow_temperature is None else {"backflow_temperature": backflow_temperature}
+    timed = heat_source if callable(heat_source) else None
+    run = functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, timed)
+    if not is_traced(state, heat_source, options):  # an eager call compiles once per step, run and source
+        try:
+            run = _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed)
+        except TypeError:  # an unhashable step or source
+            pass
+    return run(state, None if timed else heat_source, options)
+
+
+def _thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed, state, heat_source, options):
+    """The scan of :func:`advance_thermal`; a source in time comes as ``timed``, a fixed one as ``heat_source``."""
+    heat_source = heat_source if timed is None else timed
 
     def single(carry: ThermalState, _) -> tuple[ThermalState, ThermalDiagnostics]:
         # A state that ends non-finite is not taken: the run holds its last finite state (the diagnostics' own
@@ -1310,6 +1324,11 @@ def advance_thermal(
 
     body = jax.checkpoint(block) if checkpoint else block
     return jax.lax.scan(body, state, xs=None, length=steps // diagnostics)
+
+
+@functools.lru_cache(maxsize=8)
+def _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed):
+    return jax.jit(functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, timed))
 
 
 class LoadAttribution(NamedTuple):
