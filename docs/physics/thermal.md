@@ -141,6 +141,11 @@ $\gamma_T\nabla_s T_s/\Delta n$ in the layer of cells under the surface, $\Delta
 is the stress integrated over the control volume, so the viscous operator keeps its homogeneous
 condition and its fast solve.
 
+A test compares a free surface with the midplane of a no-slip duct of twice the depth, where symmetry makes
+the potential even under a field normal to the plane (no current crosses it) and odd under a field along it
+(the plane is at zero potential, as a grounded end). That mirror is a verification device. A real free
+surface facing a gas is insulating for any field direction; `grounded=True` on it models an electrode.
+
 A boundary can be an electrode. `Wall(grounded=True)`, or `ChannelProblem.electric_conditions`, holds
 the potential at zero on that end: an ideal conductor, which returns any net current, so the periodic
 axes beside it are short-circuited. `boundary_current` drives a normal current density through insulating
@@ -163,7 +168,8 @@ face) shows the same way.
 
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
 fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow
-duct the inlet holds it at zero, so the inflow carries none in and the outflow takes it out.
+duct the inlet value is zero, fixed and not an argument, so the inflow carries none in and the outflow takes
+it out.
 `thermal.scalar_variance` measures how mixed it is.
 
 ```{image} ../_static/thermal_marangoni.webp

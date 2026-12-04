@@ -221,7 +221,7 @@ class ThermalProblem:
 
     ``marangoni`` is the slope of the surface tension in temperature: on the flow's free-slip ends it adds the
     thermocapillary stress ``marangoni * grad_s T``. ``scalar_diffusivity``, when not ``None``, carries a
-    passive scalar (``ThermalState.scalar``) by the heat's fluxes, with no flux through any wall.
+    passive scalar (``ThermalState.scalar``) by the heat's fluxes, with no flux through walls and zero at an inlet.
     ``walls`` adds solid walls that conduct and store heat: per axis ``(lower, upper)``, each
     ``None`` or a :class:`hartmax.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
     :attr:`thermal_grid`, ``thermal_conditions`` hold on its outer surface, and the flow stays on its own grid
