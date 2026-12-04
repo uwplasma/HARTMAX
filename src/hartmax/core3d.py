@@ -293,7 +293,6 @@ def _prism(x, y, z, r):
     return _times(y, terms[0]) - _times(x, terms[1]) - _times(z, terms[2])
 
 
-@functools.partial(jax.jit, static_argnums=0, static_argnames="batch")
 def self_field(
     problem: ChannelProblem,
     boundary_current: tuple[Field, Field, Field],
@@ -309,14 +308,26 @@ def self_field(
     continues straight out to infinity: a lead normal to the wall, which makes the whole current closed. A
     prism's field is in closed form, so a uniform current through a box has the exact field of a bar. The
     field of the currents the flow induces is left out, as everywhere in an inductionless model. A point may
-    lie anywhere, on a face, an edge or a wall too, where the field takes its finite limit. The cost is one
-    term per cell and point, compiled once per problem and number of points: build it once and scale it
-    with the current, to which it is linear. Add it to the imposed field as an :class:`ImposedField`, or in
-    time through ``magnetic_field``.
+    lie anywhere, on a face, an edge or a wall too, where the field takes its finite limit; its derivative
+    with respect to a point on a plane where prisms meet, where the field has a kink, is not defined
+    (reverse mode gives NaN there, and on an edge the derivative is infinite). The leads are a modelling choice
+    the field inside depends on: cut at one box height, they change it by up to 14 % of its peak. The cost
+    is one term per cell and point, compiled once per problem and number of points: build it once and scale
+    it with the current, to which it is linear. Add it to the imposed field as an :class:`ImposedField`, or
+    in time through ``magnetic_field``. A current with nowhere to close is refused; under a trace its field
+    is NaN.
     """
     grid = problem.grid
     if grid.is_polar or any(condition.is_periodic for condition in problem.conditions):
         raise ValueError("a self field takes a Cartesian box with no periodic axis")
+    if not is_traced(boundary_current):  # refused here, where it raises, not as NaN from the compiled sum
+        _injected(boundary_current, problem)
+    return _self_field(problem, boundary_current, permeability, points, batch)
+
+
+@functools.partial(jax.jit, static_argnums=(0, 4))
+def _self_field(problem, boundary_current, permeability, points, batch):
+    grid = problem.grid
     currents = face_currents(zero_velocity(problem), problem, boundary_current=boundary_current)[1]
     centers, faces = (tuple(jnp.asarray(values) for values in group) for group in (grid.centers, grid.faces))
     # Differencing the corners into prisms is moved onto the currents once: its adjoint, on the corners' lattice.

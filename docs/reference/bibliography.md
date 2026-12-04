@@ -43,18 +43,17 @@ Core references used by the implemented models and validation contracts include:
   of Fluid Mechanics* 404, 2000, 211–250,
   [doi:10.1017/S0022112099007144](https://doi.org/10.1017/S0022112099007144) —
   the braked return flow as a jet in the Hartmann layer at the surface.
-- L. J. Peltier and S. Biringen, “Time-dependent thermocapillary convection in
-  a rectangular cavity: numerical results for a moderate Prandtl number fluid,”
-  *Journal of Fluid Mechanics* 257, 1993, 339–357,
-  [doi:10.1017/S0022112093003106](https://doi.org/10.1017/S0022112093003106),
-  Table 2, which tabulates B. M. Carpenter and G. M. Homsy, *Physics of
-  Fluids A* 2, 1990, 137, and L. Bammou et al.,
+- L. Bammou, K. El Omari, S. Blancher, Y. Le Guer, B. Benhamou, and T. Mediouni,
+  “A numerical study of the longitudinal thermoconvective rolls in a mixed
+  convection flow in a horizontal channel with a free surface,”
   [arXiv:1206.1398](https://arxiv.org/abs/1206.1398), 2012, Table 1, which
   tabulates H. C. Kuhlmann and S. Albensoeder, *Physical Review E* 77, 2008,
-  036303, and Xu and Zebib (1998) —
-  the Nusselt number and surface speed of the thermocapillary square cavity at
-  Prandtl number 1 and Reynolds number 1e4, which the free surface is compared
-  with.
+  036303 (surface speed -304.27, Nusselt number 4.363 on 211 x 211 points),
+  J. Xu and A. Zebib, *Journal of Fluid Mechanics* 364, 1998, 187–209 (-305,
+  4.36), and B. M. Carpenter and G. M. Homsy, *Physics of Fluids A* 2, 1990,
+  137–149 (-296, 4.33 and 4.36) — the Nusselt number and surface speed of the
+  thermocapillary square cavity at Prandtl number 1 and Reynolds number 1e4,
+  which the free surface is compared with.
 - A. Zebib, G. M. Homsy, and E. Meiburg, “High Marangoni number convection in a
   square cavity,” *Physics of Fluids* 28, 1985, 3467–3476,
   [doi:10.1063/1.865300](https://doi.org/10.1063/1.865300) — the flat surface

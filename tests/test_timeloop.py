@@ -1872,9 +1872,11 @@ def test_the_thermocapillary_return_flow_meets_its_exact_profile_with_and_withou
 
 def test_the_thermocapillary_cavity_meets_the_published_codes():
     """A square cavity between a hot and a cold wall under a flat free surface, with no gravity, at Prandtl
-    number 1 and Reynolds number 1e4 on the velocity ``|gamma_T| dT / mu``. Kuhlmann and Albensoeder (2008)
-    on 211 x 211 points give the Nusselt number 4.363 and the surface speed 304.27 nu / L at mid-length, as
-    tabulated by Bammou et al. (2012); Carpenter and Homsy (1990) and Xu and Zebib (1998) give 4.36."""
+    number 1 and Reynolds number 1e4 on the velocity ``|gamma_T| dT / mu``. As Bammou et al. (2012, Table 1)
+    tabulate them, Kuhlmann and Albensoeder (2008) on 211 x 211 points give the Nusselt number 4.363 and the
+    surface speed 304.27 nu / L at mid-length, Xu and Zebib (1998) 4.36 and 305, Carpenter and Homsy (1990)
+    4.33 and 4.36 at the two walls and 296. The run agrees within the spread of its own meshes, 0.1 to 0.4 %
+    (16 cells: 4.354 and 304.09 steady; 24: 4.366 and 305.24 at t = 0.35)."""
     from hartmax.core3d import RK3
     from hartmax.grid import CENTER, Field, tanh_faces
     from hartmax.thermal import (
@@ -1909,11 +1911,12 @@ def test_the_thermocapillary_cavity_meets_the_published_codes():
     step = build_thermal_step(cavity, dtype=jnp.float64, scheme=RK3, cfl=0.6)
     still = Field(jnp.zeros(grid.shape), (CENTER,) * 3, grid)
     end = jax.jit(lambda state: advance_thermal(step, state, still, 12000)[0])(start)
-    assert float(end.time) > 0.2  # five turnovers of the cell past the last change in either Nusselt number
+    assert float(end.time) > 0.2  # not yet steady to better than 0.1 %: hot 4.370 at t = 0.175, 4.367 at 0.28
     temperature, speed = np.asarray(end.temperature.data)[:, 0], np.asarray(end.velocity[0].data)[:, 0]
     hot = np.sum((1.0 - temperature[0]) / x[0] * widths)
     cold = np.sum(temperature[-1] / (1.0 - x[-1]) * widths)
     assert hot == pytest.approx(4.363, rel=5e-3) and cold == pytest.approx(4.363, rel=5e-3)  # 4.368, 4.365
+    assert hot == pytest.approx(cold, rel=9e-4)  # 6.8e-4 apart at t = 0.21, closing as the run settles
     middle = cells // 2  # the face at mid-length; the surface value follows from the stress, mu du/dz
     slope = (temperature[middle, -1] - temperature[middle - 1, -1]) / (x[middle] - x[middle - 1])
     surface = speed[middle, -1] - 0.5 * widths[-1] * reynolds * slope

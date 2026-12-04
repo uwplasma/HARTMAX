@@ -1592,7 +1592,9 @@ def _spot_pool(cells, current, shape="spot", faces=None):
 
 def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_law():
     """A uniform current through a box and its straight leads is an infinite bar of rectangular section, whose
-    field is in closed form; around any current the circulation of the field is the current enclosed."""
+    field is in closed form: this checks the leads, the prisms cancelling. A current bent from the top to a
+    side wall checks the prisms against Biot-Savart by quadrature, and Ampère's law checks them in the limit:
+    around any current the circulation of the field is the current enclosed."""
     from hartmax.core3d import self_field
     from hartmax.grid import DIRICHLET
 
@@ -1627,11 +1629,54 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
                 np.asarray(field[(k - turn) % 3].data), [(i - turn) % 3 for i in range(3)]
             )
             assert np.max(np.abs(np.asarray(component.data) - expected)) < 1e-13
-    for derivative in (jax.jacfwd, jax.jacrev):
-        doubled = derivative(
-            lambda c: self_field(problem, tuple(d.replace_data(c * d.data) for d in drive), 1.0)[1].data
-        )
-        assert float(jnp.max(jnp.abs(doubled(1.0) - field[1].data))) < 1e-14  # linear in the current
+
+    # Biot-Savart over the same prisms and leads, two integrals in closed form and the third by quadrature.
+    from scipy.integrate import quad
+
+    grid = Grid(*faces[:2], np.array([0.0, 0.3, 0.55, 1.0]))
+    top, side = np.zeros((5, 4)), np.zeros((4, 3))
+    top[1:3, 1:3], side[1:3, :2] = -1.0, 0.4 / 0.275  # in through 0.4 of the top, out through 0.275 of x = 1
+    bent = ChannelProblem(grid, (WALL,) * 3)
+    with pytest.raises(ValueError, match="zero sum"):  # refused, not NaN
+        self_field(bent, boundary_current_faces(grid, "z", upper=jnp.asarray(top)), 1.0)
+    drive = boundary_current_faces(grid, "x", upper=jnp.asarray(side))[:1]
+    drive += boundary_current_faces(grid, "z", upper=jnp.asarray(top))[1:]
+    currents = jax.jit(functools.partial(face_currents, problem=bent))(
+        zero_velocity(bent), boundary_current=drive
+    )
+    points = np.array(
+        [[0.05, 0.1, 0.4], [0.1, -0.1, 0.55], [-0.2, 0.2, 0.3], [1.0, 0.1, 0.2], [0.3, -0.9, 1.4]]
+    )
+
+    def along(t, s):  # the integral of 1 / R along a prism's axis, less the log 2L of a lead's infinite end
+        return np.arcsinh(t / s) if np.isfinite(t) else -np.sign(t) * np.log(s)
+
+    def biot_savart(p):  # inside, on a face, on an edge, on the wall the current leaves by, outside
+        field = np.zeros(3)
+        for a, current in enumerate(np.asarray(j.data) for j in currents[1]):
+            ends = np.concatenate([[-np.inf], grid.centers[a], [np.inf]]) - p[a]
+            for index in np.argwhere(current != 0.0):
+                for b, c, sign in (((a + 1) % 3, (a + 2) % 3, 1.0), ((a + 2) % 3, (a + 1) % 3, -1.0)):
+                    edges = grid.faces[b][index[b] : index[b] + 2]
+                    lo, hi = grid.faces[c][index[c] : index[c] + 2]
+
+                    def across(w):  # the y / r^3 of the prism, integrated across b and along a
+                        s = np.hypot(p[b] - edges, p[c] - w)
+                        return np.diff(along(ends[index[a] + 1], s) - along(ends[index[a]], s))[0]
+
+                    kinks = [p[c]] if lo < p[c] < hi else None
+                    value = quad(across, lo, hi, points=kinks, epsabs=1e-14, epsrel=1e-13, limit=200)[0]
+                    field[c] += sign * current[tuple(index)] * value / (4.0 * np.pi)
+        return field
+
+    found = np.asarray(self_field(bent, drive, 1.0, points=jnp.asarray(points)))
+    assert np.max(np.abs(found - np.array([biot_savart(p) for p in points]))) < 1e-13
+
+    def corner_field(c):  # one component at the wall, for a current scaled by c
+        scaled = tuple(d.replace_data(c * d.data) for d in drive)
+        return self_field(bent, scaled, 1.0, jnp.asarray(points))[3, 2]
+
+    assert abs(jax.grad(corner_field)(2.0) - found[3, 2]) < 1e-15  # reverse mode, through the compiled sum
     with pytest.raises(ValueError, match="no periodic axis"):
         self_field(ChannelProblem(problem.grid, (PERIODIC_X, WALL, WALL)), drive, 1.0)
 
@@ -1676,7 +1721,6 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
             (work[: sizes[0]].sum(), work[sizes[0] :].sum()), enclosed, strict=True
         ):
             errors.append(abs(circulation / current - 1.0))
-    print(errors)
     assert errors[1] < 1e-4 and errors[3] < 1e-4  # around the whole box: 7e-6, 2e-6, as with 4 or 12 nodes
     assert errors[2] < 4e-3 and errors[0] > 3.5 * errors[2]  # second order
 

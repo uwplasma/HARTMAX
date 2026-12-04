@@ -162,12 +162,17 @@ current that `boundary_current` drives through the fluid at rest, times the perm
 the problem's units. Each face current fills the prism between the two cell centres it joins, and the
 current through a boundary face continues straight out to infinity, a lead normal to the wall, so the
 whole current is closed. The field of a prism is in closed form. A uniform current through a box is
-then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh; for a
-current that spreads, Ampère's law holds to second order. The field is linear in the current, so build
-it once, scale it, and add it to the imposed field as a `core3d.ImposedField`. It is finite everywhere,
-on faces, edges and walls as well. The cost is one term per cell and point, the square of the cell
-count for the whole mesh. A uniform current then only
-pinches: its force is a gradient, and the fluid stays at rest. A current spreading from a spot drives
+then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh: that checks
+the leads, the prisms of a uniform current cancelling. A current bent from the top to a side wall checks
+the prisms, to round-off against Biot-Savart by quadrature over the same prisms and leads. The field
+converges at second order (Ampère's law around a loop); $\nabla\times\mathbf B = \mu_0\mathbf J$
+differenced cell by cell converges at second order in the mean but more slowly in the largest cell
+(orders 1.6 and 1.4 on 8, 16 and 32 cells), as the field has kinks at the planes where the prisms
+meet. The field is linear in the current, so build it once, scale it, and add it to the imposed field
+as a `core3d.ImposedField`. It is finite everywhere, on faces, edges and walls as well. The cost is
+one term per cell and point, the square of the cell count for the whole mesh. A uniform current then
+only pinches: its force is a gradient, and the fluid stays at rest to the truncation error, at second
+order. A current spreading from a spot drives
 a jet away from it, the electro-vortex flow, whose speed in slow flow goes as $\mu_0 I^2$.
 
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
@@ -191,6 +196,10 @@ What the model leaves out decides where it applies:
   being about $\mu_0 I/(2\pi R)$. The field of the currents the flow induces is left out in either
   case, which needs a small magnetic Reynolds number, and so are instabilities that live on it, the
   Tayler instability among them (Weber et al. 2013).
+- **The leads are straight and infinite.** The field inside depends on where the current goes outside.
+  In a 2 × 2 × 1 pool with a spot on 16 cells, leads cut at one box height change the field by up to
+  14 % of its peak and the curl of the force by 5 %; at three box heights by 3 % and 0.7 %; with no
+  leads by 55 %. Real leads that bend within a few box heights need their own field added.
 - **A field in time induces nothing.** The currents a changing field induces are left out, which
   needs $\mu_0\sigma\omega R^2\ll1$ and $\sigma\omega B R\ll J$ for a field of frequency $\omega$ beside
   a driven current density $J$. The stirring of a rotating field is that induced current, so this model
