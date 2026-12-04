@@ -123,4 +123,9 @@ derivative is 1.1e-3 below a finite difference of the whole solve, and equal to 
 A longer upstream length makes the difference smaller.
 
 A thermal run takes `jax.grad`, `jax.jacrev` and `jax.jvp`, but `jax.jacfwd` and second derivatives fail
-([issue #365](https://github.com/uwplasma/HARTMAX/issues/365)).
+([issue #365](https://github.com/uwplasma/HARTMAX/issues/365)). The pressure solve is SOLVAX's PCG, a
+`custom_linear_solve` with a transpose solve that returns its diagnostics as aux; under `vmap` of `jvp`, JAX
+batches that aux, and the step's convergence mask carries it into the primal state. A forward Jacobian is a
+`vmap` over the tangent alone, `jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`, which a test
+checks against `jax.grad`. The second-derivative failure is JAX's `custom_linear_solve` meeting a symbolic
+zero tangent.

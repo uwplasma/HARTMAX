@@ -686,6 +686,48 @@ def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
         jax.grad(driven)(1.0)
 
 
+def test_a_source_in_time_reads_its_closure_at_every_call():
+    """A callable source is not kept between eager calls: a changed closure, or one that held a tracer, is read anew."""
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+
+    thermal = _buoyant_duct()
+    thermal_step = build_thermal_step(thermal, dtype=jnp.float64)
+    state = initial_thermal_state(thermal, 300.0 + 0.3 * _pattern(thermal, 18))
+    amplitude = {"value": 1.0}
+
+    def scaled(time):
+        return _cells(thermal, amplitude["value"])
+
+    def mean_temperature(value):
+        amplitude["value"] = value
+        return jnp.mean(advance_thermal(thermal_step, state, scaled, 1)[0].temperature.data)
+
+    single, doubled = float(mean_temperature(1.0)), float(mean_temperature(2.0))
+    assert doubled - single > 1e-4  # a kept run returned the first amplitude's mean again
+    assert np.isfinite(float(jax.grad(mean_temperature)(1.0)))  # the closure holds a tracer here
+    assert abs(float(mean_temperature(2.0)) - doubled) < 1e-12  # and a concrete value again
+
+
+def test_a_thermal_rollout_takes_its_jacobian_as_a_vmap_of_jvp_tangents():
+    """``jax.jacfwd`` of a rollout fails (#365): SOLVAX's PCG returns its diagnostics as the aux of a
+    ``custom_linear_solve`` with a transpose solve, which JAX batches under ``vmap`` of ``jvp``, so the primal
+    carry comes out batched. A ``vmap`` over the tangent of ``jvp`` alone gives the Jacobian."""
+    from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
+
+    thermal = _buoyant_duct()
+    thermal_step = build_thermal_step(thermal, dtype=jnp.float64)
+    state = initial_thermal_state(thermal, 300.0 + 0.3 * _pattern(thermal, 18))
+
+    def objective(p):
+        return p[1] * jnp.mean(
+            advance_thermal(thermal_step, state, _cells(thermal, p[0]), 2)[0].temperature.data
+        )
+
+    at = jnp.array([0.4, 1.0])
+    columns = jax.vmap(lambda t: jax.jvp(objective, (at,), (t,))[1])(jnp.eye(2))
+    np.testing.assert_allclose(columns, jax.grad(objective)(at), rtol=1e-10)
+
+
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
     import dataclasses
 
