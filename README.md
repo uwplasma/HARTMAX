@@ -56,8 +56,6 @@ answer against the exact profile.
   grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
 
-![Thermocapillary return flow against its exact profile, and a pool stirred by an arc](docs/_static/thermal_marangoni.webp)
-
 ## Validation
 
 ![Hartmann layers, flow-rate error and mesh convergence](docs/_static/validation_ladder.webp)
