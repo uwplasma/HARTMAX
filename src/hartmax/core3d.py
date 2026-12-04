@@ -605,6 +605,9 @@ class ChannelProblem:
         for axis, pair in enumerate(slip):
             if any(pair) and (self.conditions[axis].is_periodic or self.open_axis is not None):
                 raise ValueError(f"axis {axis} takes no free-slip wall: it is periodic, or the duct is open")
+            ends = zip(pair, self.wall_layers[axis] or (None, None), self.solid_walls[axis], strict=True)
+            if any(s and (float(self.wall_conductance[axis]) or lay or sol) for s, lay, sol in ends):
+                raise ValueError("a free surface has no wall: it takes no thin, resolved or solid wall")
         object.__setattr__(self, "slip", slip)
         if self.electric_conditions is None:
             return
@@ -929,23 +932,28 @@ def _injected(current: tuple[Field, Field, Field], problem: ChannelProblem) -> t
     """The boundary faces of ``current`` on insulating ends, checked to have somewhere to close."""
     if problem.conducting_walls or problem.has_solid_walls:
         raise ValueError("a boundary current takes insulating or grounded boundaries, not conducting walls")
-    faces, net, size = [], 0.0, 0.0
+    faces, net, size, stray = [], 0.0, 0.0, 0.0
     for axis, (given, condition) in enumerate(zip(current, problem.charge_conditions, strict=True)):
         data = jnp.zeros_like(given.data)
         slab, area = (slice(None),) * axis, problem.grid.face_areas(axis)
         for face, sign, kind in zip((0, -1), (-1.0, 1.0), condition.kinds, strict=True):
-            if kind == NEUMANN:
-                at = slab + (face,)
-                data = data.at[at].set(given.data[at])
-                net = net + sign * jnp.sum(given.data[at] * area[at])
-                size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
+            at = slab + (face,)
+            if kind != NEUMANN:  # a grounded or periodic face takes no prescribed current
+                stray = stray + jnp.sum(jnp.abs(given.data[at]))
+                continue
+            data = data.at[at].set(given.data[at])
+            net = net + sign * jnp.sum(given.data[at] * area[at])
+            size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
         faces.append(given.replace_data(data))
+    faces = _checked(stray == 0, tuple(faces), "a boundary current enters through insulating ends only")
     if float(problem.conductivity) <= 0.0:  # no fluid to carry it: only a zero current is consistent
-        return _checked(size == 0, tuple(faces), "a boundary current needs a conducting fluid")
+        return _checked(size == 0, faces, "a boundary current needs a conducting fluid")
     if problem.electric_conditions is not None:
-        return tuple(faces)
+        return faces
     return _checked(
-        jnp.abs(net) <= 1e-10 * size, tuple(faces), "a boundary current needs a grounded end or a zero sum"
+        jnp.abs(net) <= max(1e-10, 64 * float(jnp.finfo(faces[0].dtype).eps)) * size,  # round-off in float32
+        faces,
+        "a boundary current needs a grounded end or a zero sum",
     )
 
 
@@ -1833,12 +1841,16 @@ def energy_budget(
     velocity: tuple[Field, Field, Field],
     problem: ChannelProblem,
     factorization: FastDiagonalPoisson | None = None,
+    *,
+    boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> EnergyBudget:
-    """Return the mechanical power balance of one state."""
+    """Return the mechanical power balance of one state, with :func:`face_currents`'s ``boundary_current``."""
     factorization = problem.factorization() if factorization is None else factorization
     scalar = problem.scalar_conditions
     per_component = tuple(component_conditions(problem, axis) for axis in range(3))
-    potential, currents, field = face_currents(velocity, problem, factorization)
+    potential, currents, field = face_currents(
+        velocity, problem, factorization, boundary_current=boundary_current
+    )
     force = _lorentz_from_currents(currents, field, problem)
     density = float(problem.density)
     drive = sum(
@@ -1867,7 +1879,7 @@ def energy_budget(
         )
     )
     conductivity = float(problem.conductivity)
-    half_cells, wall = _wall_power(potential, currents, problem)
+    half_cells, wall = _wall_power(potential, currents, problem, velocity)
     joule = (
         (
             sum(
@@ -1889,8 +1901,8 @@ def energy_budget(
     )
 
 
-def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem: ChannelProblem):
-    """Return the excess Joule weight on conducting wall faces and the power the sheets dissipate.
+def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem: ChannelProblem, velocity):
+    """Return the excess Joule weight on boundary faces and the electrical power out through them.
 
     A current into a thin wall crosses only the half cell against it, so its
     Joule term is weighted by ``h/2`` where :func:`hartmax.ops.face_inner_product`
@@ -1898,7 +1910,8 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     potential, ``phi_w = phi_P - J h / (2 sigma)``. With both, the Lorentz work
     is exactly minus the dissipation. Outward is negative on the lower wall. A
     solid wall takes the current into it at that interface potential too, and
-    dissipates what it receives.
+    dissipates what it receives. An electrode or a driven face takes it at the
+    surface potential of Ohm's law, the half cell's electromotive force included.
     """
     grid = problem.grid
     scalar = problem.scalar_conditions
@@ -1907,12 +1920,10 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     total = jnp.zeros((), dtype=potential.dtype)
     if not conductivity:
         return half_cells, total
+    walled = problem.conducting_walls or problem.has_solid_walls  # their closure takes no emf at the wall
+    emfs = None if walled else _motional(velocity, problem)[2]
     for axis in range(3):
-        if scalar[axis].is_periodic or not (
-            float(problem.wall_conductance[axis])
-            or problem.wall_layers[axis]
-            or any(problem.solid_walls[axis])
-        ):
+        if scalar[axis].is_periodic or scalar[axis].is_mixed:
             continue
         area = jnp.asarray(grid.face_areas(axis), dtype=potential.dtype)
         widths = grid.widths[axis]
@@ -1920,7 +1931,8 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
             selection = (slice(None),) * axis + (position,)
             half = 0.5 * float(widths[position])
             outward = sign * currents[axis].data[selection]
-            sheet = potential.data[selection] - outward * half / conductivity
+            emf = 0.0 if walled else emfs[axis].data[selection]
+            sheet = potential.data[selection] + half * (sign * emf - outward / conductivity)
             half_cells = half_cells + jnp.sum(outward**2 * area[selection]) * half
             total = total + jnp.sum(sheet * outward * area[selection])
     return half_cells, total

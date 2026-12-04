@@ -10,8 +10,9 @@
 
 HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
-quasi-two-dimensional vortex dynamics. Every result is differentiable end to end, so a design study can take
-gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
+quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
+[documented limits](https://hartmax.readthedocs.io/en/latest/getting_started/problem.html#derivatives), so a design
+study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
 the solvers and implicit derivatives.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)

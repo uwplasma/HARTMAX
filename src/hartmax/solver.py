@@ -257,6 +257,8 @@ def _pipe(problem: Problem, solver: Solver) -> Solution:
     if problem.flow_rate is not None or not isinstance(problem.B, Uniform) or problem.advection != "off":
         raise NotImplementedError("a pipe takes a forcing, a Uniform field and the Stokes limit")
     ends = problem.ends(0)
+    if any(wall.slip or wall.grounded for wall in ends):
+        raise NotImplementedError("a pipe wall is a wall: it takes no free surface or electrode")
     pipe = PipeProblem(
         problem.grid,
         float(host(problem.B.strength, "the field strength")),

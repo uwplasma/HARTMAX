@@ -1708,6 +1708,16 @@ def test_free_slip_and_grounded_walls_meet_their_exact_profiles():
     assert np.max(np.abs(profile - exact)) < 8e-3 * exact.max()  # 6.8e-3, at the wall cell: (Ha dz)^2 / 12
     with pytest.raises(ValueError, match="free-slip"):
         ChannelProblem(layer, (PERIODIC_X,) * 3, slip=((True, False), (False, False), (False, False)))
+    for wall in (dict(conductance=0.1), dict(conductivity=1.0, thickness=0.1), dict(conducting=True)):
+        with pytest.raises(ValueError, match="free surface has no wall"):
+            Wall(slip=True, **wall)
+    with pytest.raises(ValueError, match="free surface has no wall"):
+        ChannelProblem(
+            layer,
+            (WALL,) * 3,
+            wall_conductance=(0.0, 0.0, 0.1),
+            slip=((False, False),) * 2 + ((False, True),),
+        )
     with pytest.raises(ValueError, match="electric_conditions"):
         ChannelProblem(
             layer,
@@ -1739,11 +1749,13 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     """A current driven through the boundary: exact where uniform, refused with nowhere to close, and the Lorentz
     work plus the Joule heat is the electrical power fed in through the driven faces."""
     from hartmax.core3d import (
+        _injected,
         _lorentz_from_currents,
         _motional,
         boundary_current_faces,
         component_conditions,
         electric_state,
+        energy_budget,
         face_currents,
         face_lorentz_force,
         step,
@@ -1788,6 +1800,14 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     through = boundary_current_faces(box, "z", lower=-2.5, upper=-2.5)
     _, currents, _ = face_currents(zero_velocity(closed), closed, boundary_current=through)
     assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    x, y = box.centers[0][:, None], box.centers[1][None, :]
+    spot = jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2))
+    balanced = boundary_current_faces(box, "z", lower=jnp.mean(spot) * jnp.ones_like(spot), upper=spot)
+    _injected(
+        tuple(f.replace_data(f.data.astype(jnp.float32)) for f in balanced), closed
+    )  # float32 round-off
+    with pytest.raises(ValueError, match="insulating ends only"):  # a grounded face takes none
+        face_currents(rest, layer, boundary_current=through)
     with pytest.raises(ValueError, match="grounded end or a zero sum"):
         face_currents(zero_velocity(closed), closed, boundary_current=driven)
     traced = jax.jit(
@@ -1825,7 +1845,6 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
         data = random.normal(size=component.shape)
         data[(slice(None),) * axis + ([0, -1],)] = 0.0
         velocity.append(component.replace_data(jnp.asarray(data)))
-    x, y = box.centers[0][:, None], box.centers[1][None, :]
     spot = boundary_current_faces(box, "z", upper=-2.5 * jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2)))
     potential, currents, field = face_currents(velocity, pool, boundary_current=spot)
     body = face_lorentz_force(_lorentz_from_currents(currents, field, pool), pool)
@@ -1841,3 +1860,10 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     surface = potential.data[:, :, -1] + 0.5 * box.widths[2][-1] * (emf - normal / 2.0)
     fed = -float(jnp.sum(normal * surface * box.face_areas(2)[:, :, -1]))
     assert fed > 0.1 and abs(work + joule - fed) < 1e-12 * joule
+    # The ledger counts the same: the electrodes' power is its wall term, with the current driven or not.
+    for drive, power in ((spot, -fed), (None, 0.0)):
+        budget = energy_budget(velocity, pool, boundary_current=drive)
+        assert (
+            abs(float(budget.wall) - power) < 1e-12 * joule
+            and abs(float(budget.ohmic_defect)) < 1e-12 * joule
+        )

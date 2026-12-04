@@ -94,8 +94,11 @@ class Wall:
             object.__setattr__(self, name, _frozen(getattr(self, name)))
         if self.temperature is not None and self.heat_flux is not None:
             raise ValueError("a wall takes a temperature or a heat flux, not both")
-        if self.grounded and (not _zero(self.conductance) or self.layers or self.conductivity is not None):
+        bare = _zero(self.conductance) and not self.layers and self.conductivity is None
+        if self.grounded and not bare:
             raise ValueError("a grounded wall takes no sheet conductance or layers")
+        if self.slip and not (bare and not self.conducting):
+            raise ValueError("a free surface has no wall: it takes no sheet conductance or layers")
 
 
 # A wall's numbers are children; everything else, and whether the conductance is one, is structure.
@@ -401,6 +404,8 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
                     pair and tuple((jnp if is_traced(pair) else np).asarray(part, float) for part in pair)
                     for pair in pairs
                 )
+    if opened is not None and any(DIRICHLET in c.kinds for c in electric):
+        raise NotImplementedError("an inflow-outflow duct takes no grounded wall")
     field, scale = problem.B.sample(problem.grid)
     peak = np.max(np.abs(field.components), axis=(1, 2, 3)) if hasattr(field, "components") else np.abs(field)
     # An inflow-outflow duct has no mean current to remove, and u_x B_across would drive one along a periodic axis.

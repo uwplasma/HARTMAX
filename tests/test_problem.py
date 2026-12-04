@@ -146,6 +146,9 @@ def test_the_kernel_constructors_build_the_objects_of_the_presets():
     )
     with pytest.raises(NotImplementedError, match="Stokes"):
         hartmax.solve(preset.replace(advection="central"), Solver(method="newton"))
+    for wall in (Wall(slip=True), Wall(grounded=True)):
+        with pytest.raises(NotImplementedError, match="free surface or electrode"):
+            hartmax.solve(preset.replace(bc=(wall,) + preset.bc[1:]))
 
 
 def test_resolved_walls_are_the_kernel_wall_layers():
@@ -280,7 +283,9 @@ def test_the_heated_duct_run_is_the_kernel_thermal_run_bit_for_bit():
     state = initial_thermal_state(heated, 0.0)
     source = Field(jnp.full(flow.grid.shape, 0.5), (CENTER,) * 3, flow.grid)
     step = build_thermal_step(heated, dtype=jnp.result_type(float))
-    final, history = jax.jit(lambda s: advance_thermal(step, s, source, 40))(state)
+    final, history = jax.jit(lambda s, q: advance_thermal(step, s, q, 40))(
+        state, source
+    )  # q as solve passes it
     assert _same((found.temperature, found.velocity), (final.temperature, final.velocity))
     assert _same(found.history, history)
     assert bool(jnp.all(found.history.finite)) and found.history.heat_balance_residual.shape == (40,)
@@ -496,6 +501,8 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
         Problem(stokes.grid, bc=("periodic", "slip", "wall")).ends(1)
     with pytest.raises(NotImplementedError, match="Open axis is x"):
         hartmax.solve(Problem(stokes.grid, bc=("periodic", Open(), "wall"), flow_rate=1.0))
+    with pytest.raises(NotImplementedError, match="no grounded wall"):
+        hartmax.solve(Problem(stokes.grid, bc=(Open(), Wall(grounded=True), "wall"), flow_rate=1.0))
     with pytest.raises(NotImplementedError, match="one conductance"):
         hartmax.solve(stokes.replace(bc=("periodic", Sides(Wall(0.1), Wall(0.2)), "wall")))
     with pytest.raises(ValueError, match="not both"):

@@ -111,8 +111,16 @@ raises an error instead of returning a zero. HARTMAX builds the factorizations o
 the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
 
+A time run of `hartmax.solve` differentiates in the heat source, the initial temperature, the wall numbers
+and, for Q2D, the state and coefficients. It refuses a traced forcing or field amplitude ("an unsteady run
+takes a concrete drive and field"): those derivatives are the steady solve's. The kernels go further:
+`build_thermal_step` takes a traced `ChannelProblem.forcing`, `marangoni` and `boundary_current`.
+
 One limit on an `Open` axis: the derivative with respect to the field amplitude holds the inlet profile at its
 solved value. The inlet is the developed flow in the field at the inlet, so it does follow the amplitude, and the
 derivative leaves that part out. On a short fringe duct (upstream length 2 half-widths, Ha 10) the pressure drop's
 derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
 A longer upstream length makes the difference smaller.
+
+A thermal run takes `jax.grad`, `jax.jacrev` and `jax.jvp`, but `jax.jacfwd` and second derivatives fail
+([issue #365](https://github.com/uwplasma/HARTMAX/issues/365)).
