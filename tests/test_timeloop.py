@@ -1816,20 +1816,26 @@ def test_a_run_holds_its_last_finite_state_on_the_state_alone_not_the_outlet_dia
     assert float(final.time) == pytest.approx(3 * thermal.flow.dt) and not np.any(history.finite)
 
 
-def _return_flow(ha, z):
-    """Thermocapillary return flow in a layer of unit depth, unit viscosity and surface stress -1, under a normal field.
+def _cavity_core_flow(ha, buoyancy, stress, z):
+    """Parallel core flow of a long cavity, depth 1, viscosity 1, under a vertical field, heated at one end.
 
-    ``u'' - Ha^2 u = dp/dx`` with ``u(0) = 0``, ``u'(1) = -1`` and no net flow: Birikh (1966) at ``Ha = 0``.
+    ``u'' - Ha^2 u = P' - K z`` with ``u(0) = 0``, ``u'(1) = S`` and no net flow, where ``K = beta g / A`` and
+    ``S = -gamma_T / A`` for end temperatures 1 and 0 a length ``A`` apart. ``K = 0`` and ``Ha = 0`` is Birikh's
+    (1966) thermocapillary return flow; ``S = 0`` is the buoyant core flow of a long cavity.
     """
+    k, s = buoyancy, stress
     if not ha:
-        return -0.25 * (3.0 * z**2 - 2.0 * z)
-    rows = [[-ha * np.sinh(ha), ha * np.cosh(ha)], [1.0 - np.sinh(ha) / ha, (np.cosh(ha) - 1.0) / ha]]
-    core, layer = np.linalg.solve(rows, [-1.0, 0.0])
-    return core * (1.0 - np.cosh(ha * z)) + layer * np.sinh(ha * z)
+        return (1.5 * s + 0.625 * k) * z**2 / 2.0 - k * z**3 / 6.0 - (0.5 * s + 0.125 * k) * z
+    sh, ch = np.sinh(ha), np.cosh(ha)
+    rows = [[sh / ha, ha * ch], [(sh / ha - 1.0) / ha**2, (ch - 1.0) / ha]]
+    gradient, odd = np.linalg.solve(rows, [s - k / ha**2, -k / (2.0 * ha**2)])
+    return gradient * np.cosh(ha * z) / ha**2 + odd * np.sinh(ha * z) + (k * z - gradient) / ha**2
 
 
-def test_the_thermocapillary_return_flow_meets_its_exact_profile_with_and_without_a_field():
-    """A closed slot under a surface temperature gradient: second order in the depth, and braked as the series says."""
+@pytest.mark.parametrize(("ha", "gate"), [(0.0, 2.9e-3), (6.0, 3.3e-3), (20.0, 7.0e-3)])
+def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_field(ha, gate):
+    """Buoyancy, Marangoni stress and a vertical field together, mid-length in a cavity of aspect 10: second order."""
+    from hartmax.grid import tanh_faces
     from hartmax.thermal import (
         ThermalProblem,
         advance_thermal,
@@ -1838,36 +1844,48 @@ def test_the_thermocapillary_return_flow_meets_its_exact_profile_with_and_withou
         thermal_boundary,
     )
 
-    def error(cells, ha):
-        slot = Grid(uniform_faces(36, -3.0, 3.0), uniform_faces(1, 0.0, 1.0), uniform_faces(cells, 0.0, 1.0))
+    length, beta, gravity, marangoni = 10.0, 1.0, 10.0, -10.0
+
+    def error(cells):
+        grid = Grid(
+            uniform_faces(20, 0.0, length), uniform_faces(2, 0.0, 0.1), tanh_faces(cells, 0.0, 1.0, 1.5)
+        )
         flow = ChannelProblem(
-            slot,
+            grid,
             (WALL, PERIODIC_AXIS, WALL),
-            conductivity=1.0 if ha else 0.0,
+            dt=0.05,
             magnetic_field=(0.0, 0.0, ha),
-            dt=0.025,
             slip=((False, False), (False, False), (False, True)),
         )
         ends = (
-            thermal_boundary("temperature", -3.0, 3.0),
+            thermal_boundary("temperature", 1.0, 0.0),
             thermal_boundary("periodic"),
             thermal_boundary("heat_flux", conductivity=1.0),
         )
         thermal = ThermalProblem(
-            flow, ends, 1.0, 1.0, 0.0, joule_heating=False, advection="off", marangoni=-1.0
+            flow,
+            ends,
+            1.0,
+            1.0,
+            0.0,
+            joule_heating=False,
+            advection="off",
+            expansion_coefficient=beta,
+            gravity=(0.0, 0.0, -gravity),
+            marangoni=marangoni,
         )
-        start = initial_thermal_state(thermal, slot.centers[0][:, None, None] * np.ones(slot.shape))
+        ramp = (1.0 - grid.centers[0] / length)[:, None, None] * np.ones(grid.shape)
         step = build_thermal_step(thermal, dtype=jnp.float64)
-        state, _ = advance_thermal(step, start, _cells(thermal, 0.0), 320)
+        state, _ = advance_thermal(step, initial_thermal_state(thermal, ramp), _cells(thermal, 0.0), 120)
         assert float(jnp.max(jnp.abs(divergence(state.velocity).data))) < 1e-12
+        exact = _cavity_core_flow(ha, beta * gravity / length, -marangoni / length, grid.centers[2])
         return float(
-            np.max(np.abs(np.asarray(state.velocity[0].data[18, 0]) - _return_flow(ha, slot.centers[2])))
+            np.max(np.abs(np.asarray(state.velocity[0].data[10, 0]) - exact)) / np.max(np.abs(exact))
         )
 
-    coarse, fine = error(10, 0.0), error(20, 0.0)
-    assert fine < 6e-4 and np.log2(coarse / fine) > 1.8  # 1.9e-3 and 4.8e-4
-    assert error(20, 6.0) < 5e-4  # 3.1e-4, of a surface speed 0.110 against 0.225 without the field
-    assert error(20, 20.0) < 1e-3  # 6.6e-4: sigma B^2 dt = 10, far past the explicit limit
+    coarse, fine = error(16), error(32)
+    # 9.0e-3 / 2.2e-3 at Ha 0, 1.0e-2 / 2.6e-3 at 6, 2.1e-2 / 5.4e-3 at 20 (sigma B^2 dt = 20, past the explicit limit)
+    assert fine < gate and np.log2(coarse / fine) > 1.9
 
 
 def test_a_heat_source_in_time_is_taken_at_each_stage_and_the_ledger_closes():
@@ -1937,6 +1955,8 @@ def test_a_scalar_is_conserved_and_upwinding_mixes_it_at_the_von_neumann_rate():
     assert (
         1.0 < kept["van_leer"] < 1.2
     )  # bounded, but van Leer under Euler steepens the wave: no mixing measure
+    with pytest.raises(ValueError, match="scalar exactly"):  # a diffusivity with no scalar to carry
+        step(initial_thermal_state(thermal, 0.0, velocity=carried), _cells(thermal, 0.0))
 
 
 def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():

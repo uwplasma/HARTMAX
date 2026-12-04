@@ -150,6 +150,7 @@ is also refused beside thin, resolved or solid conducting walls, where the closu
 not formulated. With a driven current the mechanical balance gains a term: the Lorentz work plus the
 Joule heat equals the electrical power $-\sum J_n\phi_s A$ fed in through the driven faces, with
 $\phi_s$ the surface potential of Ohm's law. The test of the driven current checks it to round-off.
+`core3d.energy_budget` given the same `boundary_current` counts that power in its `wall` term.
 
 `magnetic_field`, `boundary_current` and `heat_source` may be functions of time. RK3 takes each at the
 time of each stage. The problem's own `magnetic_field` then acts as a bound: every component of the
@@ -158,7 +159,8 @@ of the explicit damping (`magnetic_damping="explicit"`, required here) and the o
 computed from. A field beyond its bound is refused.
 
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
-fluxes as the heat with no flux through any wall. Its total is conserved to round-off.
+fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow
+duct the inlet holds it at zero, so the inflow carries none in and the outflow takes it out.
 `thermal.scalar_variance` measures how mixed it is.
 
 ```{image} ../_static/thermal_marangoni.webp

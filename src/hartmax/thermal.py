@@ -1028,6 +1028,8 @@ def build_thermal_step(
         state: ThermalState, heat_source: Field, *, backflow_temperature: float | jnp.ndarray | None = None
     ) -> tuple[ThermalState, ThermalDiagnostics]:
         state = _with_pressure(state)
+        if (state.scalar is None) != (scalar_diffusion is None):
+            raise ValueError("a state carries a scalar exactly when the problem has a scalar_diffusivity")
         if callable(heat_source):
             heat_source = heat_source(state.time)
         velocity, temperature, pressure = state.velocity, state.temperature, state.pressure
@@ -1100,7 +1102,7 @@ def build_thermal_step(
             beta * excess,
         )
         solute = state.scalar
-        if solute is not None and scalar_diffusion is not None:
+        if solute is not None:
             s_div = divergence(_upwind_fluxes(solute, velocity, scalar_problem)).data if upwind else 0.0
             solute = scalar_diffusion.solve(solute.replace_data(solute.data - dt * s_div))
         new = state._replace(
@@ -1162,6 +1164,8 @@ def _staged(
 
     def thermal_step(state, heat_source, *, backflow_temperature=None):
         state = _with_pressure(state)
+        if (state.scalar is None) != (scalar_diffusion is None):
+            raise ValueError("a state carries a scalar exactly when the problem has a scalar_diffusivity")
         velocity, temperature = state.velocity, state.temperature
         largest = jnp.asarray(flow.dt, temperature.dtype)
         rate = jnp.max(outgoing_rate(velocity))
@@ -1199,7 +1203,7 @@ def _staged(
                 dynamic=(dt, 1.0, None),
             )  # fmt: skip
             new = solver.solve(heated.replace_data(heated.data + dt * change))
-            if solute is not None and scalar_diffusion is not None:
+            if solute is not None:
                 s_diff = float(problem.scalar_diffusivity)
                 s_adv = -divergence(_upwind_fluxes(solute, u_prev, scalar_problem)).data if upwind else 0.0
                 s_change = (
