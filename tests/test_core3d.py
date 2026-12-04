@@ -544,6 +544,50 @@ def test_a_flow_that_is_solenoidal_to_round_off_takes_no_pressure_iteration():
     assert all(bool(jnp.all(jnp.isfinite(field.data))) for field in run.velocity)
 
 
+def test_a_non_finite_stage_reports_itself():
+    """A NaN reaching the stage is rejected by its solve, not zeroed with the round-off divergence.
+
+    On an A100 the closed RK3 channel went NaN in some processes while every stage read converged in
+    no iterations at residual 0: the noise threshold had turned the NaN source into zeros.
+    """
+    from hartmax.core3d import _advance_momentum
+
+    grid = Grid(uniform_faces(4, 0.0, 2.0), uniform_faces(4, 0.0, 2.0), uniform_faces(6, -1.0, 1.0))
+    problem = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0), dt=2e-3)
+    rest = zero_velocity(problem)
+    broken = (rest[0], rest[1].replace_data(rest[1].data.at[1, 1, 2].set(jnp.nan)), rest[2])
+    info = _advance_momentum(broken, rest, problem, problem.viscous_factorizations())[2]
+    assert not bool(info.converged) and np.isnan(float(info.residual))
+    run = advance(problem, 2, broken, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert np.all(np.isnan(np.asarray(run.stage_residual))) and not np.any(np.asarray(run.finite))
+
+
+def test_the_closed_stage_accepts_its_sums_in_any_order(monkeypatch):
+    """SOLVAX rejects a singular solve when ``|sum b| > defect_rtol * sum |b|``, both sums in floating point.
+
+    At 1.0 that was exact for one order only: a GPU rounded the two apart on a one-signed round-off source and
+    a converged stage came back NaN. Here b = (1, e, e, e), e = 2^-53, summed in the two orders.
+    """
+    import solvax
+
+    from hartmax.core3d import _advance_momentum
+
+    seen, original = [], solvax.FastDiagonalSchur.solve_exact
+
+    def spy(self, rhs, *args, defect_rtol=None, **kwargs):
+        seen.append(defect_rtol)
+        return original(self, rhs, *args, defect_rtol=defect_rtol, **kwargs)
+
+    monkeypatch.setattr(solvax.FastDiagonalSchur, "solve_exact", spy)
+    grid = Grid(uniform_faces(4, 0.0, 2.0), uniform_faces(5, 0.0, 2.0), uniform_faces(6, -1.0, 1.0))
+    problem = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0), dt=2e-3)
+    rest = zero_velocity(problem)
+    _advance_momentum(rest, rest, problem, problem.viscous_factorizations())
+    e = 2.0**-53
+    forward, paired = ((1.0 + e) + e) + e, (1.0 + e) + (e + e)
+    assert paired > forward and paired <= seen[0] * forward
+
+
 def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it():
     """Next to walls the stage iterates from zero and stops at once from its own pressure, same answer.
 
