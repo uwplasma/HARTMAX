@@ -74,6 +74,8 @@ filterwarnings = [
   "error",
   # SOLVAX >= 0.37 warns on import under JAX < 0.8.2 (jax-ml/jax#33479); the suite gates those versions' numbers
   "ignore:JAX 0.5.0 to 0.8.1 constant-fold:RuntimeWarning",
+  # equinox reads jax.core.mapped_aval/unmapped_aval where jax.extend.core lacks them (JAX 0.8.x)
+  "ignore:jax.core.(un)?mapped_aval is deprecated:DeprecationWarning:equinox",
 ]
 markers = [
   "curated: executes the complete curated user workflows",
