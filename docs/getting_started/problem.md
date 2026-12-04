@@ -89,9 +89,10 @@ Three things to know about a `Solver`:
   `tol` times the drive. A steady solve that misses `tol` raises.
 - `solve` applies `Solver.dtype`, which defaults to `"float64"`. For a float32 run pass
   `Solver(dtype="float32")`; `hartmax.configure(dtype="float32")` alone does not give one.
-- To refine `duct`, raise `cells` and `cells_in_layer` together. With `cells_in_layer` left at 6 the layers stop
-  improving and the error stalls (Shercliff's duct at Ha 100: 0.70 % at 48 cells, 0.43 % at 96). Refining both
-  keeps second order.
+- To refine `duct`, raise `cells`. Left at `None`, `cells_in_layer` is `max(6, cells // 8)`, so above 55 cells each
+  layer gets an eighth of the cells and refines with the core at second order (Shercliff's duct at Ha 100: 0.70 %
+  at 48 cells, 0.174 % at 96, 0.044 % at 192). A fixed `cells_in_layer` stalls at that layer's error (with 6: 0.43 %
+  at 96 cells, 0.35 % at 192), so refine a count you set yourself with `cells`.
 
 ## Derivatives
 

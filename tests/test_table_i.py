@@ -11,10 +11,12 @@ the analytic column the package ships (validation row 27).
 import tomllib
 from importlib.resources import files
 
+import numpy as np
 import pytest
 
+import hartmax
 from validation.gci import TABLE_I_MESHES, TABLE_I_RATIO, grid_convergence, table_i_flow_rate
-from validation.shercliff import quadrant_flow_rate
+from validation.shercliff import quadrant_flow_rate, series_flow_rate
 
 pytestmark = pytest.mark.validation
 
@@ -77,6 +79,66 @@ def test_table_i_converges_at_second_order_to_the_analytic_flow_rate(row, hartma
     assert abs(convergence.extrapolated - reference) / reference < (1.0e-3 if hartmann <= 5000 else 5.0e-3)
     # The analytic value lies inside the fine mesh's uncertainty band (Celik 2008, safety factor 1.25).
     assert abs(rates[2] - reference) / reference < convergence.gci_fine
+
+
+def test_shercliffs_and_hunts_series_give_table_i_and_the_spectral_solve():
+    """The exact-in-y series meets the analytic column within its rounding and the spectral solve to its convergence.
+
+    Seven rows round to the series; A1 at Ha 10,000 is 3.96556e-4, printed 3.965e-4 (0.56 of the last digit).
+    """
+    for (row, hartmann), case in ROWS.items():
+        table, wall = case["analytical_flow_rate"], case["hartmann_wall_conductance"]
+        digit = 10.0 ** (np.floor(np.log10(table)) - 3)
+        offset = abs(4.0 * series_flow_rate(hartmann, hartmann_wall=wall) - table) / digit
+        assert offset < (0.6 if (row, hartmann) == ("A1", 10000) else 0.5), (row, hartmann, offset)
+    # Ha 500 on 48 points: Shercliff 1.6e-8 apart (64 points the same); Hunt's spectral value rises to the series
+    # from below, 1.1e-5 and 3.5e-6 short on 48 and 64 points.
+    for wall, gap in ((0.0, 2.1e-8), (0.01, 1.4e-5)):
+        series, spectral = (f(500.0, hartmann_wall=wall) for f in (series_flow_rate, quadrant_flow_rate))
+        assert abs(series / spectral - 1.0) < gap
+
+
+# Default `hartmax.duct` meshes (max(6, cells // 8) cells per layer): the flow-rate error against the series,
+# measured in float64 (the same to 6e-12 on a CPU and a GPU), and the gate at 1.3 times it.
+_DEFAULT_DUCT = {
+    ("A1", 500, 48): (9.80e-3, 1.3e-2),
+    ("A2", 500, 48): (3.36e-3, 4.4e-3),
+    ("A1", 5000, 48): (1.57e-2, 2.1e-2),
+    ("A2", 5000, 48): (6.73e-3, 8.8e-3),
+    ("A1", 10000, 48): (1.79e-2, 2.3e-2),
+    ("A2", 10000, 48): (9.71e-3, 1.3e-2),
+    ("A1", 15000, 48): (1.93e-2, 2.5e-2),
+    ("A2", 15000, 48): (1.20e-2, 1.6e-2),
+}
+
+
+@pytest.mark.parametrize(
+    ("row", "hartmann", "cells"),
+    [
+        pytest.param(*key, marks=() if key[1] <= 5000 else pytest.mark.slow)
+        for key in sorted(_DEFAULT_DUCT, key=lambda key: (key[1], key[0]))
+    ],
+)
+def test_the_default_duct_meets_table_i_from_above(row, hartmann, cells):
+    """``hartmax.duct`` with its own layer meshes overestimates the exact flow rate by at most its gate."""
+    wall = ROWS[(row, hartmann)]["hartmann_wall_conductance"]
+    found = float(hartmax.solve(hartmax.duct(hartmann, cells, wall_conductance=wall)).flow_rate)
+    error = found / (4.0 * series_flow_rate(hartmann, hartmann_wall=wall)) - 1.0
+    assert 0.0 < error < _DEFAULT_DUCT[(row, hartmann, cells)][1], error
+
+
+def test_refining_cells_alone_converges_at_second_order():
+    """Shercliff, Ha 100: the default meshes are 0.698 % and 0.174 % off at 48 and 96 cells (order 2.00).
+
+    Six cells per layer at any count stall at the layer's own error: 3.8, 0.70, 0.43 and 0.35 % at 24 to 192 cells.
+    """
+    exact = 4.0 * series_flow_rate(100.0)
+    coarse, fine, held = (
+        float(hartmax.solve(hartmax.duct(100.0, cells, cells_in_layer=layer)).flow_rate) / exact - 1.0
+        for cells, layer in ((48, None), (96, None), (96, 6))
+    )
+    assert 1.9 < np.log2(coarse / fine) < 2.1
+    assert 0.0 < fine < 2.3e-3 and held > 2.0 * fine
 
 
 # Ni, Munipalli, Huang, Morley and Abdou 2007 Part I (J. Comput. Phys. 227, 174): their published tables.
