@@ -277,12 +277,23 @@ def boundary_current_faces(
     return tuple(faces)
 
 
-def _prism(x, y, z):
+def _times(a, f):
+    """``a f``, zero where ``a`` is: the limit of each product below, whose ``f`` grows at most as a logarithm."""
+    return jnp.where(a == 0, 0.0, a * f)
+
+
+def _log_sum(x, r, rest):
+    """``log(x + r)``, with ``rest = r^2 - x^2``, which loses no digits to cancellation where ``x`` is negative."""
+    return jnp.log(jnp.where(x > 0, x + r, rest / (r - x)))
+
+
+def _prism(x, y, z, r):
     """The integral of ``y / r^3`` over a box with a corner at ``(x, y, z)``, less terms that cancel between corners."""
-    r = jnp.sqrt(x**2 + y**2 + z**2)
-    return y * jnp.arctan(x * z / (y * r)) - x * jnp.log(z + r) - z * jnp.log(x + r)
+    terms = jnp.arctan(x * z / (y * r)), _log_sum(z, r, x**2 + y**2), _log_sum(x, r, y**2 + z**2)
+    return _times(y, terms[0]) - _times(x, terms[1]) - _times(z, terms[2])
 
 
+@functools.partial(jax.jit, static_argnums=0, static_argnames="batch")
 def self_field(
     problem: ChannelProblem,
     boundary_current: tuple[Field, Field, Field],
@@ -297,15 +308,19 @@ def self_field(
     the prism between the two cell centres it joins, uniformly, and each current through a boundary face
     continues straight out to infinity: a lead normal to the wall, which makes the whole current closed. A
     prism's field is in closed form, so a uniform current through a box has the exact field of a bar. The
-    field of the currents the flow induces is left out, as everywhere in an inductionless model. The cost
-    is one term per cell and point: build it once and scale it with the current, to which it is linear.
-    Add it to the imposed field as an :class:`ImposedField`, or in time through ``magnetic_field``.
+    field of the currents the flow induces is left out, as everywhere in an inductionless model. A point may
+    lie anywhere, on a face, an edge or a wall too, where the field takes its finite limit. The cost is one
+    term per cell and point, compiled once per problem and number of points: build it once and scale it
+    with the current, to which it is linear. Add it to the imposed field as an :class:`ImposedField`, or in
+    time through ``magnetic_field``.
     """
     grid = problem.grid
     if grid.is_polar or any(condition.is_periodic for condition in problem.conditions):
         raise ValueError("a self field takes a Cartesian box with no periodic axis")
     currents = face_currents(zero_velocity(problem), problem, boundary_current=boundary_current)[1]
     centers, faces = (tuple(jnp.asarray(values) for values in group) for group in (grid.centers, grid.faces))
+    # Differencing the corners into prisms is moved onto the currents once: its adjoint, on the corners' lattice.
+    weights = [-jnp.diff(jnp.diff(jnp.diff(jnp.pad(j.data, 1), axis=0), axis=1), axis=2) for j in currents]
 
     def at(point):
         total = [0.0, 0.0, 0.0]
@@ -314,12 +329,12 @@ def self_field(
             x = jnp.expand_dims(faces[b] - point[b], (axis, c))
             y = jnp.expand_dims(faces[c] - point[c], (axis, b))
             z = jnp.expand_dims(centers[axis] - point[axis], (b, c))
-            log = jnp.log(x**2 + y**2)
+            log, r = jnp.log(x**2 + y**2), jnp.sqrt(x**2 + y**2 + z**2)  # r serves both components
             for out, u, v, sign in ((b, x, y, 1.0), (c, y, x, -1.0)):
-                far = v * jnp.arctan(u / v)  # the leads: the corner term as z goes to minus and plus infinity
-                corners = jnp.concatenate([-u * log - far, _prism(u, v, z), far], axis=axis)
-                cells = jnp.diff(jnp.diff(jnp.diff(corners, axis=0), axis=1), axis=2)
-                total[out] = total[out] + sign * jnp.sum(cells * currents[axis].data)
+                # the leads: the corner term as z goes to minus and plus infinity
+                far = _times(v, jnp.arctan(u / v))
+                corners = jnp.concatenate([-_times(u, log) - far, _prism(u, v, z, r), far], axis=axis)
+                total[out] = total[out] + sign * jnp.sum(corners * weights[axis])
         return jnp.stack(total)
 
     targets = (

@@ -8,6 +8,7 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
+import functools
 
 import jax
 import jax.numpy as jnp
@@ -1593,6 +1594,7 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
     """A uniform current through a box and its straight leads is an infinite bar of rectangular section, whose
     field is in closed form; around any current the circulation of the field is the current enclosed."""
     from hartmax.core3d import self_field
+    from hartmax.grid import DIRICHLET
 
     def corner(x, y):  # the antiderivative of x / (x^2 + y^2) in both
         return 0.5 * y * np.log(x**2 + y**2) + np.abs(x) * np.arctan2(y, np.abs(x))
@@ -1610,20 +1612,37 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
     exact = bar(lambda u, v: corner(v, u), x, y), -bar(corner, x, y), 0.0 * x  # the current runs down
     for found, expected in zip(field, exact, strict=True):
         assert np.max(np.abs(np.asarray(found.data) - expected[:, :, None])) < 1e-13
-    doubled = jax.jacfwd(
-        lambda c: self_field(problem, tuple(d.replace_data(c * d.data) for d in drive), 1.0)[1].data
-    )
-    assert float(jnp.max(jnp.abs(doubled(1.0) - field[1].data))) < 1e-14  # linear in the current
+    on = np.stack(np.meshgrid(faces[0], faces[1][1:-1], faces[2], indexing="ij"), -1).reshape(-1, 3)
+    found = np.asarray(self_field(problem, drive, 1.0, points=jnp.asarray(on)))  # on faces, edges and walls
+    exact = bar(lambda u, v: corner(v, u), *on[:, :2].T), -bar(corner, *on[:, :2].T), 0.0 * on[:, 0]
+    assert np.max(np.abs(found - np.stack(exact, -1))) < 1e-13
+    for turn in (1, 2):  # the same bar through a side wall, along x and then along y: its field turns with it
+        grid, axis, ground = Grid(*faces[-turn:], *faces[:-turn]), turn - 1, [WALL] * 3
+        ground[axis] = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+        side = ChannelProblem(grid, (WALL,) * 3, electric_conditions=tuple(ground))
+        upper = -jnp.ones(tuple(n for i, n in enumerate(grid.shape) if i != axis))
+        turned = self_field(side, boundary_current_faces(grid, "xyz"[axis], upper=upper), 1.0)
+        for k, component in enumerate(turned):
+            expected = np.transpose(
+                np.asarray(field[(k - turn) % 3].data), [(i - turn) % 3 for i in range(3)]
+            )
+            assert np.max(np.abs(np.asarray(component.data) - expected)) < 1e-13
+    for derivative in (jax.jacfwd, jax.jacrev):
+        doubled = derivative(
+            lambda c: self_field(problem, tuple(d.replace_data(c * d.data) for d in drive), 1.0)[1].data
+        )
+        assert float(jnp.max(jnp.abs(doubled(1.0) - field[1].data))) < 1e-14  # linear in the current
     with pytest.raises(ValueError, match="no periodic axis"):
         self_field(ChannelProblem(problem.grid, (PERIODIC_X, WALL, WALL)), drive, 1.0)
 
     # A spot off the axis: on the plane of a layer of faces, the current through a loop is the faces' own.
-    nodes, weights = np.polynomial.legendre.leggauss(12)
+    nodes, weights = np.polynomial.legendre.leggauss(6)
     errors = []
     for cells in (8, 16):
         problem, drive, _ = _spot_pool(cells, 1.0)
         grid = problem.grid
-        down = np.asarray(face_currents(zero_velocity(problem), problem, boundary_current=drive)[1][2].data)
+        currents = jax.jit(functools.partial(face_currents, problem=problem))  # compiled once, not op by op
+        down = np.asarray(currents(zero_velocity(problem), boundary_current=drive)[1][2].data)
         points, lengths, enclosed = [], [], []
         for west, east, south, north in ((-0.55, 0.47, -0.22, 0.31), (-3.0, 3.0, -3.0, 3.0)):
             edges = (
@@ -1635,7 +1654,7 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
             for start, stop, fixed, along in edges:
                 kinks = np.concatenate([grid.faces[along], grid.centers[along], [start, stop]])
                 knots = np.unique(kinks[(kinks >= min(start, stop)) & (kinks <= max(start, stop))])
-                edge = np.zeros((knots.size - 1, 12, 3)) + (0.0, 0.0, 0.5)
+                edge = np.zeros((knots.size - 1, 6, 3)) + (0.0, 0.0, 0.5)
                 edge[:, :, along] = (
                     0.5 * (knots[1:] + knots[:-1])[:, None] + 0.5 * np.diff(knots)[:, None] * nodes
                 )
@@ -1658,7 +1677,7 @@ def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_
         ):
             errors.append(abs(circulation / current - 1.0))
     print(errors)
-    assert errors[1] < 1e-4 and errors[3] < 1e-4  # around the whole box, the quadrature's error
+    assert errors[1] < 1e-4 and errors[3] < 1e-4  # around the whole box: 7e-6, 2e-6, as with 4 or 12 nodes
     assert errors[2] < 4e-3 and errors[0] > 3.5 * errors[2]  # second order
 
 

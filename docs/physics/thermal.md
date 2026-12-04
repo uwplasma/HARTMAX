@@ -164,8 +164,9 @@ current through a boundary face continues straight out to infinity, a lead norma
 whole current is closed. The field of a prism is in closed form. A uniform current through a box is
 then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh; for a
 current that spreads, Ampère's law holds to second order. The field is linear in the current, so build
-it once, scale it, and add it to the imposed field as a `core3d.ImposedField`. The cost is one term
-per cell and point, the square of the cell count for the whole mesh. A uniform current then only
+it once, scale it, and add it to the imposed field as a `core3d.ImposedField`. It is finite everywhere,
+on faces, edges and walls as well. The cost is one term per cell and point, the square of the cell
+count for the whole mesh. A uniform current then only
 pinches: its force is a gradient, and the fluid stays at rest. A current spreading from a spot drives
 a jet away from it, the electro-vortex flow, whose speed in slow flow goes as $\mu_0 I^2$.
 
