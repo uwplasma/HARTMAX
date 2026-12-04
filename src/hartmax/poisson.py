@@ -1019,9 +1019,10 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
             return total + local.reshape(values.shape) * inverse_weights
         if self.corner_gain is None:
             return total
-        edge = self._edge()
-        along = matrices[edge] @ _corners(values, edge)
-        return total - _corners(values, edge, along)
+        for edge in self._edges():
+            line = _edge_line(matrices[edge], edge, self._edges())
+            total = total - _corners(values, edge, line @ _corners(values, edge))
+        return total
 
     def _corrected(self, data: jnp.ndarray, single: bool = False) -> jnp.ndarray:
         solution = self._direct(data, single)
@@ -1037,6 +1038,9 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
             return solution - self._direct(source.reshape(solution.shape) * inverse_weights, single)
         if self.corner_gain is None:
             return solution
+        if len(self._edges()) == 3:
+            gain = host_array(self, _thin_wall_entry, "corner_gain", None, dtype=solution.dtype)
+            return solution + self._direct(_edge_scatter(gain @ _edge_gather(solution), solution), single)
         edge, dtype = self._edge(), solution.dtype
         root = host_array(self, _thin_wall_entry, "scales", edge, dtype=dtype)[:, None]
         vectors = host_array(self, _thin_wall_entry, "vectors", edge, dtype=dtype)
@@ -1045,7 +1049,11 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         return solution - self._direct(_corners(solution, edge, (vectors @ modes) / root), single)
 
     def _edge(self) -> int:
-        return next(axis for axis, (low, high) in enumerate(self.pads) if not low + high)
+        return self._edges()[0]
+
+    def _edges(self) -> tuple[int, ...]:
+        """The axes the corner edges run along: the one without walls, or all three in a closed box."""
+        return tuple(axis for axis, (low, high) in enumerate(self.pads) if not low + high) or (0, 1, 2)
 
 
 @jax.custom_jvp
@@ -1112,7 +1120,7 @@ def _corners(data: jnp.ndarray, edge: int, values: jnp.ndarray | None = None) ->
     if values is None:
         return ordered[:, _CORNER_ROWS, _CORNER_COLUMNS]
     return jnp.moveaxis(
-        jnp.zeros_like(ordered).at[:, _CORNER_ROWS, _CORNER_COLUMNS].set(values), (0, 1, 2), axes
+        jnp.zeros_like(ordered).at[:, _CORNER_ROWS, _CORNER_COLUMNS].add(values), (0, 1, 2), axes
     )
 
 
@@ -1151,12 +1159,9 @@ def fast_diagonal_thin_wall_poisson(
     if (
         len(conditions) != 3
         or len(conductance) != 3
-        or len(conducting) == 3
         or (not is_traced(conductance) and min(conductance) < 0.0)
     ):
-        raise ValueError(
-            "thin walls need one condition and one non-negative conductance per axis, one axis without"
-        )
+        raise ValueError("thin walls need one condition and one non-negative conductance per axis")
     operators, vectors, values, scales, weights = [], [], [], [], []
     for axis, condition in enumerate(conditions):
         if not condition.is_homogeneous or (axis in conducting and condition.kind != NEUMANN):
@@ -1202,6 +1207,8 @@ def fast_diagonal_thin_wall_poisson(
         pads=tuple(pads),
         fractions=tuple(fractions) if resolved else None,
     )
+    if len(conducting) == 3:
+        factorization = replace(factorization, corner_gain=_edge_gain(factorization))
     if len(resolved) == 2:
         if is_traced(layers):
             raise NotImplementedError(
@@ -1309,6 +1316,59 @@ def _nearer_first_wall(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """
     scale = np.maximum(np.abs(first)[:, None], np.abs(second)[None, :])
     return first[:, None] <= second[None, :] + 1e-9 * scale
+
+
+def _edge_line(matrix, edge: int, edges: tuple):
+    """One axis's operator as it acts along a corner edge, all of it spurious: an edge has no sheet area.
+
+    In a closed box each corner meets three edges; it keeps its link along the first axis, so it hangs from one
+    edge node as a leaf, carries no current and keeps the constants the only null space.
+    """
+    if len(edges) < 3 or edge:
+        return matrix
+    keep = np.ones(matrix.shape[0])
+    keep[[0, -1]] = 0.0
+    return keep[:, None] * matrix
+
+
+def _edge_gather(values: jnp.ndarray) -> jnp.ndarray:
+    """The twelve edges of a closed box, corners included in each, as one vector: four lines per axis."""
+    return jnp.concatenate([_corners(values, axis).T.reshape(-1) for axis in range(3)])
+
+
+def _edge_scatter(vector: jnp.ndarray, like: jnp.ndarray) -> jnp.ndarray:
+    """The transpose of :func:`_edge_gather`: ``vector`` added into zeros shaped as ``like``."""
+    parts = jnp.split(vector, np.cumsum([4 * size for size in like.shape[:2]]))
+    return sum(_corners(like, axis, part.reshape(4, -1).T) for axis, part in enumerate(parts))
+
+
+def _edge_gain(factorization: FastDiagonalThinWallPoisson):
+    """The Woodbury gain ``Q = (I - F U^T K^-1 U)^-1 F`` that takes the edges' conduction out of a closed box.
+
+    ``K`` is the Kronecker sum of three walled axes; it conducts along all twelve edges, where the true
+    operator ``A = K - U F U^T`` does not (:func:`_edge_line`). ``U`` gathers the edges (:func:`_edge_gather`),
+    ``F`` holds each edge's line operator, so ``A^-1 b = y + K^-1 U Q U^T y`` with ``y = K^-1 b``: one more fast
+    solve. ``U^T K^-1 U`` takes one solve per edge node, once, in the trace when a conductance is traced.
+    """
+    # A constant of differentiation, as the eigenbases are: the solve's derivative is implicit (:func:`_solved`).
+    operators = jax.lax.stop_gradient(factorization.operators)
+    lines = [_edge_line(jnp.asarray(op), axis, (0, 1, 2)) for axis, op in enumerate(operators)]
+    spurious = jax.scipy.linalg.block_diag(*(line for line in lines for _ in range(4)))
+    like = jnp.zeros(tuple(len(weight) for weight in factorization.weights))
+    unit = jnp.eye(spurious.shape[0], dtype=like.dtype)
+    green = _edge_green(factorization, unit, like).T
+    gain = jnp.linalg.solve(unit - spurious @ green, spurious)
+    return gain if is_traced(factorization.operators) else np.asarray(gain)
+
+
+@jax.jit
+def _edge_green(factorization, unit, like):
+    """``U^T K^-1 U`` row by row, 64 edge nodes at a time: one compiled program for every node."""
+
+    def response(column):
+        return _edge_gather(factorization._direct(_edge_scatter(column, like)))
+
+    return jax.lax.map(response, unit, batch_size=64)
 
 
 def _corner_gain(vectors, values, scales, edge: int) -> np.ndarray | None:
