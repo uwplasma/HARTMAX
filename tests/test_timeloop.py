@@ -662,6 +662,16 @@ def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
     with pytest.raises(ValueError, match="multiple of the diagnostics stride"):
         advance_thermal(thermal_step, state, source, 6, diagnostics=4)
 
+    def counted(start, heat, **options):  # a step is called only while it is traced
+        traces.append(1)
+        return thermal_step(start, heat, **options)
+
+    traces, counted.problem = [], thermal_step.problem
+    first = advance_thermal(counted, state, source, 6)[0]
+    once = len(traces)
+    again = advance_thermal(counted, state, _cells(thermal, 2.0), 6)[0]  # new values, same program
+    assert len(traces) == once and not np.allclose(again.temperature.data, first.temperature.data)
+
 
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
     import dataclasses
