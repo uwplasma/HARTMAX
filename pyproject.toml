@@ -70,7 +70,11 @@ testpaths = ["tests"]
 pythonpath = ["."]
 timeout = 120
 timeout_method = "signal"
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # SOLVAX >= 0.37 warns on import under JAX < 0.8.2 (jax-ml/jax#33479); the suite gates those versions' numbers
+  "ignore:JAX 0.5.0 to 0.8.1 constant-fold:RuntimeWarning",
+]
 markers = [
   "curated: executes the complete curated user workflows",
   "unit: isolated functionality; not a runtime classification",
