@@ -1561,6 +1561,16 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
         advance(small, 1, dt=0.6)
 
 
+def test_explicit_damping_is_bounded_for_an_oblique_field_by_the_whole_damping_tensor():
+    """``sigma (B^2 I - B B^T) / rho`` of B = (1, 1, 1) has the eigenvalue 3, the diagonal only 2."""
+    grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(2, 0.0, 1.0), uniform_faces(4, -1.0, 1.0))
+    layer = (PERIODIC_X, PERIODIC_X, WALL)
+    oblique = dict(magnetic_field=(1.0, 1.0, 1.0), magnetic_damping="explicit")
+    assert ChannelProblem(grid, layer, dt=0.6, **oblique).damping_bound == pytest.approx(3.0)
+    with pytest.raises(ValueError, match="got 2.4"):  # 0.8 * max(diagonal) = 1.6 had passed
+        ChannelProblem(grid, layer, dt=0.8, **oblique)
+
+
 # The coupled thermal step's accuracy (plan step 5.1f).
 
 
@@ -1671,3 +1681,190 @@ def test_the_summed_lorentz_force_is_the_boundary_term_and_the_current_is_diverg
     assert (np.max(np.abs(summed)) > 1e-3 * scale) == periodic
     charge = float(jnp.max(jnp.abs(divergence(currents).data)))
     assert charge <= 1e-12 * max(float(jnp.max(jnp.abs(c.data))) for c in currents)
+
+
+def test_free_slip_and_grounded_walls_meet_their_exact_profiles():
+    """A free surface halves a Poiseuille flow; grounded Hartmann walls short the current, so ``E = 0`` in the fluid."""
+    from hartmax.fields import Uniform
+    from hartmax.grid import DIRICHLET
+    from hartmax.problem import Problem, Sides, Wall
+
+    layer = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(32, -1.0, 1.0))
+    z = layer.centers[2]
+    free = Problem(
+        layer, bc=("periodic", "periodic", Sides(Wall(), Wall(slip=True))), forcing=(1.0, 0.0, 0.0)
+    )
+    profile = np.asarray(hartmax.solve(free).velocity[0].data[0, 0])
+    assert np.max(np.abs(profile - 0.5 * (3.0 + 2.0 * z - z**2))) < 1e-3
+    # nu u'' - Ha^2 u + 1 = 0 between walls at phi = 0: the damping is the whole sigma B^2 u, with no return field.
+    shorted = Problem(
+        layer,
+        bc=("periodic", "periodic", Wall(grounded=True)),
+        B=Uniform(0.0, 0.0, 4.0),
+        forcing=(1.0, 0.0, 0.0),
+    )
+    profile = np.asarray(hartmax.solve(shorted).velocity[0].data[0, 0])
+    exact = (1.0 - np.cosh(4.0 * z) / np.cosh(4.0)) / 16.0
+    assert np.max(np.abs(profile - exact)) < 8e-3 * exact.max()  # 6.8e-3, at the wall cell: (Ha dz)^2 / 12
+    with pytest.raises(ValueError, match="free-slip"):
+        ChannelProblem(layer, (PERIODIC_X,) * 3, slip=((True, False), (False, False), (False, False)))
+    for wall in (dict(conductance=0.1), dict(conductivity=1.0, thickness=0.1), dict(conducting=True)):
+        with pytest.raises(ValueError, match="free surface has no wall"):
+            Wall(slip=True, **wall)
+    with pytest.raises(ValueError, match="free surface has no wall"):
+        ChannelProblem(
+            layer,
+            (WALL,) * 3,
+            wall_conductance=(0.0, 0.0, 0.1),
+            slip=((False, False),) * 2 + ((False, True),),
+        )
+    with pytest.raises(ValueError, match="electric_conditions"):
+        ChannelProblem(
+            layer,
+            (WALL,) * 3,
+            wall_conductance=(0.1, 0.0, 0.0),
+            electric_conditions=(BoundaryCondition(DIRICHLET),) * 3,
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("field", "grounded"), [((0.0, 0.0, 3.0), False), ((2.0, 3.0, 0.0), True)])
+def test_a_free_surface_is_the_midplane_of_a_duct_of_twice_the_depth(field, grounded):
+    """By symmetry the midplane of a duct carries no shear. Under a field normal to it the potential is even,
+    so no current crosses it; under a field along it the potential is odd, so it is at zero: a grounded end."""
+    from hartmax.fields import Uniform
+    from hartmax.problem import Problem, Sides, Wall
+    from hartmax.solver import Solver
+
+    x, y = uniform_faces(2, 0.0, 1.0), uniform_faces(8, -1.0, 1.0)
+    numbers = dict(viscosity=0.3, conductivity=1.0, B=Uniform(*field), forcing=(1.0, 0.0, 0.0))
+    run = Solver(method="rk3", dt=0.01, steps=20, magnetic_damping="explicit")
+    surface = Sides(Wall(), Wall(slip=True, grounded=grounded))
+    half = Problem(Grid(x, y, uniform_faces(8, 0.0, 1.0)), bc=("periodic", Wall(), surface), **numbers)
+    whole = Problem(Grid(x, y, uniform_faces(16, 0.0, 2.0)), bc=("periodic", Wall(), Wall()), **numbers)
+    lower = np.asarray(hartmax.solve(whole, run).velocity[0].data)[:, :, :8]
+    assert np.max(np.abs(np.asarray(hartmax.solve(half, run).velocity[0].data) - lower)) < 1e-12 * lower.max()
+
+
+def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
+    """A current driven through the boundary: exact where uniform, refused with nowhere to close, and the Lorentz
+    work plus the Joule heat is the electrical power fed in through the driven faces."""
+    from hartmax.core3d import (
+        _injected,
+        _lorentz_from_currents,
+        _motional,
+        boundary_current_faces,
+        component_conditions,
+        electric_state,
+        energy_budget,
+        face_currents,
+        face_lorentz_force,
+        step,
+    )
+    from hartmax.grid import DIRICHLET
+    from hartmax.ops import face_average_adjoint, face_inner_product
+
+    box = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(8, 0.0, 1.0))
+    top_slip = ((False, False), (False, False), (False, True))
+    bottom = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+
+    # Uniform J_z = -2.5 into a grounded bottom, in B_y = 3: J is exact and the force is J x B = 7.5 along x.
+    layer = ChannelProblem(
+        box,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        conductivity=2.0,
+        magnetic_field=(0.0, 3.0, 0.0),
+        dt=0.01,
+        magnetic_damping="explicit",
+        slip=top_slip,
+        electric_conditions=(PERIODIC_X, PERIODIC_X, bottom),
+    )
+    rest, driven = zero_velocity(layer), boundary_current_faces(box, "z", upper=-2.5)
+    _, currents, _ = face_currents(rest, layer, boundary_current=driven)
+    _, force = electric_state(rest, layer, boundary_current=driven)
+    assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    assert float(jnp.max(jnp.abs(divergence(currents).data))) < 1e-13
+    assert float(jnp.max(jnp.abs(force[0].data - 7.5))) < 1e-13
+    moved, _, _ = step(
+        rest,
+        layer,
+        viscous=layer.viscous_factorizations(),
+        magnetic_field=lambda t: tuple(
+            Field(jnp.full(box.shape, b), (CENTER,) * 3, box) for b in (0.0, 3.0 - 0.1 * t, 0.0)
+        ),
+        boundary_current=lambda t: boundary_current_faces(box, "z", upper=-2.5 * (1.0 + 0.1 * t)),
+    )
+    assert float(jnp.max(jnp.abs(divergence(moved).data))) < 1e-13 and float(jnp.mean(moved[0].data)) > 0.0
+
+    # Without a grounded end the current leaves as it enters, or it is refused: by NaN under a trace.
+    closed = ChannelProblem(box, (WALL,) * 3, conductivity=2.0, magnetic_field=(0.0, 3.0, 0.0), dt=0.01)
+    through = boundary_current_faces(box, "z", lower=-2.5, upper=-2.5)
+    _, currents, _ = face_currents(zero_velocity(closed), closed, boundary_current=through)
+    assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    x, y = box.centers[0][:, None], box.centers[1][None, :]
+    spot = jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2))
+    balanced = boundary_current_faces(box, "z", lower=jnp.mean(spot) * jnp.ones_like(spot), upper=spot)
+    _injected(
+        tuple(f.replace_data(f.data.astype(jnp.float32)) for f in balanced), closed
+    )  # float32 round-off
+    with pytest.raises(ValueError, match="insulating ends only"):  # a grounded face takes none
+        face_currents(rest, layer, boundary_current=through)
+    with pytest.raises(ValueError, match="grounded end or a zero sum"):
+        face_currents(zero_velocity(closed), closed, boundary_current=driven)
+    traced = jax.jit(
+        lambda j: (
+            face_currents(
+                zero_velocity(closed), closed, boundary_current=boundary_current_faces(box, "z", upper=j)
+            )[1][2].data
+        )
+    )
+    assert bool(jnp.all(jnp.isnan(traced(-2.5))))
+    inert = dataclasses.replace(closed, conductivity=0.0)
+    with pytest.raises(ValueError, match="needs a conducting fluid"):
+        face_currents(zero_velocity(inert), inert, boundary_current=through)
+    face_currents(
+        zero_velocity(inert), inert, boundary_current=boundary_current_faces(box, "z")
+    )  # none is fine
+    thin = dataclasses.replace(closed, wall_conductance=(0.1, 0.0, 0.0))
+    with pytest.raises(ValueError, match="not conducting walls"):
+        face_currents(zero_velocity(thin), thin, boundary_current=through)
+
+    # u . (J x B) + J^2 / sigma = -sum J_n phi_s A over the driven faces, phi_s the surface potential of Ohm's law.
+    pool = ChannelProblem(
+        box,
+        (WALL,) * 3,
+        conductivity=2.0,
+        magnetic_field=(0.4, 3.0, -1.0),
+        dt=0.01,
+        magnetic_damping="explicit",
+        slip=top_slip,
+        electric_conditions=(BoundaryCondition(DIRICHLET), WALL, bottom),
+    )
+    random = np.random.default_rng(0)
+    velocity = []
+    for axis, component in enumerate(zero_velocity(pool)):
+        data = random.normal(size=component.shape)
+        data[(slice(None),) * axis + ([0, -1],)] = 0.0
+        velocity.append(component.replace_data(jnp.asarray(data)))
+    spot = boundary_current_faces(box, "z", upper=-2.5 * jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2)))
+    potential, currents, field = face_currents(velocity, pool, boundary_current=spot)
+    body = face_lorentz_force(_lorentz_from_currents(currents, field, pool), pool)
+    work = sum(
+        float(face_inner_product(u, f, axis, component_conditions(pool, axis)[axis]))
+        for axis, (u, f) in enumerate(zip(velocity, body, strict=True))
+    )
+    heat = sum(
+        face_average_adjoint(j.replace_data(j.data**2), axis, WALL).data for axis, j in enumerate(currents)
+    )
+    joule = float(jnp.sum(heat * box.cell_volumes())) / 2.0
+    normal, emf = currents[2].data[:, :, -1], _motional(velocity, pool)[2][2].data[:, :, -1]
+    surface = potential.data[:, :, -1] + 0.5 * box.widths[2][-1] * (emf - normal / 2.0)
+    fed = -float(jnp.sum(normal * surface * box.face_areas(2)[:, :, -1]))
+    assert fed > 0.1 and abs(work + joule - fed) < 1e-12 * joule
+    # The ledger counts the same: the electrodes' power is its wall term, with the current driven or not.
+    for drive, power in ((spot, -fed), (None, 0.0)):
+        budget = energy_budget(velocity, pool, boundary_current=drive)
+        assert (
+            abs(float(budget.wall) - power) < 1e-12 * joule
+            and abs(float(budget.ohmic_defect)) < 1e-12 * joule
+        )
