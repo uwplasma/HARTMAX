@@ -31,8 +31,10 @@ magnetic field (finite Rm; Rm ≪ 1 stays). A field supplied in
 separate capability is the deforming surface of this list.
 
 **DF3. A free surface has no wall.** A slip end takes no thin, resolved or
-solid wall, and a driven current is refused beside conducting walls. In an
-inflow-outflow duct the scalar's inlet value is zero.
+solid wall, and a driven current is refused beside conducting walls. A
+conducting bottom under a free top takes resolved `layers`, since the thin-wall
+conductance is one number per axis. In an inflow-outflow duct the scalar's
+inlet value is zero.
 
 Consequences:
 

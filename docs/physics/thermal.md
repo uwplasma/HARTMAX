@@ -157,7 +157,9 @@ time of each stage. The problem's own `magnetic_field` then acts as a bound: eve
 field in time stays within the largest magnitude of the static one, which is what the stability limit
 of the explicit damping (`magnetic_damping="explicit"`, required here) and the open-circuit axes are
 computed from. A field beyond its bound is refused. One that passes it only after the start is caught inside the
-run: the step is not finite, `history.finite` is false and the run holds its last finite state.
+run: the step is not finite, `history.finite` is false and the run holds its last finite state. A traced
+`boundary_current` that is refused (no grounded end and a nonzero sum, or a current on a grounded or periodic
+face) shows the same way.
 
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
 fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow

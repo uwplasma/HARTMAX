@@ -283,7 +283,9 @@ def test_the_heated_duct_run_is_the_kernel_thermal_run_bit_for_bit():
     state = initial_thermal_state(heated, 0.0)
     source = Field(jnp.full(flow.grid.shape, 0.5), (CENTER,) * 3, flow.grid)
     step = build_thermal_step(heated, dtype=jnp.result_type(float))
-    final, history = jax.jit(lambda s: advance_thermal(step, s, source, 40))(state)
+    final, history = jax.jit(lambda s, q: advance_thermal(step, s, q, 40))(
+        state, source
+    )  # q as solve passes it
     assert _same((found.temperature, found.velocity), (final.temperature, final.velocity))
     assert _same(found.history, history)
     assert bool(jnp.all(found.history.finite)) and found.history.heat_balance_residual.shape == (40,)

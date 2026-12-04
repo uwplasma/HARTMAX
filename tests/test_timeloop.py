@@ -677,6 +677,14 @@ def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
     high = advance_thermal(counted, state, lambda t: _cells(thermal, level["q"]), 6)[0]
     assert not np.allclose(high.temperature.data, low.temperature.data)
 
+    def driven(a):  # a step built from a traced forcing is never kept past its trace
+        problem = dataclasses.replace(thermal, flow=dataclasses.replace(thermal.flow, forcing=(a, 0.0, 0.0)))
+        built = build_thermal_step(problem, dtype=jnp.float64)
+        return jnp.sum(advance_thermal(built, state, source, 2)[0].velocity[0].data)
+
+    with jax.checking_leaks():
+        jax.grad(driven)(1.0)
+
 
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
     import dataclasses
@@ -1826,20 +1834,25 @@ def _cavity_core_flow(ha, buoyancy, stress, z):
 
     ``u'' - Ha^2 u = P' - K z`` with ``u(0) = 0``, ``u'(1) = S`` and no net flow, where ``K = beta g / A`` and
     ``S = -gamma_T / A`` for end temperatures 1 and 0 a length ``A`` apart. ``K = 0`` and ``Ha = 0`` is Birikh's
-    (1966) thermocapillary return flow; ``S = 0`` is the buoyant core flow of a long cavity.
+    (1966) thermocapillary return flow; ``S = 0`` is the buoyant core flow of a long cavity. In decaying
+    exponentials it is at round-off for every ``Ha >= 0.5``; below, the ``1/Ha^2`` terms cancel to about
+    ``4e-13 / Ha^2``.
     """
     k, s = buoyancy, stress
     if not ha:
         return (1.5 * s + 0.625 * k) * z**2 / 2.0 - k * z**3 / 6.0 - (0.5 * s + 0.125 * k) * z
-    sh, ch = np.sinh(ha), np.cosh(ha)
-    rows = [[sh / ha, ha * ch], [(sh / ha - 1.0) / ha**2, (ch - 1.0) / ha]]
-    gradient, odd = np.linalg.solve(rows, [s - k / ha**2, -k / (2.0 * ha**2)])
-    return gradient * np.cosh(ha * z) / ha**2 + odd * np.sinh(ha * z) + (k * z - gradient) / ha**2
+    e = np.exp(-ha)
+    rows = [[1.0, e, -1.0 / ha**2], [-ha * e, ha, 0.0], [(1.0 - e) / ha, (1.0 - e) / ha, -1.0 / ha**2]]
+    lower, upper, gradient = np.linalg.solve(rows, [0.0, s - k / ha**2, -k / (2.0 * ha**2)])
+    return lower * np.exp(-ha * z) + upper * np.exp(-ha * (1.0 - z)) + (k * z - gradient) / ha**2
 
 
-@pytest.mark.parametrize(("ha", "gate"), [(0.0, 2.9e-3), (6.0, 3.3e-3), (20.0, 7.0e-3)])
+@pytest.mark.parametrize(("ha", "gate"), [(0.0, 1.0e-3), (6.0, 3.3e-3), (20.0, 7.0e-3)])
 def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_field(ha, gate):
-    """Buoyancy, Marangoni stress and a vertical field together, mid-length in a cavity of aspect 10: second order."""
+    """Buoyancy, Marangoni stress and a vertical field together, mid-length in a cavity of aspect 10: second order.
+
+    At ``Ha = 0`` the fluid is insulating, gravity is off and the mesh uniform: Birikh's return flow on its own.
+    """
     from hartmax.grid import tanh_faces
     from hartmax.thermal import (
         ThermalProblem,
@@ -1849,15 +1862,15 @@ def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_f
         thermal_boundary,
     )
 
-    length, beta, gravity, marangoni = 10.0, 1.0, 10.0, -10.0
+    length, beta, gravity, marangoni = 10.0, 1.0, 10.0 if ha else 0.0, -10.0
 
     def error(cells):
-        grid = Grid(
-            uniform_faces(20, 0.0, length), uniform_faces(2, 0.0, 0.1), tanh_faces(cells, 0.0, 1.0, 1.5)
-        )
+        depth = tanh_faces(cells, 0.0, 1.0, 1.5) if ha else uniform_faces(cells, 0.0, 1.0)
+        grid = Grid(uniform_faces(20, 0.0, length), uniform_faces(2, 0.0, 0.1), depth)
         flow = ChannelProblem(
             grid,
             (WALL, PERIODIC_AXIS, WALL),
+            conductivity=1.0 if ha else 0.0,
             dt=0.05,
             magnetic_field=(0.0, 0.0, ha),
             slip=((False, False), (False, False), (False, True)),
@@ -1889,7 +1902,7 @@ def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_f
         )
 
     coarse, fine = error(16), error(32)
-    # 9.0e-3 / 2.2e-3 at Ha 0, 1.0e-2 / 2.6e-3 at 6, 2.1e-2 / 5.4e-3 at 20 (sigma B^2 dt = 20, past the explicit limit)
+    # 3.3e-3 / 7.8e-4 at Ha 0 (uniform), 1.0e-2 / 2.6e-3 at 6, 2.1e-2 / 5.4e-3 at 20 (sigma B^2 dt = 20: implicit)
     assert fine < gate and np.log2(coarse / fine) > 1.9
 
 
@@ -2057,11 +2070,9 @@ def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
         build_thermal_step(implicit, dtype=jnp.float64, magnetic_field=field)
     with pytest.raises(ValueError, match="marangoni requires"):
         ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0, marangoni=-1.0)
+    still = ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0)
+    build_thermal_step(still, dtype=jnp.float64, marangoni=0.0)  # zero is no stress, as on the problem
     with pytest.raises(ValueError, match="marangoni requires"):
-        build_thermal_step(
-            ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0),
-            dtype=jnp.float64,
-            marangoni=-1.0,
-        )
+        build_thermal_step(still, dtype=jnp.float64, marangoni=-1.0)
     with pytest.raises(ValueError, match="grounded wall"):
         Wall(conductance=0.05, grounded=True)

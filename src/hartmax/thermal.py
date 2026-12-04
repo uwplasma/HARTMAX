@@ -944,7 +944,7 @@ def build_thermal_step(
         raise ValueError("a held flow takes no buoyancy")
     if hold_flow and (float(problem.marangoni) or marangoni is not None):
         raise ValueError("a held flow takes no Marangoni shear")
-    if marangoni is not None and not any(s for pair in flow.slip for s in pair):
+    if marangoni is not None and (is_traced(marangoni) or float(marangoni)) and not any(map(any, flow.slip)):
         raise ValueError("marangoni requires at least one free-slip wall on flow")
     if hold_flow and force is not None:
         raise ValueError("a held flow takes no force")
@@ -1132,7 +1132,8 @@ def build_thermal_step(
     thermal_step.hold_flow = hold_flow  # load_attribution needs a flow the load cannot move
     # advance_thermal keeps a compiled run only of a step that closes over nothing callable or traced.
     drives = (force, magnetic_field, boundary_current, marangoni, flow.potential_walls)
-    thermal_step.cacheable = all(d is None for d in drives)
+    numbers = (*vars(problem).values(), *vars(flow).values())  # a forcing or a coefficient may be a tracer
+    thermal_step.cacheable = all(d is None for d in drives) and not is_traced(*numbers)
     thermal_step.affine = (
         hold_flow and problem.advection in ("upwind", "off") and boundary_current is None
     )  # and a transport linear in T
@@ -1290,7 +1291,8 @@ def advance_thermal(
 
     An untraced call with a fixed heat source and a step marked ``cacheable`` by :func:`build_thermal_step` (no
     callable or traced input closed over) reuses one compiled run per step; any other call traces anew, so a
-    source in time or a step built under a transformation is never kept.
+    source in time or a step built under a transformation is never kept. A wrapper that copies ``cacheable``
+    takes responsibility for it.
     """
     if steps < 1 or diagnostics < 1 or steps % diagnostics:
         raise ValueError("steps must be positive, a multiple of the diagnostics stride")
