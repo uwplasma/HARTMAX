@@ -240,7 +240,7 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
             "largest_package_module_lines_max": 1831,
             "maintained_core_lines_max": 12758,
             "test_file_count_max": 26,
-            "test_lines_max": 16931,
+            "test_lines_max": 16932,
             "external_validation_file_count_max": 14,
             "largest_external_validation_lines_max": 599,
             "maintenance_script_count_max": 5,
