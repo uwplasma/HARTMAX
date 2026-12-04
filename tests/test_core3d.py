@@ -1749,6 +1749,7 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     """A current driven through the boundary: exact where uniform, refused with nowhere to close, and the Lorentz
     work plus the Joule heat is the electrical power fed in through the driven faces."""
     from hartmax.core3d import (
+        _injected,
         _lorentz_from_currents,
         _motional,
         boundary_current_faces,
@@ -1799,6 +1800,14 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
     through = boundary_current_faces(box, "z", lower=-2.5, upper=-2.5)
     _, currents, _ = face_currents(zero_velocity(closed), closed, boundary_current=through)
     assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    x, y = box.centers[0][:, None], box.centers[1][None, :]
+    spot = jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2))
+    balanced = boundary_current_faces(box, "z", lower=jnp.mean(spot) * jnp.ones_like(spot), upper=spot)
+    _injected(
+        tuple(f.replace_data(f.data.astype(jnp.float32)) for f in balanced), closed
+    )  # float32 round-off
+    with pytest.raises(ValueError, match="insulating ends only"):  # a grounded face takes none
+        face_currents(rest, layer, boundary_current=through)
     with pytest.raises(ValueError, match="grounded end or a zero sum"):
         face_currents(zero_velocity(closed), closed, boundary_current=driven)
     traced = jax.jit(
@@ -1836,7 +1845,6 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
         data = random.normal(size=component.shape)
         data[(slice(None),) * axis + ([0, -1],)] = 0.0
         velocity.append(component.replace_data(jnp.asarray(data)))
-    x, y = box.centers[0][:, None], box.centers[1][None, :]
     spot = boundary_current_faces(box, "z", upper=-2.5 * jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2)))
     potential, currents, field = face_currents(velocity, pool, boundary_current=spot)
     body = face_lorentz_force(_lorentz_from_currents(currents, field, pool), pool)

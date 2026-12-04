@@ -156,7 +156,8 @@ $\phi_s$ the surface potential of Ohm's law. The test of the driven current chec
 time of each stage. The problem's own `magnetic_field` then acts as a bound: every component of the
 field in time stays within the largest magnitude of the static one, which is what the stability limit
 of the explicit damping (`magnetic_damping="explicit"`, required here) and the open-circuit axes are
-computed from. A field beyond its bound is refused.
+computed from. A field beyond its bound is refused. One that passes it only after the start is caught inside the
+run: the step is not finite, `history.finite` is false and the run holds its last finite state.
 
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
 fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow
@@ -172,8 +173,11 @@ What the model leaves out decides where it applies:
 
 - **The surface is flat and fixed.** Thermocapillary deflection is of the order of the capillary number
   $|\gamma_T|\Delta T/\gamma$ (Zebib, Homsy and Meiburg 1985), and a current $I$ through a pool of radius
-  $R$ and depth $H$ lifts the surface by about $\mu_0 I^2/(2\rho g R^2)$ (Herreman et al. 2019). Both
-  must be small against $H$. Melting, solidification and the arc's pressure are not modelled.
+  $R$ and depth $H$ lifts the surface by about $\mu_0 I^2/(2\rho g R^2)$: the kinetic energy of the
+  electro-vortex flow it drives spent against gravity (Herreman et al. 2019, eq. 20). The static pinch
+  pressure of a current uniform over the section, $\mu_0 I^2/(4\pi^2 R^2)$ on the axis, alone lifts it
+  $2\pi^2$ times less. The deflection and the lift must be small against $H$. Melting, solidification
+  and the arc's pressure are not modelled.
 - **The field is the imposed one.** The current's own field, about $\mu_0 I/(2\pi R)$, is left out, so
   the electro-vortex flow it drives (Shercliff 1970; Bojarevičs et al. 1989) is absent. The model
   applies where the imposed field is much the larger, or the self-field is supplied as part of

@@ -944,6 +944,8 @@ def build_thermal_step(
         raise ValueError("a held flow takes no buoyancy")
     if hold_flow and (float(problem.marangoni) or marangoni is not None):
         raise ValueError("a held flow takes no Marangoni shear")
+    if marangoni is not None and not any(s for pair in flow.slip for s in pair):
+        raise ValueError("marangoni requires at least one free-slip wall on flow")
     if hold_flow and force is not None:
         raise ValueError("a held flow takes no force")
     if flow.open_axis is not None and buoyant and problem.gravity[flow.open_axis]:
@@ -1128,6 +1130,9 @@ def build_thermal_step(
         )
     thermal_step.problem = problem
     thermal_step.hold_flow = hold_flow  # load_attribution needs a flow the load cannot move
+    # advance_thermal keeps a compiled run only of a step that closes over nothing callable or traced.
+    drives = (force, magnetic_field, boundary_current, marangoni, flow.potential_walls)
+    thermal_step.cacheable = all(d is None for d in drives)
     thermal_step.affine = (
         hold_flow and problem.advection in ("upwind", "off") and boundary_current is None
     )  # and a transport linear in T
@@ -1278,12 +1283,14 @@ def advance_thermal(
     A step whose new state is not finite is not taken, under either scheme: the run holds the last finite state
     and its time, while the step's diagnostics still report.
 
-    ``backflow_temperature`` goes to every step, constant over the call as the
-    heat source is. The carry is the state alone and only the scalar diagnostics are stacked, one
-    per step, so no field history is kept. ``steps`` is static and the heat source
-    is constant over the call. ``checkpoint`` recomputes each step in reverse mode
-    rather than storing its intermediates; a differentiated run still keeps one
-    state per step.
+    ``backflow_temperature`` goes to every step, constant over the call. The carry is the state alone and only
+    the scalar diagnostics are stacked, one per step, so no field history is kept. ``steps`` is static.
+    ``checkpoint`` recomputes each step in reverse mode rather than storing its intermediates; a differentiated
+    run still keeps one state per step.
+
+    An untraced call with a fixed heat source and a step marked ``cacheable`` by :func:`build_thermal_step` (no
+    callable or traced input closed over) reuses one compiled run per step; any other call traces anew, so a
+    source in time or a step built under a transformation is never kept.
     """
     if steps < 1 or diagnostics < 1 or steps % diagnostics:
         raise ValueError("steps must be positive, a multiple of the diagnostics stride")
@@ -1292,11 +1299,12 @@ def advance_thermal(
     options = {} if backflow_temperature is None else {"backflow_temperature": backflow_temperature}
     timed = heat_source if callable(heat_source) else None
     run = functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, timed)
-    if not is_traced(state, heat_source, options):  # an eager call compiles once per step, run and source
-        try:
-            run = _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed)
-        except TypeError:  # an unhashable step or source
-            pass
+    if (
+        getattr(thermal_step, "cacheable", False)
+        and timed is None
+        and not is_traced(state, heat_source, options)
+    ):
+        run = _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics)
     return run(state, None if timed else heat_source, options)
 
 
@@ -1331,8 +1339,8 @@ def _thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed, state, he
 
 
 @functools.lru_cache(maxsize=8)
-def _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed):
-    return jax.jit(functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, timed))
+def _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics):
+    return jax.jit(functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, None))
 
 
 class LoadAttribution(NamedTuple):

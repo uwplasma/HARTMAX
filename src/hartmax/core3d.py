@@ -932,23 +932,28 @@ def _injected(current: tuple[Field, Field, Field], problem: ChannelProblem) -> t
     """The boundary faces of ``current`` on insulating ends, checked to have somewhere to close."""
     if problem.conducting_walls or problem.has_solid_walls:
         raise ValueError("a boundary current takes insulating or grounded boundaries, not conducting walls")
-    faces, net, size = [], 0.0, 0.0
+    faces, net, size, stray = [], 0.0, 0.0, 0.0
     for axis, (given, condition) in enumerate(zip(current, problem.charge_conditions, strict=True)):
         data = jnp.zeros_like(given.data)
         slab, area = (slice(None),) * axis, problem.grid.face_areas(axis)
         for face, sign, kind in zip((0, -1), (-1.0, 1.0), condition.kinds, strict=True):
-            if kind == NEUMANN:
-                at = slab + (face,)
-                data = data.at[at].set(given.data[at])
-                net = net + sign * jnp.sum(given.data[at] * area[at])
-                size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
+            at = slab + (face,)
+            if kind != NEUMANN:  # a grounded or periodic face takes no prescribed current
+                stray = stray + jnp.sum(jnp.abs(given.data[at]))
+                continue
+            data = data.at[at].set(given.data[at])
+            net = net + sign * jnp.sum(given.data[at] * area[at])
+            size = size + jnp.sum(jnp.abs(given.data[at]) * area[at])
         faces.append(given.replace_data(data))
+    faces = _checked(stray == 0, tuple(faces), "a boundary current enters through insulating ends only")
     if float(problem.conductivity) <= 0.0:  # no fluid to carry it: only a zero current is consistent
-        return _checked(size == 0, tuple(faces), "a boundary current needs a conducting fluid")
+        return _checked(size == 0, faces, "a boundary current needs a conducting fluid")
     if problem.electric_conditions is not None:
-        return tuple(faces)
+        return faces
     return _checked(
-        jnp.abs(net) <= 1e-10 * size, tuple(faces), "a boundary current needs a grounded end or a zero sum"
+        jnp.abs(net) <= max(1e-10, 64 * float(jnp.finfo(faces[0].dtype).eps)) * size,  # round-off in float32
+        faces,
+        "a boundary current needs a grounded end or a zero sum",
     )
 
 

@@ -666,11 +666,16 @@ def test_the_thermal_scan_reproduces_the_stepped_loop_and_stacks_only_scalars():
         traces.append(1)
         return thermal_step(start, heat, **options)
 
-    traces, counted.problem = [], thermal_step.problem
+    traces, counted.problem, counted.cacheable = [], thermal_step.problem, thermal_step.cacheable
     first = advance_thermal(counted, state, source, 6)[0]
     once = len(traces)
     again = advance_thermal(counted, state, _cells(thermal, 2.0), 6)[0]  # new values, same program
     assert len(traces) == once and not np.allclose(again.temperature.data, first.temperature.data)
+    level = {"q": 1.0}  # a source in time is never kept: it may read state that changes between calls
+    low = advance_thermal(counted, state, lambda t: _cells(thermal, level["q"]), 6)[0]
+    level["q"] = 5.0
+    high = advance_thermal(counted, state, lambda t: _cells(thermal, level["q"]), 6)[0]
+    assert not np.allclose(high.temperature.data, low.temperature.data)
 
 
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
@@ -2037,7 +2042,8 @@ def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
         return scalar_variance(end.scalar) + 0.05 * jnp.mean(end.temperature.data**2), end.scalar
 
     at = jnp.array([-0.4, 1.1])
-    (_, scalar), gradient = jax.value_and_grad(objective, has_aux=True)(at)
+    with jax.checking_leaks():  # a step closing over the traced coefficient is never kept past its trace
+        (_, scalar), gradient = jax.value_and_grad(objective, has_aux=True)(at)
     assert float(jnp.abs(jnp.sum(jnp.asarray(box.cell_volumes()) * (scalar.data - layered)))) < 1e-13
     assert float(scalar_variance(scalar)) < float(scalar_variance(start.scalar))
     shifts = 1e-4 * jnp.eye(2)  # 2e-9 here; at 1e-6 the quotient's own round-off is 1e-7
@@ -2051,5 +2057,11 @@ def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
         build_thermal_step(implicit, dtype=jnp.float64, magnetic_field=field)
     with pytest.raises(ValueError, match="marangoni requires"):
         ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0, marangoni=-1.0)
+    with pytest.raises(ValueError, match="marangoni requires"):
+        build_thermal_step(
+            ThermalProblem(ChannelProblem(box, (WALL,) * 3), ends, 1.0, 1.0, 0.0),
+            dtype=jnp.float64,
+            marangoni=-1.0,
+        )
     with pytest.raises(ValueError, match="grounded wall"):
         Wall(conductance=0.05, grounded=True)

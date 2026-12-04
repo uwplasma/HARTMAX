@@ -404,6 +404,8 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
                     pair and tuple((jnp if is_traced(pair) else np).asarray(part, float) for part in pair)
                     for pair in pairs
                 )
+    if opened is not None and any(DIRICHLET in c.kinds for c in electric):
+        raise NotImplementedError("an inflow-outflow duct takes no grounded wall")
     field, scale = problem.B.sample(problem.grid)
     peak = np.max(np.abs(field.components), axis=(1, 2, 3)) if hasattr(field, "components") else np.abs(field)
     # An inflow-outflow duct has no mean current to remove, and u_x B_across would drive one along a periodic axis.
