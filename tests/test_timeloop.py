@@ -2019,6 +2019,7 @@ def test_a_scalar_is_conserved_and_upwinding_mixes_it_at_the_von_neumann_rate():
         step(initial_thermal_state(thermal, 0.0, velocity=carried), _cells(thermal, 0.0))
 
 
+@pytest.mark.slow
 def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
     """Marangoni shear, a current and a field in time, and a scalar: conserved, and the gradient meets differences."""
     from hartmax.config import dumps

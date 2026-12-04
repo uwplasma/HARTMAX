@@ -1727,6 +1727,7 @@ def test_free_slip_and_grounded_walls_meet_their_exact_profiles():
         )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("field", "grounded"), [((0.0, 0.0, 3.0), False), ((2.0, 3.0, 0.0), True)])
 def test_a_free_surface_is_the_midplane_of_a_duct_of_twice_the_depth(field, grounded):
     """By symmetry the midplane of a duct carries no shear. Under a field normal to it the potential is even,
