@@ -39,7 +39,6 @@ its public names stay importable from here.
 
 from __future__ import annotations
 
-import copy
 import functools
 from dataclasses import dataclass, field, fields, replace
 
@@ -941,7 +940,9 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
     split the corner the same way). The Kronecker sum would also let that node
     conduct along the edge, which has no sheet area; a rank-four Woodbury
     correction per mode of the third axis removes it, and vanishes when that axis
-    does not vary.
+    does not vary. With walls on all three axes the edges run along every axis, and
+    one Woodbury gain on all the edge nodes removes their conduction instead
+    (:func:`_edge_gain`); the operator stays symmetric in the same measure.
     """
 
     operators: tuple[np.ndarray, ...] = ()
@@ -1039,6 +1040,10 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         if self.corner_gain is None:
             return solution
         if len(self._edges()) == 3:
+            if solution.dtype != jnp.float64:
+                raise ValueError(
+                    "thin walls on three axes solve in float64: the edge correction's conditioning grows as c/h"
+                )
             gain = host_array(self, _thin_wall_entry, "corner_gain", None, dtype=solution.dtype)
             return solution + self._direct(_edge_scatter(gain @ _edge_gather(solution), solution), single)
         edge, dtype = self._edge(), solution.dtype
@@ -1056,29 +1061,22 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         return tuple(axis for axis, (low, high) in enumerate(self.pads) if not low + high) or (0, 1, 2)
 
 
-@jax.custom_jvp
 def _solved(factorization, data):
-    """``A^-1 data`` for the operator of a factorization whose arrays are traced (a wall parameter)."""
-    return factorization._solve_data(data)
+    """``A^-1 data`` for a factorization whose arrays are traced (a wall parameter), differentiated implicitly.
 
-
-@_solved.defjvp
-def _solved_jvp(primals, tangents):
-    """``d x = A^-1 (d b - (d A) x)``, with ``d A`` from the assembled operators alone: the eigenbasis is only A's solver.
-
-    The solve is a composition of transposable linear maps, so the reverse pass transposes it as written and
-    needs no derivative of an eigendecomposition (whose degenerate pairs have none).
+    ``jax.lax.custom_linear_solve`` gives ``d x = A^-1 (d b - (d A) x)`` at every order, forward and reverse,
+    with ``d A`` from the assembled operators (:meth:`FastDiagonalThinWallPoisson._apply`). The eigenbases and the
+    edge gain only solve with ``A`` and are held constant: a degenerate eigenpair has no derivative. ``W A`` is
+    symmetric for the measure ``W`` of the unknowns, so the transpose solve is ``W A^-1 W^-1``.
     """
-    factorization, data = primals
-    shifted = copy.copy(factorization)
-    solution = _solved(factorization, data)
-
-    def applied(operators):
-        object.__setattr__(shifted, "operators", operators)
-        return shifted._apply(solution)
-
-    change = jax.jvp(applied, (factorization.operators,), (tangents[0].operators,))[1]
-    return solution, factorization._solve_data(tangents[1] - change)
+    fixed = jax.lax.stop_gradient(factorization)
+    weights = fixed._measure()
+    return jax.lax.custom_linear_solve(
+        factorization._apply,
+        data,
+        lambda _, b: fixed._solve_data(b),
+        lambda _, b: weights * fixed._solve_data(b / weights),
+    )
 
 
 _LEAVES = ("vectors", "values", "scales", "operators", "weights", "corner_gain", "fractions", "_low")
@@ -1321,14 +1319,17 @@ def _nearer_first_wall(first: np.ndarray, second: np.ndarray) -> np.ndarray:
 def _edge_line(matrix, edge: int, edges: tuple):
     """One axis's operator as it acts along a corner edge, all of it spurious: an edge has no sheet area.
 
-    In a closed box each corner meets three edges; it keeps its link along the first axis, so it hangs from one
-    edge node as a leaf, carries no current and keeps the constants the only null space.
+    In a closed box each corner meets three edges; it keeps its link to the first edge node along the first axis,
+    in both directions, so it hangs from that node as a leaf: it carries no current, the constants stay the only
+    null space and the operator stays symmetric in the measure of the unknowns.
     """
     if len(edges) < 3 or edge:
         return matrix
-    keep = np.ones(matrix.shape[0])
-    keep[[0, -1]] = 0.0
-    return keep[:, None] * matrix
+    matrix, last = jnp.asarray(matrix), matrix.shape[0] - 1
+    corners, nodes = np.array([0, last]), np.array([1, last - 1])
+    kept = jnp.zeros_like(matrix).at[corners].set(matrix[corners])
+    kept = kept.at[nodes, corners].set(matrix[nodes, corners]).at[nodes, nodes].set(-matrix[nodes, corners])
+    return matrix - kept
 
 
 def _edge_gather(values: jnp.ndarray) -> jnp.ndarray:
@@ -1350,9 +1351,9 @@ def _edge_gain(factorization: FastDiagonalThinWallPoisson):
     ``F`` holds each edge's line operator, so ``A^-1 b = y + K^-1 U Q U^T y`` with ``y = K^-1 b``: one more fast
     solve. ``U^T K^-1 U`` takes one solve per edge node, once, in the trace when a conductance is traced.
     """
-    # A constant of differentiation, as the eigenbases are: the solve's derivative is implicit (:func:`_solved`).
-    operators = jax.lax.stop_gradient(factorization.operators)
-    lines = [_edge_line(jnp.asarray(op), axis, (0, 1, 2)) for axis, op in enumerate(operators)]
+    # Part of the solver, not of the operator: no derivative passes through it (:func:`_solved`).
+    factorization = jax.lax.stop_gradient(factorization)
+    lines = [_edge_line(op, axis, (0, 1, 2)) for axis, op in enumerate(factorization.operators)]
     spurious = jax.scipy.linalg.block_diag(*(line for line in lines for _ in range(4)))
     like = jnp.zeros(tuple(len(weight) for weight in factorization.weights))
     unit = jnp.eye(spurious.shape[0], dtype=like.dtype)
@@ -1361,15 +1362,22 @@ def _edge_gain(factorization: FastDiagonalThinWallPoisson):
     return gain if is_traced(factorization.operators) else np.asarray(gain)
 
 
-@jax.jit
 def _edge_green(factorization, unit, like):
-    """``U^T K^-1 U`` row by row, 64 edge nodes at a time.
+    """``U^T K^-1 U`` row by row, a block of edge nodes per compiled call, each block on the host before the next.
 
-    A Python loop, not ``lax.map``: JAX 0.7 has no eager rule for the scan's buffers, which compile-time
-    evaluation (the host build) needs.
+    A loop, not ``lax.map``: JAX 0.7 cannot evaluate a scan's buffers eagerly, as the host build does. A block
+    holds up to 64 solves and ``2^28`` unknowns in all, so the peak is one block's (24.6 GiB was 64 at 192^3).
     """
-    response = jax.vmap(lambda column: _edge_gather(factorization._direct(_edge_scatter(column, like))))
-    return jnp.concatenate([response(unit[k : k + 64]) for k in range(0, unit.shape[0], 64)])
+    size = int(np.clip(2**28 // like.size, 1, 64))
+    blocks = (_edge_block(factorization, unit[k : k + size], like) for k in range(0, unit.shape[0], size))
+    if is_traced(factorization.operators):
+        return jnp.concatenate(list(blocks))
+    return jnp.asarray(np.concatenate([np.asarray(block) for block in blocks]))
+
+
+@jax.jit
+def _edge_block(factorization, columns, like):
+    return jax.vmap(lambda column: _edge_gather(factorization._direct(_edge_scatter(column, like))))(columns)
 
 
 def _corner_gain(vectors, values, scales, edge: int) -> np.ndarray | None:

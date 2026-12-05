@@ -303,12 +303,22 @@ in float64 on one A100 per run.
   gated: the 64³ and 96³ means are within 0.1 % of Krasnov et al.'s value, inside their sampling spread. phi-PICT
   averages $30\le t\le40$, and that window gives 3.346 on both 64³ and 96³.
 - **Conducting walls.** All six walls are thin walls of the same $c_w$
-  ([thin and resolved conducting walls](../physics/numerics/grid.md)). Every run is steady by $t=42$ with the two walls equal to round-off, and no step
-  is non-finite; halving the step changes Nu by $5\times10^{-10}$ and $1.1\times10^{-9}$ on 48³ at $c_w$ 1 and 50. The extrapolated values are 0.04–0.17 % above phi-PICT's on all four rows, about the 0.03 % of the
-  insulating row plus the spread of phi-PICT's single 64³ mesh, and within 0.16 % of Krasnov et al.'s except at
-  $c_w=1$, 0.83 % above; there the two references themselves differ by 0.65 %. The step costs the same as with
-  insulating walls (30.2, 29.3, 32.1 and 33.3 ms on 96³ against 30.1), and building the factorization adds about
-  3 s of compilation.
+  ([thin and resolved conducting walls](../physics/numerics/grid.md)). Every run is steady by $t=42$ with the two
+  walls equal to round-off, and no step is non-finite; halving the step changes Nu by $5\times10^{-10}$ and
+  $1.1\times10^{-9}$ on 48³ at $c_w$ 1 and 50. The extrapolated values and GCIs are computed from the unrounded
+  records; the observed orders are poorly determined (rounding the inputs to four digits moves them anywhere in
+  1.0–3.1), so the GCI is a guide, not a bound. The hot-wall and volume Nusselt numbers extrapolate to within
+  $2\times10^{-5}$ of each other on every row. Within 0.16 % of Krasnov et al.'s values except at $c_w=1$, 0.83 %
+  above, where the two references themselves differ by 0.65 %.
+- **An unexplained systematic difference from phi-PICT.** On its own 64³ mesh phi-PICT is 0.07 % above HARTMAX with
+  insulating walls (and 0.02 % at $c_w=0.01$), but 0.18, 0.26 and 0.24 % below it at $c_w$ = 0.1, 1 and 50;
+  extrapolated, HARTMAX is above phi-PICT by 0.12–0.17 % on those rows. The sign changes once the walls carry
+  current, which mesh spread does not explain. The two codes treat the wall differently where two walls meet
+  (here a thin sheet whose edges join two sheets in series and conduct nothing along themselves); that is a
+  candidate, not a finding.
+- **Cost.** The step costs the same as with insulating walls (30.2, 29.3, 32.1 and 33.3 ms on 96³ against 30.1).
+  Building the factorization adds the setup measured in
+  [thin and resolved conducting walls](../physics/numerics/grid.md).
 
 ## Test gates
 
