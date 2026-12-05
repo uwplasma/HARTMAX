@@ -288,7 +288,7 @@ def series_flow_rate(hartmann: float, *, hartmann_wall: float = 0.0, terms: int 
     Each mode ``cos(a_k z)``, ``a_k = (k + 1/2) pi``, of the velocity and the induced field ``b`` takes
     ``p = u + b`` from ``p'' + Ha p' - a_k^2 p = -f_k`` and ``u - b = p(-y)``, in exponentials scaled to at most
     one so no Ha overflows. The side walls are insulating; the Hartmann walls hold ``b = 0`` or, thin and
-    conducting, ``c b' + b = 0``. The tail falls as ``terms^-3``: Table I's four digits up to Ha 15,000.
+    conducting, ``c b' + b = 0``. The tail falls as ``terms^-3``; float64 leaves 1e-13 relative, 1.1e-10 for Hunt at Ha 15,000.
     """
     alpha = (np.arange(terms) + 0.5) * np.pi
     force = 2.0 * (-1.0) ** np.arange(terms) / alpha

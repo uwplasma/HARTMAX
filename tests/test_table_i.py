@@ -98,33 +98,27 @@ def test_shercliffs_and_hunts_series_give_table_i_and_the_spectral_solve():
         assert abs(series / spectral - 1.0) < gap
 
 
-# Default `hartmax.duct` meshes (max(6, cells // 8) cells per layer): the flow-rate error against the series,
-# measured in float64 (the same to 6e-12 on a CPU and a GPU), and the gate at 1.3 times it.
+# Default `hartmax.duct` meshes (max(6, cells // 8) cells per layer): the flow-rate error against the series at 48
+# cells, measured in float64 (the same to 6e-12 on a CPU and a GPU). Each is gated within 0.7 to 1.3 times its value.
 _DEFAULT_DUCT = {
-    ("A1", 500, 48): (9.80e-3, 1.3e-2),
-    ("A2", 500, 48): (3.36e-3, 4.4e-3),
-    ("A1", 5000, 48): (1.57e-2, 2.1e-2),
-    ("A2", 5000, 48): (6.73e-3, 8.8e-3),
-    ("A1", 10000, 48): (1.79e-2, 2.3e-2),
-    ("A2", 10000, 48): (9.71e-3, 1.3e-2),
-    ("A1", 15000, 48): (1.93e-2, 2.5e-2),
-    ("A2", 15000, 48): (1.20e-2, 1.6e-2),
+    ("A1", 500): 9.803e-3,
+    ("A2", 500): 3.358e-3,
+    ("A1", 5000): 1.570e-2,
+    ("A2", 5000): 6.727e-3,
+    ("A1", 10000): 1.789e-2,
+    ("A2", 10000): 9.707e-3,
+    ("A1", 15000): 1.926e-2,
+    ("A2", 15000): 1.201e-2,
 }
 
 
-@pytest.mark.parametrize(
-    ("row", "hartmann", "cells"),
-    [
-        pytest.param(*key, marks=() if key[1] <= 5000 else pytest.mark.slow)
-        for key in sorted(_DEFAULT_DUCT, key=lambda key: (key[1], key[0]))
-    ],
-)
-def test_the_default_duct_meets_table_i_from_above(row, hartmann, cells):
-    """``hartmax.duct`` with its own layer meshes overestimates the exact flow rate by at most its gate."""
+@pytest.mark.parametrize(("row", "hartmann"), sorted(_DEFAULT_DUCT, key=lambda key: (key[1], key[0])))
+def test_the_default_duct_meets_table_i_at_its_measured_error(row, hartmann):
+    """``hartmax.duct`` at 48 cells overestimates the exact flow rate by its measured discretisation error."""
     wall = ROWS[(row, hartmann)]["hartmann_wall_conductance"]
-    found = float(hartmax.solve(hartmax.duct(hartmann, cells, wall_conductance=wall)).flow_rate)
+    found = float(hartmax.solve(hartmax.duct(hartmann, 48, wall_conductance=wall)).flow_rate)
     error = found / (4.0 * series_flow_rate(hartmann, hartmann_wall=wall)) - 1.0
-    assert 0.0 < error < _DEFAULT_DUCT[(row, hartmann, cells)][1], error
+    assert 0.7 < error / _DEFAULT_DUCT[(row, hartmann)] < 1.3, error
 
 
 def test_refining_cells_alone_converges_at_second_order():
@@ -138,7 +132,7 @@ def test_refining_cells_alone_converges_at_second_order():
         for cells, layer in ((48, None), (96, None), (96, 6))
     )
     assert 1.9 < np.log2(coarse / fine) < 2.1
-    assert 0.0 < fine < 2.3e-3 and held > 2.0 * fine
+    assert 0.7 < fine / 1.744e-3 < 1.3 and held > 2.0 * fine
 
 
 # Ni, Munipalli, Huang, Morley and Abdou 2007 Part I (J. Comput. Phys. 227, 174): their published tables.

@@ -642,7 +642,7 @@ def pipe(
     azimuthal: int = 64,
     *,
     wall_conductance: float = 0.0,
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
     forcing: float = 1.0,
 ) -> Problem:
     """A circular pipe of unit radius in a transverse field of strength ``ha``, as :func:`hartmax.pipe.pipe_problem`."""

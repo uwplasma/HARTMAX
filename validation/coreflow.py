@@ -119,8 +119,12 @@ def side_layer_coefficient(c: float, hartmann: float, *, cells: int = 48) -> flo
     The fully developed gradient of HARTMAX's own 2-D solve on the staggered core
     (:func:`hartmax.core3d.duct_problem`, thin walls on both axes) is set equal to
     Walker's ``1/(1 + 1/c_t + 1/(3 c_s))`` with ``c_t = c + 1/Ha``, which is
-    inverted for ``c_s = c + k/sqrt(Ha)``. One steady solve; ``cells`` must
-    resolve the layers (48 to 64 cells from Ha 400 to 2e4, #204).
+    inverted for ``c_s = c + k/sqrt(Ha)``. One steady solve. ``k`` is a small
+    difference of large terms and is not mesh-converged at 48 to 64 cells above
+    Ha 3200: at c 0.1 it reads 0.873, 1.035, 1.093, 1.135 (Ha 1e4) and 0.701,
+    0.948, 1.038, 1.102 (Ha 2e4) on 64, 96, 128, 192 cells (2026-12-04, default
+    layer cells; 6 layer cells gave 0.810 and 0.616 on 64). The tabulated values
+    of #204 at those Ha are 64-cell values.
     """
     from hartmax.core3d import ChannelProblem, duct_problem
     from hartmax.steady import solve_steady_state

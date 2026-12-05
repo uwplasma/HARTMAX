@@ -21,7 +21,7 @@ python examples/hartmann_example.py
 
 ```text
 Solving the Hartmann duct at Ha = 20 on 24 x 24 cells...
-  residual 1.24e-08, flow rate 0.156144
+  residual 9.15e-10, flow rate 0.156144
 Analytical profile error (velocity / scale): L2 6.441e-03, Linf 9.796e-03
 Wrote artifacts/examples/hartmann/hartmann_summary.json
 ```
@@ -198,11 +198,15 @@ which is open access, reprints its analytic column with $\tilde Q = 4\mu u/(b^2(
 half-length of the Hartmann wall and $u$ the mean velocity. With unit half-width that is the area integral of
 Table I, so the two give the same numbers. `validation.shercliff.series_flow_rate` sums Shercliff's (1953) and
 Hunt's (1965) series. Each mode is exact in $y$, written in exponentials scaled to at most one, so no Hartmann number
-overflows. 200,000 terms converge to $10^{-12}$ and take milliseconds. At Ha 500 it meets the Chebyshev solve
+overflows. 200,000 terms take milliseconds and converge to $10^{-12}$; float64 rounding then leaves $10^{-13}$
+relative, except Hunt's duct at Ha 15,000, where the conducting-wall terms leave $1.1\times10^{-10}$ (against an
+mpmath evaluation of the same sum). At Ha 500 it meets the Chebyshev solve
 `quadrant_flow_rate` to $1.6\times10^{-8}$ (Shercliff). For Hunt the spectral value is $1.1\times10^{-5}$ short on 48
 points and $3.5\times10^{-6}$ on 64. Above Ha 5,000 the spectral solve needs 80 points and $\beta=6$ to approach it
 (48 points are 2.5 % and 11 % high at Ha 10,000 and 15,000). The series reproduces Ni et al.'s Hunt duct, Ha 300,
 c 0.1, as $Re\,dp/dx = 5857.18$, against 5857.20 from the spectral solve.
+
+A1 is Shercliff's insulating duct; A2 has Hartmann walls of $c=0.01$ and insulating side walls.
 
 | Ha | A1 table | A1 series | A2 table | A2 series |
 |---|---|---|---|---|
@@ -211,14 +215,14 @@ c 0.1, as $Re\,dp/dx = 5857.18$, against 5857.20 from the spectral solve.
 | 10,000 | 3.965e-4 | 3.96556e-4 | 5.169e-6 | 5.16930e-6 |
 | 15,000 | 2.648e-4 | 2.64796e-4 | 2.425e-6 | 2.42505e-6 |
 
-Seven entries round to the series. A1 at Ha 10,000 is 0.56 of the last printed digit above the table, so its
-3.965e-4 is truncated, not rounded. `tests/test_table_i.py` gates both comparisons.
+Seven entries round to the series. A1 at Ha 10,000, 3.96556e-4, is 0.56 of the last printed digit above the
+table's 3.965e-4; the other entries round up as well as down, and why this one is off is not known. `tests/test_table_i.py` gates both comparisons.
 
 **The default mesh.** `hartmax.duct(ha, cells, wall_conductance=c)` puts `max(6, cells // 8)` cells in each layer,
 $1/Ha$ along the field and $1/\sqrt{Ha}$ across it. Error of the flow rate against the series, and wall time in
 seconds of a warm solve (a second solve of the same problem) on 8 cores of a shared 36-core host and on one RTX A4000,
-float64 (2026-12-04, JAX 0.12.1, host load 55–90 from other jobs, so upper bounds). The first solve of a new mesh
-includes its compile: 1–96 s on the CPU and 1–74 s on the GPU. CPU and GPU flow rates agree to $6\times10^{-12}$.
+float64 (2026-12-04, JAX 0.12.1, host load 25–90 from other jobs, so upper bounds). The first solve of a new mesh
+includes its compile: 1–96 s on the CPU and 1–74 s on the GPU. CPU and GPU flow rates agree to $8\times10^{-12}$.
 
 | Case | 48 (6) | 96 (12) | 192 (24) | 384 (48) | Order | Warm CPU / GPU at 48, 192, 384 |
 |---|---|---|---|---|---|---|
@@ -226,21 +230,33 @@ includes its compile: 1–96 s on the CPU and 1–74 s on the GPU. CPU and GPU f
 | A2 Ha 500 | +0.336 % | +0.0845 % | +0.0212 % | +0.0053 % | 1.99–2.00 | 0.08 / 0.05, 1.29 / 0.09, 4.4 / 0.50 |
 | A1 Ha 5,000 | +1.57 % | +0.393 % | +0.0982 % | +0.0245 % | 2.00 | 0.11 / 0.04, 3.0 / 0.26, 6.9 / 1.06 |
 | A2 Ha 5,000 | +0.673 % | +0.172 % | +0.0432 % | +0.0112 % | 1.95–1.99 | 0.36 / 0.32, 13.3 / 1.25, 35 / 5.6 |
-| A1 Ha 10,000 | +1.79 % | +0.448 % | +0.112 % | refused (256 too) | 2.00 | 0.40 / 0.08, 4.5 / 0.34, – |
-| A2 Ha 10,000 | +0.971 % | +0.249 % | +0.0631 % | 256 (32): +0.0353 % | 1.96–2.02 | 1.1 / 0.37, 24 / 1.7, 38 / 4.7 at 256 |
-| A1 Ha 15,000 | +1.93 % | +0.482 % | refused | refused | 2.00 | 0.41 / 0.12, –, – |
-| A2 Ha 15,000 | +1.20 % | +0.309 % | +0.0778 % | 256 (32): +0.0429 % | 1.96–2.06 | 1.4 / 1.75, 34 / 6.1, 65 / 17 at 256 |
+| A1 Ha 10,000 | +1.79 % | +0.448 % | +0.112 % | +0.0279 % | 2.00–2.01 | 0.40 / 0.08, 4.5 / 0.34, 2.3 / 1.15 |
+| A2 Ha 10,000 | +0.971 % | +0.249 % | +0.0631 % | +0.0132 % | 1.96–2.43 | 1.1 / 0.37, 24 / 1.7, 32 / 13 |
+| A1 Ha 15,000 | +1.93 % | +0.482 % | +0.121 % | +0.0280 % | 2.00–2.15 | 0.41 / 0.12, 2.2 / 0.31, 4.9 / 2.9 |
+| A2 Ha 15,000 | +1.20 % | +0.309 % | +0.0778 % | +0.0170 % | 1.96–2.29 | 1.4 / 1.75, 34 / 6.1, 37 / 29 |
 
-The error is positive and falls at second order from 48 cells in every row. The tests gate the 48-cell values at 1.3
-times the measured error (Ha 10,000 and 15,000 under `slow`). The insulating duct has a limit at
-these Hartmann numbers. On the finest meshes the steady solve stops above its certified residual
-($10\,\mathrm{tol}$ times the initial residual) and raises "did not converge", on the CPU and the GPU alike. This
-happens at Ha 10,000 from 256 cells and at Ha 15,000 from 192. At Ha 10,000 on 384 cells the residual stops near
-$1.5\times10^{-8}$ relative, with smallest cells of $5\times10^{-7}$. Even at `tol=1e-8`, which that solve passes, the
-flow rate is $6\times10^{-4}$ off, so a looser tolerance is no remedy. Hunt's ducts converge on every mesh run. With
-`cells_in_layer=6` the 384-cell Ha 10,000 duct converges, to the stalled +0.36 %. Meshes that hold the layer cells
-apart from the side cells, such as Table I's 144:18:72:9, are the route above Ha 10,000. Memory is not the limit: the
-refused solves stop on the residual check, not on an allocation, and a 16 GB card held every mesh run.
+The error is positive and falls at second order from 48 cells in every row. At 256 cells the four Ha 10,000 and
+15,000 rows read +0.0629, +0.0353, +0.0670 and +0.0429 %, on the same lines. The last step to 384 cells falls a
+little faster than second order in three rows (orders 2.15 to 2.43), with errors near $10^{-4}$. The tests gate the
+48-cell values within 0.7 to 1.3 times the measured error.
+
+**The certificate on graded meshes.** A steady solve is accepted when its final residual is at most $10\,\mathrm{tol}$
+times the initial one. Until this step both were the plain Euclidean norm over the faces. On these meshes, graded
+from $5\times10^{-7}$ at the wall to $9\times10^{-2}$ in the core, the residual of the converged solution cannot be
+evaluated below about $1.2\times10^{-8}$ relative in that norm, whatever the tolerance and after iterative
+refinement: the thinnest cells' rounding dominates it. So the insulating duct was refused at Ha 10,000 from 256 cells and at
+Ha 15,000 from 192 cells, although the solve was accurate. At Ha 10,000 on 256 cells the flow rate is the same to 12
+digits at `tol` $10^{-8}$, $10^{-9}$ and $10^{-12}$, and with two passes of iterative refinement, and its +0.0629 % is
+the second-order continuation of 192 cells. The residual is now measured in the face volumes
+(`steady._volume_norm`, the discrete $L_2$ norm, scaled to equal the plain norm on a uniform mesh). In that norm the
+thinnest cells weigh by their volume, and every mesh in the table is certified. The new norm is never the stricter one. Over 355 certified solves in the steady, problem, Table I,
+design, TOML, core3d and output tests, the ratio of the two relative residuals runs from 0.008 to 1: it is 1 on
+uniform meshes and smallest on the most graded. No solve passes under one norm and fails under the other. The
+largest relative residual in either norm is the float32 solve's, $8.9\times10^{-6}$ against $7.1\times10^{-6}$. The
+open duct (`hartmax.axial`) keeps the plain norm. It reports that norm and is certified by its own CG and march
+criteria, which did not hit this floor on the meshes it runs. Before this change the
+page said the refused solves were inaccurate and that a looser tolerance was no remedy. That was wrong: the
+$6\times10^{-4}$ it quoted is the discretisation error.
 
 **Refining by `cells` alone.** Until this step `cells_in_layer` stayed at 6 whatever `cells` was, so refining `cells`
 refined only the core. The layer error then stays put, and the error stalls. The cause is the mesh, not the scheme
@@ -254,6 +270,17 @@ spectral solve agree to $10^{-8}$ at Ha 100. Shercliff, Ha 100, against the seri
 | `cells // 8` | +2.80 % (3) | +0.698 % | +0.174 % | +0.0436 % |
 
 Below 56 cells nothing changes, so no existing mesh moves. An explicit `cells_in_layer` is kept as given.
+
+The pipe had the same stall. `pipe` and `pipe_grid` now put `max(6, radial // 8)` cells in the $1/Ha$ layer (6 up to
+55 radial cells). Flow-rate error against `validation.pipe` (61 radial points; 41 and 61 agree to $4\times10^{-5}$),
+radial × azimuthal cells:
+
+| Pipe | 24×32 | 48×64 | 96×128 | 192×256 |
+|---|---|---|---|---|
+| Ha 100, insulating, 6 layer cells (before) | +0.877 % | +0.395 % | +0.301 % | +0.280 % |
+| Ha 100, insulating, default now | +0.877 % | +0.395 % | +0.0987 % | +0.0247 % |
+| Ha 20, c 0.1, 6 layer cells (before) | +0.638 % | +0.248 % | +0.159 % | +0.0580 % |
+| Ha 20, c 0.1, default now | +0.638 % | +0.248 % | +0.0620 % | +0.0155 % |
 
 (gci-section)=
 ## Observed order and grid-convergence index (plan R2)
