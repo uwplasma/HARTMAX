@@ -1097,6 +1097,8 @@ def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
 def test_a_stencil_probe_compiled_first_leaves_the_compilation_cache_on(tmp_path):
     """JAX decides at a process's first compile whether its persistent cache is used. A probe of the operators,
     compiled with that cache off, used to be that compile, and the cache then stayed off for the whole process."""
+    if hartmax._cache_read_unsafe():
+        pytest.skip("the cache stays off on macOS with jaxlib older than 0.10")
     code = """
 import os, sys, jax, jax.numpy as jnp, hartmax
 from hartmax import Problem, Solver

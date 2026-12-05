@@ -45,7 +45,10 @@ def is_traced(*values) -> bool:
 
 def host_values(tree):
     """``tree`` with every leaf's value on the host, a derivative's primal included; None if a leaf has none (vmap, jit)."""
-    from jax.extend.core import concrete_or_error
+    try:
+        from jax.extend.core import concrete_or_error
+    except ImportError:  # pragma: no cover - older JAX keeps it in jax.core
+        from jax.core import concrete_or_error
 
     try:
         return jax.tree.map(lambda leaf: jnp.asarray(concrete_or_error(None, leaf)), tree)
