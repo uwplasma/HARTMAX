@@ -987,7 +987,8 @@ print(json.dumps({"devices": jax.device_count(), "grad": [float(g) for g in grad
     "spread": len(found["four"].sharding.device_set)}))
 """
     env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0"}
-    env["XLA_FLAGS"] = (env.get("XLA_FLAGS", "") + " --xla_force_host_platform_device_count=4").strip()
+    # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
+    env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
     found = __import__("json").loads(
         subprocess.run(
             [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300, check=True
