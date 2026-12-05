@@ -62,8 +62,15 @@ def primal(value, what: str) -> float:
 
 
 def split(value, what: str) -> tuple[float, object]:
-    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative."""
-    reference = primal(value, what)
+    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative.
+
+    An abstract leaf (under :func:`jax.vmap` or :func:`jax.jit`) has no host value: the reference is one and the
+    scale is the leaf, which a run in time takes as an argument (:func:`hartmax.core3d.advance`).
+    """
+    try:
+        reference = primal(value, what)
+    except TypeError:
+        return 1.0, value
     if not is_traced(value):
         return reference, 1.0
     return (reference or 1.0), value / (reference or 1.0)

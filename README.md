@@ -53,6 +53,41 @@ answer against the exact profile.
 - **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
 
+## Running in parallel
+
+A study of many cases is an ensemble. `hartmax.ensemble(run, members)` runs `run` on every member as one compiled
+program, with the members split over every device the process sees:
+
+```python
+import jax.numpy as jnp
+import hartmax
+from hartmax.fields import Uniform
+
+hartmax.configure(dtype="float64")  # before the first array, as in a loop over solve
+base = hartmax.channel(R=500, ha=20, cells=(32, 32, 32))
+solver = hartmax.Solver(method="rk3", dt=0.02, steps=20)
+
+def run(ha):  # the preset's field strength is Ha times the square root of the viscosity
+    field = Uniform(strength=ha * base.viscosity**0.5, direction=(0.0, 0.0, 1.0))
+    return hartmax.solve(base.replace(B=field), solver).velocity[0].data
+
+velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8))  # a Hartmann sweep, one program
+```
+
+Members may differ in their start, heat source, Q2D state and coefficients, and the strength of a uniform field;
+members that differ in mesh, material or drive are refused. The answers match a loop over `hartmax.solve` to round-off,
+and `jax.grad` passes through. The options, with the
+[measurements](https://hartmax.readthedocs.io/en/latest/how_to/parallel.html):
+
+- **One device:** `devices=1`, a plain `jax.vmap`. Small members fill a device better together.
+- **The devices of one node, the default:** one process. On four A100-40GB cards a 16-member sweep at 64³ in float64
+  runs at 0.98 of four times one card's speed.
+- **Several nodes:** one process per node, each running its share on its own cards, as
+  `hartmax.ensemble(run, has[rank::size])` with `rank` and `size` from `SLURM_PROCID` and `SLURM_NTASKS`, launched by
+  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`.
+- **One large run** stays on one device: 512³ in float64 and 768³ in float32 fit a 40 GB card. Sharding one run's
+  arrays over four cards ran at 0.18–0.36 efficiency, so HARTMAX does not split a run.
+
 ## Validation
 
 ![Hartmann layers, flow-rate error and mesh convergence](docs/_static/validation_ladder.webp)
