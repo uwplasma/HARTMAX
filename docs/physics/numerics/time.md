@@ -63,7 +63,14 @@ grows at every $C$. Limited transport stays bounded under both.
 - the kinetic-energy change of an unsteady inviscid box converges at order 2.76, 2.95 and 2.99 (Euler gains energy);
 - the energy budget with drive, Lorentz damping and viscosity closes at order 2.0.
 
-The implicit terms are second order, the Crank-Nicolson limit. The transport alone would be third order. The
+The implicit terms are second order, the Crank-Nicolson limit. The transport alone would be third order. By
+self-convergence in $\Delta t$ on $16^3$ cells from a smooth three-dimensional start, the velocity is second order in a
+periodic box, a channel and a closed box, with transport on or off and with no field, the explicit Lorentz force or the
+implicit shift. With explicit viscosity it is third order in all of them, so the walls and the projection do not lower
+it. The pressure and potential a step returns are first order in every case. The pressure is the last stage's,
+and the potential is that of the last stage's start. The potential of the step's final velocity is second order.
+The start must be discretely divergence-free. Otherwise the first stage's explicit terms see the unprojected field,
+and the velocity drops to first order. `project` makes a start divergence-free. The
 Orr-Sommerfeld mode of plane Poiseuille flow at $Re=8000$ grows at $2.6626\times10^{-3}$ on $32\times48$ cells against
 the tabulated $2.66441\times10^{-3}$.
 
@@ -71,7 +78,10 @@ the tabulated $2.66441\times10^{-3}$.
 ## Step control
 
 `courant_step` takes a fraction of the RK3 limit $C=\sqrt3$. The explicit Lorentz force below is stable while
-$\Delta t\,\lambda<2$, and the code checks that bound. The open-duct march takes the smaller of a Courant step and a
+$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, at
+$\Delta t\,\lambda<6.75$: the current a potential returns is explicit, and a balanced mode that also diffuses grows
+past that product. A duct at $Ha=5$ ran to $10^{12}$ at $\Delta t\,\lambda=25$. `advance` refuses such a step unless
+the field lies along the only axis with more than one cell, where no current returns. Euler is not bounded there. The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
 
