@@ -149,7 +149,8 @@ class Solution(NamedTuple):
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the volumetric flux (through the first x face of a duct, through the section of a pipe), ``residual`` the kernel's residual norm, ``status`` how a marched
+    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
+    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
     open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
@@ -703,13 +704,22 @@ def _written(solution: Solution, problem, solver: Solver, method: str, output: O
 
 def _in_dtype(function):
     """Run :func:`solve` in ``Solver.dtype`` whatever JAX's process-wide choice: float64 is switched on for
-    the process (:func:`hartmax.configure`), float32 off for the call only, and each keys its own programs."""
+    the process (:func:`hartmax.configure`), float32 off for the call only, and each keys its own programs. An
+    outer trace fixes the width of what it traces, so traced inputs of the other width are refused."""
 
     @functools.wraps(function)
     def run(problem, solver=None, *args, **options):
         dtype = (solver or getattr(problem, "solver", None) or Solver()).dtype
+        traced = {str(v.dtype) for v in jax.tree.leaves(problem) if isinstance(v, jax.core.Tracer)}
+        cast = isinstance(problem, Q2D) and jax.config.jax_enable_x64  # a Q2D's arrays take the dtype below
+        if not cast and traced & {"float32", "float64"} - {dtype}:
+            raise ValueError(
+                f"Solver.dtype is {dtype}: trace {dtype} inputs (float64 needs hartmax.enable_x64())"
+            )
         configure(dtype=dtype)
         with x64(dtype == "float64"):
+            if isinstance(problem, Q2D):  # its arrays were built before the call, in the width then on
+                problem = jax.tree.map(lambda a: a.astype(dtype) if hasattr(a, "astype") else a, problem)
             return function(problem, solver, *args, **options)
 
     return run

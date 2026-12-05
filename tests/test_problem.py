@@ -219,7 +219,10 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
 def test_the_q2d_preset_is_the_kernel_q2d_bit_for_bit_and_differentiates_in_its_coefficients():
     problem = q2d(shape=(16, 16))
     found = hartmax.solve(problem, Solver(dt=0.01, steps=20))
-    expected = solve_q2d(make_q2d_case(shape=(16, 16), dt=0.01, steps=20))
+    case = make_q2d_case(shape=(16, 16), dt=0.01, steps=20)  # float32 arrays; the Solver's dtype is float64
+    expected = solve_q2d(
+        dataclasses.replace(case, initial_vorticity=case.initial_vorticity.astype(jnp.float64))
+    )
     assert np.array_equal(found.fields["vorticity"], expected.vorticity)
     assert np.array_equal(found.fields["velocity"][0], expected.velocity_x)
 
@@ -230,7 +233,7 @@ def test_the_q2d_preset_is_the_kernel_q2d_bit_for_bit_and_differentiates_in_its_
     old = jax.grad(
         lambda nu, friction: jnp.sum(
             evolve_q2d(
-                problem.initial_vorticity,
+                problem.initial_vorticity.astype(jnp.float64),
                 viscosity=nu,
                 hartmann_friction=friction,
                 dt=0.01,
@@ -522,6 +525,8 @@ _SMALL = dict(cells=16, cells_in_layer=2)
         (lambda: hartmax.solve(pipe(5, 8, 8, cells_in_layer=2).replace(bc=("periodic",) * 3)), "a pipe's bc"),
         (lambda: jax.grad(lambda nu: hartmax.solve(duct(2, **_SMALL).replace(viscosity=nu)).flow_rate)(1.0),
          "close over it"),
+        (lambda: jax.grad(lambda g: hartmax.solve(duct(2, **_SMALL).replace(forcing=(g, 0.0, 0.0)),
+                                                  Solver(dtype="float32")).flow_rate)(1.0), "trace float32 inputs"),
     ],
 )  # fmt: skip
 def test_an_input_out_of_range_is_refused_in_a_sentence_that_names_the_fix(build, error):
@@ -567,15 +572,17 @@ def test_the_dtype_is_the_solvers_in_either_order(problem, solver, gate):
 
 
 def test_a_float32_solve_in_a_fresh_process_then_float64_gives_each_its_dtype():
-    """Without x64 on at import, as a user's process starts, and without a warning on a new mesh."""
+    """Without x64 on at import, as a user's process starts, and without a warning on a new mesh; Q2D too."""
     script = (
         "import warnings; warnings.simplefilter('error'); import numpy as np, hartmax\n"
         "p = hartmax.duct(2, 14, cells_in_layer=2)\n"
         "a, b = (np.asarray(hartmax.solve(p, hartmax.Solver(dtype=d)).velocity[0].data) for d in ('float32', 'float64'))\n"
         "print(a.dtype, b.dtype, np.max(np.abs(a - b)) / np.max(np.abs(b)))\n"
+        "plane = hartmax.problem.q2d(shape=(8, 8))\n"
+        "print(hartmax.solve(plane, hartmax.Solver(dt=0.01, steps=2)).vorticity.dtype)\n"
     )
-    first, second, error = _fresh(script).split()
-    assert (first, second) == ("float32", "float64") and 0.0 < float(error) < 3e-6
+    first, second, error, plane = _fresh(script).split()
+    assert (first, second, plane) == ("float32", "float64", "float64") and 0.0 < float(error) < 3e-6
 
 
 def test_the_root_solve_takes_the_kernel_problems():

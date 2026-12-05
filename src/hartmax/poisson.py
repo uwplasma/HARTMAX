@@ -452,8 +452,8 @@ class FastDiagonalPolarPoisson:
 
         As :func:`hartmax.ops.thin_wall_current` reads it: the outer entry is the sheet,
         the inner entry repeats the adjacent cell so it carries no current. A traced ``conductance``
-        (the factorized one at its primal) adds one correction against the operator at that
-        conductance, which changes the value by round-off and carries its first derivative.
+        (the factorized one at its primal) makes this an implicit solve against the operator at that
+        conductance, the factorization its inverse, so derivatives of every order are exact.
         """
         if not self.wall_conductance or rhs.grid != self.grid or rhs.offset != (CENTER, CENTER, CENTER):
             raise ValueError("a thin-wall solve needs a wall and a cell-centred field on the factorized grid")
@@ -469,11 +469,16 @@ class FastDiagonalPolarPoisson:
             radial = assemble_thin_wall_operator(self.grid, 0, (0.0, conductance))[0]
             # The operator the factorization inverts: radial, and the azimuthal eigenvalues over r^2 (z-independent).
             square = np.append(np.asarray(self.grid.centers[0]), self.grid.x_faces[-1])[:, None, None] ** -2.0
-            spin = jnp.fft.ifft(
-                azimuthal_eigenvalues(self.grid)[:, None] * jnp.fft.fft(solution, axis=1), axis=1
+            eigenvalues = azimuthal_eigenvalues(self.grid)[:, None]
+
+            def operator(x):
+                spin = jnp.real(jnp.fft.ifft(eigenvalues * jnp.fft.fft(x, axis=1), axis=1))
+                return jnp.einsum("ij,jkl->ikl", radial, x) + square * spin
+
+            transposed = jax.linear_transpose(direct, padded)
+            solution = jax.lax.custom_linear_solve(
+                operator, padded, lambda _, b: direct(b), lambda _, b: transposed(b)[0]
             )
-            applied = jnp.einsum("ij,jkl->ikl", radial, solution) + square * jnp.real(spin)
-            solution = solution + direct(padded - applied)
         inner = jnp.zeros_like(solution)[2:]
         wall = jnp.concatenate((solution[:1], inner, solution[-1:]), axis=0)
         return rhs.replace_data(solution[:-1]), Field(wall, (FACE, CENTER, CENTER), self.grid)

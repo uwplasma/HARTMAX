@@ -101,8 +101,12 @@ class PipeProblem:
             raise ValueError("a pipe needs a polar grid")
         if primal(self.hartmann, "the Hartmann number") < 0.0:
             raise ValueError("hartmann must not be negative")
-        if primal(self.wall_conductance, "the wall conductance") < 0.0:
+        if (conductance := primal(self.wall_conductance, "the wall conductance")) < 0.0:
             raise ValueError("wall conductance must not be negative")
+        if conductance == 0.0 and is_traced(self.wall_conductance):
+            raise ValueError(
+                "a traced zero conductance is the insulating wall, with no derivative: use c > 0"
+            )
 
     @property
     def conditions(self) -> tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition]:
@@ -280,6 +284,7 @@ def flow_rate(velocity: Field):
     """Return the volumetric flux through the section, the area integral of the axial velocity (pi/8 for Poiseuille).
 
     It is the flux :attr:`hartmax.solver.Solution.flow_rate` reports for a duct; divide by pi for the mean velocity.
+    Changed in the next release: the flux, as for a duct (was the mean velocity).
     """
     grid = velocity.grid
     volumes = jnp.asarray(grid.cell_volumes(), velocity.dtype)

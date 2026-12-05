@@ -15,9 +15,11 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
-from jax._src.config import enable_x64 as x64  # this thread's float64 switch, ``with x64(False):``
 
 from .grid import Field, Grid
+
+# This thread's float64 switch, ``with x64(False):``; older JAX keeps it in jax.experimental.
+x64 = jax.enable_x64 if hasattr(jax, "enable_x64") else importlib.import_module("jax.experimental").enable_x64
 
 __all__ = [
     "ShapeProgram",

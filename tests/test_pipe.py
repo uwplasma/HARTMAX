@@ -134,7 +134,7 @@ def test_a_pipe_through_solve_honours_or_refuses_every_input():
     assert rate(base.replace(forcing=(1.0, 2.0, 0.0))) == 0.0
     conducting = pipe(10.0, 16, 16, wall_conductance=0.1)
     reference, bc = rate(conducting), lambda wall: conducting.replace(bc=(wall, "periodic", "periodic"))
-    for wall in (Wall(conductivity=0.1, thickness=1.0), Sides("wall", Wall(0.1))):
+    for wall in (Wall(conductivity=2.0, thickness=0.05), Sides("wall", Wall(0.1))):
         assert rate(bc(wall)) == pytest.approx(reference, rel=1e-15)
     # A field turned by a quarter turn maps the 16-cell azimuth onto itself.
     turned = conducting.replace(B=Uniform(0.0, 10.0, 0.0))
@@ -157,15 +157,18 @@ def test_a_pipe_through_solve_honours_or_refuses_every_input():
 
 
 def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_differences_do():
-    """Implicit derivatives through ``hartmax.solve``; the wall's by one correction against the traced operator.
+    """Implicit derivatives through ``hartmax.solve``, the wall's an implicit solve against the traced operator.
 
-    Measured against central differences at 1e-4 relative steps: 5.6e-9 (field), 1.1e-8 (conductance); the
-    forcing is exact to round-off, the flow being linear in it.
+    Measured against central differences at 1e-4 relative steps: 5.6e-9 (field), 3.6e-9 (conductance), the
+    forcing exact to round-off, the flow being linear in it; the second derivative in the conductance against
+    central differences of the gradient 8.0e-9 (one correction step, before, gave 10.5 for 3.29). A traced
+    zero conductance, the insulating wall, has no derivative and is refused.
     """
     base = pipe(10.0, 16, 16, wall_conductance=0.1)
+    walled = lambda c: hartmax.solve(base.replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate  # noqa: E731
     objectives = {
         10.0: lambda s: hartmax.solve(base.replace(B=Uniform(s, 0.0, 0.0))).flow_rate,
-        0.1: lambda c: hartmax.solve(base.replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate,
+        0.1: walled,
         1.0: lambda f: hartmax.solve(base.replace(forcing=(0.0, 0.0, f))).flow_rate,
     }
     for point, objective in objectives.items():
@@ -173,6 +176,14 @@ def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_difference
         central = (float(objective(point + step)) - float(objective(point - step))) / (2.0 * step)
         assert gradient == pytest.approx(central, rel=5e-8)
         assert float(jax.jvp(objective, (point,), (1.0,))[1]) == pytest.approx(gradient, rel=1e-12)
+    slope, step = jax.grad(walled), 1e-5
+    second = float(jax.grad(slope)(0.1))
+    assert second == pytest.approx(
+        (float(slope(0.1 + step)) - float(slope(0.1 - step))) / (2.0 * step), rel=3e-8
+    )
+    assert float(jax.jacfwd(slope)(0.1)) == pytest.approx(second, rel=1e-12)
+    with pytest.raises(ValueError, match="traced zero conductance"):
+        jax.grad(walled)(0.0)
 
 
 def test_a_pipe_tolerance_out_of_reach_raises():
