@@ -44,6 +44,7 @@ __all__ = [
     "flow_rate",
     "hartmann_wall_current",
     "quadrant_flow_rate",
+    "series_flow_rate",
     "vortex_decay_rate",
 ]
 
@@ -279,6 +280,34 @@ def quadrant_flow_rate(
         solution += scipy.linalg.lu_solve(factors, (source - operator @ solution) * scale, check_finite=False)
     weights = 0.5 * chebyshev_weights(points) * beta * np.cosh(beta * (1.0 - t)) / np.sinh(beta)
     return float(weights @ solution[:size].reshape(count, count) @ weights)
+
+
+def series_flow_rate(hartmann: float, *, hartmann_wall: float = 0.0, terms: int = 200_000) -> float:
+    """Return ``Q / A`` of the square duct from Shercliff's (1953) and Hunt's (1965) series, exact in ``y``.
+
+    Each mode ``cos(a_k z)``, ``a_k = (k + 1/2) pi``, of the velocity and the induced field ``b`` takes
+    ``p = u + b`` from ``p'' + Ha p' - a_k^2 p = -f_k`` and ``u - b = p(-y)``, in exponentials scaled to at most
+    one so no Ha overflows. The side walls are insulating; the Hartmann walls hold ``b = 0`` or, thin and
+    conducting, ``c b' + b = 0``. The tail falls as ``terms^-3``; float64 leaves 1e-13 relative, 1.1e-10 for Hunt at Ha 15,000.
+    """
+    alpha = (np.arange(terms) + 0.5) * np.pi
+    force = 2.0 * (-1.0) ** np.arange(terms) / alpha
+    half, ha = np.sqrt(0.25 * hartmann**2 + alpha**2), float(hartmann)
+    grow, decay = (
+        alpha**2 / (half + 0.5 * ha),
+        -(half + 0.5 * ha),
+    )  # p = f/a^2 + A e^{grow(y-1)} + B e^{decay(y+1)}
+    eg, ed = np.exp(-2.0 * grow), np.exp(2.0 * decay)
+    rise, fall = -np.expm1(-2.0 * grow), np.expm1(2.0 * decay)  # 1 - eg and ed - 1 without cancellation
+    # Rows u(1) = 0 and b(1) = 0 (or c b'(1) + b(1) = 0) on (A, B); p(1) = f/a^2 + A + B ed, p(-1) = f/a^2 + A eg + B.
+    sum_a, sum_b = 1.0 + eg, 1.0 + ed
+    diff_a = rise + hartmann_wall * grow * (1.0 + eg)
+    diff_b = fall + hartmann_wall * decay * (1.0 + ed)
+    particular = force / alpha**2
+    det = sum_a * diff_b - sum_b * diff_a
+    a, b = -2.0 * particular * diff_b / det, 2.0 * particular * diff_a / det
+    mean = 2.0 * particular + a * rise / grow + b * fall / decay  # the integral of u over y
+    return float(np.sum(mean * force)) / 4.0
 
 
 def vortex_decay_rate(wavenumber: float, hartmann: float, points: int = 120) -> float:

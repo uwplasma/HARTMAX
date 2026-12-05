@@ -140,7 +140,8 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     """Hunt duct profiles versus Ha: side-layer jets and their Ha^-1/2 thickness."""
     profiles, maps, peaks = {}, {}, []
     for ha in hartmann_numbers:
-        problem = hartmax.duct(ha, cells, wall_conductance=0.05)
+        # Six layer cells, as the committed figure was made before the default scaled them with cells.
+        problem = hartmax.duct(ha, cells, wall_conductance=0.05, cells_in_layer=6)
         solution = hartmax.solve(problem)
         faces_y, faces_z = (np.asarray(f) for f in problem.grid.faces[1:])
         y, z = 0.5 * (faces_y[1:] + faces_y[:-1]), 0.5 * (faces_z[1:] + faces_z[:-1])
@@ -302,12 +303,13 @@ def _reference_rate(hartmann: float, conductance: float) -> float:
 
 def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) -> None:
     """A circular pipe across the Hartmann range: core, layers and flow rate."""
-    from hartmax.pipe import flow_rate, pipe_problem, solve_pipe
+    from hartmax.pipe import PipeProblem, flow_rate, pipe_grid, solve_pipe
 
     hartmax.enable_x64()
     profiles, rates, maps = {}, {}, None
     for hartmann in hartmann_numbers:
-        problem = pipe_problem(hartmann=hartmann, radial=64, azimuthal=128)
+        # Six layer cells, as the committed figure was made before the default scaled them with radial.
+        problem = PipeProblem(pipe_grid(64, 128, hartmann, cells_in_layer=6), float(hartmann), 0.0)
         velocity, _ = solve_pipe(problem)
         radius = np.asarray(problem.grid.centers[0])
         angle = np.asarray(problem.grid.centers[1])

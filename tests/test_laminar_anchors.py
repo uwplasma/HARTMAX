@@ -328,7 +328,8 @@ def test_an_odd_mesh_is_as_accurate_as_its_even_neighbours():
     """An odd cell count keeps one geometric centre cell; measured against the spectral mean velocity.
 
     Office, float64, Ha 20: 15 / 16 cells +10.9 % / +7.7 %, 31 / 32 +0.94 % / +0.89 %,
-    63 / 64 +0.45 % / +0.44 % (the cell-centred solver on 31 cells: +2.7 %).
+    63 / 64 +0.45 % / +0.44 % with 6 layer cells (the cell-centred solver on 31 cells: +2.7 %). The default
+    puts 7 and 8 layer cells in 63 and 64 cells: +0.38 % / +0.31 % (2026-12-04).
     """
     exact = flow_rate(20.0, 48)
     errors = {}
