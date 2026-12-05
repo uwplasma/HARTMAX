@@ -4,16 +4,17 @@
 A parameter study runs in parallel as an ensemble: many independent cases, each on one device, as one compiled
 program. A single run stays on one device. This page shows the options and what each measured.
 
-| How | When | Measured on A100-40GB cards (64³, float64) |
+| How | When | Measured on A100-40GB cards (Stokes-limit channel, 64³, float64) |
 |---|---|---|
 | `hartmax.ensemble(run, members, devices=1)` | one device; small members fill it better together | the reference |
 | `hartmax.ensemble(run, members)` | the devices of one node; the default | 0.98 on four cards (16 members) |
 | one process per node, each with its share | several nodes | 0.90 on 16 cards (64 members); 4 per card 0.99 |
 | `hartmax.solve(problem, solver)` | one large run, on one device | 512³ float64 and 768³ float32 fit 40 GB |
 
-Two limits hold throughout. The time to the answer is bounded by about 14 s of start-up per process: 64 members of
-1000 steps reach 0.72, 0.59 and 0.40 of one card's speed on 1, 2 and 4 nodes. Members too small to fill a card (32³,
-or few members per card) and float32 scale at 0.6–0.8 on four cards and more.
+Two limits hold throughout. The time to the answer carries a start-up per process, 8 s from `srun` to the first
+step with a warm compilation cache and 12.5 s cold: 64 members of 1000 steps reach 0.69, 0.67 and 0.48 of one card's
+speed on 1, 2 and 4 nodes with the cache warm (0.67, 0.57 and 0.41 cold). Members too small to fill a card (32³, or
+few members per card) and float32 scale at 0.6–0.8 on four cards and more.
 
 ## An ensemble
 
@@ -37,9 +38,12 @@ def run(ha):  # the preset's field strength is Ha times the square root of the v
 velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8, dtype=jnp.float64))
 ```
 
-A list of members of one structure, such as `Problem`s, is accepted too. Its leaves equal in every member stay
-concrete and only the others are mapped, but the list is traced and compiled on every call (0.97 and 0.79 s for two
-calls of an 8³ sweep on a laptop CPU, against 1.37 s and then 0.00 s for a function of an array).
+A list of members of one structure, such as `Problem`s, is accepted too: its leaves equal in every member stay
+concrete and only the others are mapped. `run` returns arrays, or a pytree of them. The program is kept as long as
+`run` lives, per form, chunk and devices, and a list's program by its structure, which leaves vary and the bytes of
+the rest; an 8³ sweep of three problems took 1.4 s and then 0.00 s per call on a laptop CPU. So define `run` once,
+outside any loop: a new function, a fresh `lambda` included, compiles again, and is released with its closure when
+it is dropped.
 
 - **What may differ.** The start of a run in time, its heat source and initial temperature, the state and
   coefficients of a Q2D run, the strength of a `Uniform` field in a run in time or a steady duct, and the conductance
@@ -52,8 +56,8 @@ calls of an 8³ sweep on a laptop CPU, against 1.37 s and then 0.00 s for a func
   heated run, a pipe or an open duct, and a wall's numbers outside a steady periodic duct. Run those in a loop, or one
   process per case.
 - **An explicit Lorentz force.** `Solver(magnetic_damping="explicit")` needs `dt sigma B^2 / rho` under 2. A concrete
-  strength is checked at its value and raises; a mapped one cannot raise, so a member past the bound comes back with
-  `finite` false in its history while the others run.
+  strength is checked at its value and raises, under `jax.grad` too; a mapped one cannot raise, so a member past the
+  bound takes no step and returns NaN fields with `finite` false at every step, while the others run.
 - **Devices.** `devices=None` takes every local device, `devices=n` the first `n` (more than the process has raises),
   and a list those devices. A member count that does not divide them is padded with copies of the last member, which
   run and are dropped. One device is a plain `jax.vmap` with no sharding, and its results stay on the default device
@@ -61,8 +65,10 @@ calls of an 8³ sweep on a laptop CPU, against 1.37 s and then 0.00 s for a func
 - **Members are independent.** A member that ends non-finite is reported in its own history (`finite`) and leaves the
   others unchanged; it did not slow the batch (0.837 s against 0.831 s for 16 members on four cards, limited
   transport).
-- **Derivatives.** `jax.grad` passes through: the gradient of a sweep's energy matched the loop's to 1e-12 and a
-  central difference to 1e-7, on one CPU device and on four.
+- **Derivatives.** `jax.grad`, `jax.jvp` and `jax.jacrev` pass through: the gradient of a sweep's energy matched the
+  loop's to 1e-12 and a central difference to 1e-7, on one CPU device and on four. `jax.jacfwd` and `jax.hessian` of a
+  run in time need SOLVAX's forward-mode batching of its masked solves (SOLVAX #253); with it they match reverse mode
+  and central differences to eight digits, without it JAX refuses them ("output was batched").
 
 The answers match a loop over `hartmax.solve` to round-off. On the A100 runs with limited transport, against the
 serial member, the largest difference was 6.4e-15 of the field in float64 and 3.8e-6 in float32; the ensemble over
@@ -90,29 +96,29 @@ np.save(f"sweep_{rank}.npy", hartmax.ensemble(run, jnp.asarray(np.array_split(ha
 
 ## Start-up
 
-Each process pays a fixed start before its first answer, whatever the number of members. For 16 members at 64³ in
-float64 on four cards (limited transport) it was, in seconds, one measurement each:
+Each process pays a fixed start before its first answer, whatever the number of members: Python and the imports
+(1.2 s), the devices, the host factorizations (0.7 s at 64³), the trace (1.4 s), lowering, the XLA compile (4.0 s at
+64³ for 16 members on four cards, limited transport, one measurement each) and `srun`'s launch. From `srun` to the
+first step it was 12.5 s with the compilation cache cold and 8 s warm (the table below).
 
-| import JAX and HARTMAX | factorizations on the host | trace | lower | compile | first run (100 steps) |
-|---|---|---|---|---|---|
-| 1.2–2.4 | 0.71 | 1.40 | 0.22 | 4.01 | 1.12 |
-
-- **One process per node or one per card.** The same time to the answer within the noise (table below): each
-  process pays the start-up in parallel either way. One per node needs a quarter of the processes and no binding of
-  cards to tasks.
-- **The compilation cache.** HARTMAX keeps compiled programs on disk by default (`HARTMAX_COMPILATION_CACHE`). The
-  same process with the cache warm took 9.8 s instead of 12.4 s. Keeping every compile instead of those over a second
-  saved another 0.15 s, so the threshold stays.
+- **The compilation cache, on by default.** HARTMAX keeps compiled programs in `HARTMAX_COMPILATION_CACHE`
+  (`~/.cache/hartmax/jax_compilation` unless set). On a cluster point it at one directory on scratch, shared by every
+  process of every job: `export HARTMAX_COMPILATION_CACHE=$SCRATCH/hartmax-cache`. Four processes writing the same
+  programs to it at once left it readable, and the warm runs gave the same bits. A program is keyed by its shapes,
+  including the members per device and the number of steps, so a short warm-up job of the same shape fills the
+  cache for the production run.
+- **One process per node or one per card.** The same time to the answer within the noise: each process pays the
+  start-up in parallel either way. One per node needs a quarter of the processes and no binding of cards to tasks.
 - **XLA flags.** `--xla_gpu_enable_triton_gemm=false` (`hartmax.configure(gpu_gemm=True)`) cut this compile from 4.0 to
   1.9 s but made each run 15 % slower; `--xla_gpu_autotune_level=0` cut it to 2.8 s and made each run 48 % slower.
-  Neither is a default.
+  Neither is a default; a warm cache removes the compile instead.
 - **A sweep over the field.** Run as a loop over `hartmax.solve`, each strength compiles its own program: 16 members
   at 64³ took 48 s on one A100-80GB card. As an ensemble on the same card the sweep compiled once and took 13 s to its
-  first answer, 3.4 s per call after that (limited transport).
+  first answer, 3.4 s per call after that (limited transport, cache off).
 
 Strong scaling of the time to the answer is bounded by the start-up: a run whose compute on one card is $C$ seconds
-reaches $(S + C)/(p\,(S + C/p))$ on $p$ cards, $S$ the start-up. With $S \approx 14$ s, 0.9 of the compute
-efficiency needs about 90 s of compute per card on four cards and 120 s on sixteen.
+reaches $(S + C)/(p\,(S + C/p))$ on $p$ cards, $S$ the start-up. With $S \approx 8$ s (warm cache), 0.9 of the
+compute efficiency needs about 55 s of compute per card on four cards and 70 s on sixteen.
 
 ## A single run
 
@@ -173,15 +179,17 @@ With limited transport instead (the first measurement, explicit Euler, not re-ru
 
 ### Time to the answer
 
-A 1000-step sweep of 64 members at 64³ in float64, from `srun` to the last process's answer, start-up included, one
-run of each, the layouts alternated; efficiency against the whole sweep on one card (124.9 s).
+A 1000-step sweep of 64 members at 64³ in float64, one process per node, from `srun` to the last process's answer,
+start-up included, one run of each; efficiency against the whole sweep on one card in the same configuration.
 
-| layout | 1 node | 2 nodes | 4 nodes |
-|---|---|---|---|
-| one process per node | 43.2 (0.72) | 26.4 (0.59) | 19.6 (0.40) |
-| one process per card | 44.6 (0.70) | 27.9 (0.56) | 21.2 (0.37) |
+| configuration | 1 card | 1 node | 2 nodes | 4 nodes |
+|---|---|---|---|---|
+| compilation cache on, warm (the default once filled) | 121.4 | 43.9 (0.69) | 22.7 (0.67) | 15.9 (0.48) |
+| compilation cache on, cold (four writers at once) | 130.3 | 48.4 (0.67) | 28.8 (0.57) | 20.1 (0.41) |
+| compilation cache off, one process per node | 124.9 | 43.2 (0.72) | 26.4 (0.59) | 19.6 (0.40) |
+| compilation cache off, one process per card | 124.9 | 44.6 (0.70) | 27.9 (0.56) | 21.2 (0.37) |
 
-The start-up, about 14 s from `srun` to the first step, bounds these: 16 cards take 19.6 s for a sweep whose compute
-is about 8 s on them. With limited transport and two alternated runs the same rows read 0.72, 0.58 and 0.42 (one per
-node) and 0.75, 0.60 and 0.41 (one per card), and with 16 members 0.54, 0.31 and 0.18. A warm compilation cache took
-2 to 3 s off each row. At 100 steps the start-up is most of the time: 0.35–0.41 on one node and 0.09–0.11 on four.
+The cache was one directory on scratch shared by every process. The start-up bounds these: 16 cards take 15.9 s for a
+sweep whose compute is about 7.6 s on them. With limited transport (cache off, two alternated runs) the same rows read
+0.72, 0.58 and 0.42 (one per node) and 0.75, 0.60 and 0.41 (one per card), and with 16 members 0.54, 0.31 and 0.18. At
+100 steps the start-up is most of the time: 0.35–0.41 on one node and 0.09–0.11 on four (cache off).

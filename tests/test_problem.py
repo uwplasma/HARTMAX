@@ -17,11 +17,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import solvax
 
 import hartmax
 from hartmax import Problem, Solver, duct
 from hartmax.axial import fringe_duct as kernel_fringe_duct
-from hartmax.core3d import ChannelProblem, advance, duct_problem
+from hartmax.core3d import RK3, ChannelProblem, advance, duct_problem
 from hartmax.fields import Fringe, Func, Table, Uniform
 from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
 from hartmax.pipe import pipe_problem
@@ -969,31 +970,67 @@ def test_what_an_ensemble_cannot_take_is_refused():
         duct_ = fringe_duct(5.0, spacing=1.0, upstream=2.0, downstream=2.0, cells=8, cells_in_layer=2)
         members = [duct_.replace(B=Fringe(jnp.asarray(b), 3.0)) for b in (5.0, 6.0)]
         hartmax.ensemble(lambda p: hartmax.solve(p).flow_rate, members)
-    for empty in ([], jnp.zeros(0), 3.0):
+    for empty in ([], jnp.zeros(0), 3.0, (1.0, 2.0), {"a": jnp.ones(2), "b": jnp.ones(3)}):
         with pytest.raises(ValueError, match="needs members"):
             hartmax.ensemble(_velocity, empty)
-    with pytest.raises(ValueError, match="devices=2, but this process has 1"):
-        hartmax.ensemble(lambda x: x, jnp.ones(2), devices=2)
+    for options in (dict(devices=2), dict(devices=True), dict(devices=[]), dict(chunk=0), dict(chunk=-1)):
+        with pytest.raises(ValueError, match="devices|chunk"):
+            hartmax.ensemble(lambda x: x, jnp.ones(2), **options)
+    with pytest.raises(ValueError, match="each once"):
+        hartmax.ensemble(lambda x: x, jnp.ones(2), devices=jax.local_devices() * 2)
+
+
+def test_an_ensemble_program_is_kept_while_its_function_lives():
+    """A list of problems reuses its program on a second call, and a dropped function, with what it closes over, is
+    collected rather than kept by the cache."""
+    import gc
+    import weakref
+
+    traces = []
+
+    def run(p):
+        traces.append(1)
+        return hartmax.solve(p, _RUN).velocity[0].data
+
+    for _ in range(2):
+        hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (1.0, 2.0)])
+    assert len(traces) == 1
+    data = jnp.ones(1000)
+    scaled = lambda x: x * data[0]  # noqa: E731
+    alive = weakref.ref(scaled)
+    hartmax.ensemble(scaled, jnp.ones(2))
+    del scaled
+    gc.collect()
+    assert alive() is None
+
+
+def test_forward_mode_through_an_ensemble_meets_reverse_mode():
+    """``jax.jacfwd`` through a run in time needs SOLVAX's batching of its masked solves (SOLVAX #253)."""
+    if "nan_on_failure" not in inspect.signature(solvax.pcg_linear_solve).parameters:
+        pytest.skip("jax.jacfwd through a masked SOLVAX solve needs SOLVAX #253")
+    energy = lambda b: jnp.sum(_velocity(_channel(b))[0].data ** 2)  # noqa: E731
+    strengths = jnp.asarray([0.7, 2.9])
+    forward = jnp.diag(jax.jacfwd(lambda x: hartmax.ensemble(energy, x))(strengths))
+    reverse = jax.grad(lambda x: jnp.sum(hartmax.ensemble(energy, x)))(strengths)
+    assert np.allclose(forward, reverse, rtol=1e-10, atol=0)
 
 
 def test_an_explicit_lorentz_force_is_checked_at_each_member_s_field():
-    """The bound ``dt sigma B^2 / rho < 2`` is the member's: a concrete scale is checked at its value, and a mapped
-    strength cannot raise, so a member past it comes back non-finite while one inside it runs."""
-    explicit = dataclasses.replace(_RUN, magnetic_damping="explicit", steps=40)
-    run = lambda p: hartmax.solve(p, explicit).history["finite"][-1]  # noqa: E731
-    with pytest.raises(ValueError, match="explicit Lorentz force"):
-        run(_channel(20.0))  # 0.01 * 20^2 = 4
-    assert np.asarray(hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (10.0, 20.0)])).tolist() == [
-        True,
-        False,
-    ]
-    slow = dataclasses.replace(
-        explicit, dt=3.0, steps=4
-    )  # 3 * 0.2^2 = 0.12: within the bound, though 3 * 1^2 is not
-    found = hartmax.ensemble(
-        lambda p: hartmax.solve(p, slow).velocity[0].data, [_channel(jnp.asarray(b)) for b in (0.1, 0.2)]
-    )
-    assert _worst(found[0], hartmax.solve(_channel(0.1), slow).velocity[0].data) < 1e-14
+    """The bound ``dt sigma B^2 / rho < 2`` (14.14 at dt 0.01) is the member's, under Euler and RK3 without transport:
+    a concrete strength, or one under ``jax.grad``, is checked at its value and raises; a mapped one cannot raise, so
+    a member past it returns NaN and non-finite while one just inside it is the direct run."""
+    for method in ("euler", "rk3"):
+        explicit = dataclasses.replace(_RUN, method=method, magnetic_damping="explicit")
+        run = lambda p: hartmax.solve(p.replace(advection="off"), explicit)  # noqa: E731,B023
+        energy = lambda b: jnp.sum(run(_channel(b)).velocity[0].data ** 2)  # noqa: E731,B023
+        for call in (energy, jax.grad(energy)):
+            with pytest.raises(ValueError, match="explicit Lorentz force"):
+                call(14.2)
+        both = lambda p: (lambda r: (r.velocity[0].data, r.history["finite"]))(run(p))  # noqa: E731,B023
+        (velocity, finite) = hartmax.ensemble(both, [_channel(jnp.asarray(b)) for b in (14.1, 14.2)])
+        assert np.asarray(finite[0]).all() and not np.asarray(finite[1]).any()
+        assert _worst(velocity[0], run(_channel(14.1)).velocity[0].data) < 1e-14
+        assert np.isnan(np.asarray(velocity[1])).all()
 
 
 def test_an_ensemble_over_four_devices_is_the_one_device_ensemble():
@@ -1031,7 +1068,8 @@ print(json.dumps({"devices": jax.device_count(), "grad": [float(g) for g in grad
 
 def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
     """``advance(field_scale=s)`` is the run whose field is s times the problem's, a held ``flow_rate`` included: the
-    unit response that holds the flux must be taken at the scaled field. Active once ``advance`` takes ``flow_rate``."""
+    unit response that holds the flux (taken once per run) and each step must be at the scaled field. RK3 from a
+    perturbed start, where a response at the reference field is 1e-4 off. Active once ``advance`` takes ``flow_rate``."""
     if "flow_rate" not in inspect.signature(advance).parameters:
         pytest.skip("advance holds no flow rate on this branch")
     conditions = (
@@ -1040,7 +1078,40 @@ def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
         BoundaryCondition(NEUMANN),
     )  # a duct
     kernel = lambda b: ChannelProblem(_BOX, conditions, magnetic_field=(0.0, b, 0.0), viscosity=0.1, dt=0.01)  # noqa: E731
-    held = dict(dt=0.01, flow_rate=2.0)
+    noise = np.random.default_rng(0)
+    start = tuple(
+        u.replace_data(jnp.asarray(0.1 * noise.standard_normal(u.data.shape)))
+        for u in hartmax.core3d.zero_velocity(kernel(1.0))
+    )
+
+    def held(k, **scale):
+        return advance(
+            k, 6, start, viscous=k.viscous_factorizations(RK3), scheme=RK3, dt=0.01, flow_rate=2.0, **scale
+        )  # noqa: E731
+
     for scale in (3.0, jnp.asarray(3.0)):
-        found = jax.jit(lambda s: advance(kernel(1.0), 6, field_scale=s, **held).velocity)(scale)
-        assert _worst(found, advance(kernel(3.0), 6, **held).velocity) < 1e-12
+        found = jax.jit(lambda s: held(kernel(1.0), field_scale=s).velocity)(scale)
+        assert _worst(found, held(kernel(3.0)).velocity) < 1e-12
+
+
+def test_a_stencil_probe_compiled_first_leaves_the_compilation_cache_on(tmp_path):
+    """JAX decides at a process's first compile whether its persistent cache is used. A probe of the operators,
+    compiled with that cache off, used to be that compile, and the cache then stayed off for the whole process."""
+    code = """
+import os, sys, jax, jax.numpy as jnp, hartmax
+from hartmax import Problem, Solver
+from hartmax.fields import Uniform
+from hartmax.grid import Grid, axis
+hartmax.enable_x64()
+jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
+grid = Grid(axis(4, 0.0, 2.0), axis(4, 0.0, 2.0), axis(4, -1.0, 1.0))
+problem = Problem(grid, bc=("periodic", "periodic", "wall"), B=Uniform(0.0, 0.0, 1.0), forcing=(1.0, 0.0, 0.0))
+hartmax.solve(problem, Solver(method="euler", dt=0.01, steps=2))
+print(sorted(os.listdir(sys.argv[1])))
+"""
+    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": str(tmp_path)}
+    child = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True, timeout=300
+    )
+    assert child.returncode == 0, child.stderr[-4000:]
+    assert any(name.startswith("jit_") for name in os.listdir(tmp_path)), child.stdout

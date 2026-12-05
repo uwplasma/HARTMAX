@@ -114,7 +114,7 @@ import numpy as np
 import solvax
 
 from . import _pin_matmul_precision
-from ._programs import attribute, bound, host_array, host_scalar, is_traced
+from ._programs import attribute, bound, host_array, host_scalar, host_values, is_traced
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -638,10 +638,13 @@ class ChannelProblem:
         """Return the damping rates the stage takes implicitly: :attr:`damping_rates`, or zeros when explicit."""
         return (0.0, 0.0, 0.0) if self.magnetic_damping == "explicit" else self.damping_rates
 
+    def explicit_damping_product(self, dt, scale=1.0):
+        """``dt * sigma (scale B)^2 / rho`` of an explicit Lorentz force, stable under 2; zero when the force is implicit."""
+        return dt * max(self.damping_rates) * scale**2 if self.magnetic_damping == "explicit" else 0.0
+
     def _check_explicit_damping(self, dt, scale=1.0) -> None:
-        """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma (scale B)^2 / rho`` is 2 or more."""
-        rate = max(self.damping_rates) * float(scale) ** 2
-        if self.magnetic_damping == "explicit" and (product := float(dt) * rate) >= 2:
+        """Refuse an explicit Lorentz force at a step ``dt`` whose :meth:`explicit_damping_product` is 2 or more."""
+        if (product := float(self.explicit_damping_product(dt, scale))) >= 2:
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -1741,8 +1744,8 @@ def advance(
     plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
     a variance is far below its mean squared. The integral starts with the run, at its first step.
     ``field_scale`` multiplies the field, and the damping by its square, as an argument on the ``dt`` path: a sweep
-    over the field under :func:`jax.vmap` is one program. A traced scale's explicit Lorentz force cannot be checked: a
-    member over the bound ends non-finite, which the run reports, instead of raising.
+    over the field under :func:`jax.vmap` is one program. A scale with no host value (vmap, jit) cannot raise over an
+    explicit Lorentz force's bound: the run takes no step, reports every step non-finite and returns NaN fields.
 
     The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
     ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
@@ -1756,8 +1759,8 @@ def advance(
     velocity = zero_velocity(problem) if velocity is None else velocity
     dynamic = dt is not None or cfl is not None or is_traced(field_scale) or float(field_scale) != 1.0
     dt = problem.dt if dt is None and dynamic else dt
-    if dt is not None and not is_traced(dt, field_scale):
-        problem._check_explicit_damping(dt, field_scale)
+    if dt is not None and (values := host_values((dt, field_scale))) is not None:  # a derivative's primal too
+        problem._check_explicit_damping(*values)
     kept = force is None
     try:
         hash(problem)
@@ -1819,12 +1822,18 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
         cell = Field(jnp.zeros(problem.grid.shape, real), (CENTER,) * 3, problem.grid)
         largest = jnp.asarray(dt, real) if dynamic else None
         start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, real), largest)
-        start = (*start, jnp.asarray(True), sums)
+        # The bound the host checks, in the trace: a member past it takes no step and returns NaN.
+        bounded = problem.explicit_damping_product(largest, scale) < 2 if dynamic else True
+        start = (*start, jnp.asarray(bounded), sums)
         body = functools.partial(single, scale=jnp.asarray(scale, real))
         body = jax.checkpoint(body) if checkpoint else body
         (final, pressure, potential, now, *_, sums), history = jax.lax.scan(
             body, start, xs=None, length=steps
         )
+        if dynamic:
+            final, pressure, potential = jax.tree.map(
+                lambda a: jnp.where(bounded, a, jnp.nan), (final, pressure, potential)
+            )
         return Trajectory(final, pressure, potential, *history, now, sums)
 
     return run
