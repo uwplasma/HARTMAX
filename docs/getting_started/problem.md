@@ -62,6 +62,16 @@ or of Krasnov, Zikanov and Boeck 2011. HARTMAX builds a Hartmann channel, with
 the field normal to the walls, but `solve` refuses it, because no kernel imposes
 the zero net spanwise current it needs.
 
+`pipe` is a circular pipe of unit radius on a polar grid, axes `(r, theta, z)`,
+in the Stokes limit and unit material. Its `bc` is its thin wall at `r = 1`
+(`Wall(conductance)`, or `conductivity` and `thickness`; the lower end of `r` is
+the axis) and `"periodic"` on theta and z. The field and the forcing are
+Cartesian, z along the pipe: only the transverse field and the axial force act
+on the developed flow, so an axial field gives Poiseuille flow and a uniform
+transverse force moves nothing. `flow_rate` is the flux through the section, as
+for a duct: pi/8 for Poiseuille flow at unit forcing. A resolved wall (`layers`),
+a second wall on the axis, other `bc` or another field refuse in one sentence.
+
 ## Solvers
 
 `Solver(method=...)` takes one of:

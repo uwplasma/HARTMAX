@@ -770,7 +770,7 @@ def solve_compiled(problem: ChannelProblem) -> SteadySolution:
     return SteadySolution(velocity, pressure, potential, residual)
 
 
-@functools.lru_cache(maxsize=16)
+@_programs.cache(16)
 def _program(problem: ChannelProblem):
     return shared_or_embedded(problem, _solve_program)
 
@@ -807,6 +807,7 @@ def shape_key(problem: ChannelProblem) -> tuple:
         tuple(tuple(wall and wall.cells for wall in pair) for pair in problem.solid_walls),
         bool(problem.conductivity),
         jax.default_backend(),
+        jnp.result_type(float).name,
     )
 
 
