@@ -81,6 +81,22 @@ def test_velocity_positions_and_conditions_follow_the_layout():
     assert velocity_condition(conditions, 1).kind == "dirichlet"
 
 
+def test_a_channel_from_rest_stays_uniform_along_its_periodic_axes_on_an_accelerator(monkeypatch):
+    """The accelerator's FFT predictor keeps a laminar Hartmann channel exactly uniform: no Schur iteration."""
+    import hartmax.core3d as core3d
+
+    monkeypatch.setattr(core3d.jax, "default_backend", lambda: "gpu")
+    core3d._kept.cache_clear()
+    # 2/16 is exact: on 2/12 cells the stencils' own width rounding leaves a ripple of an ulp, under the floor.
+    grid = Grid(uniform_faces(16, 0.0, 2.0), uniform_faces(16, 0.0, 2.0), uniform_faces(8, -1.0, 1.0))
+    problem = _problem(grid, conditions=(PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0))
+    run = advance(problem, 4, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    core3d._kept.cache_clear()
+    assert int(jnp.sum(run.stage_iterations)) == 0
+    for u in run.velocity:
+        assert float(jnp.max(jnp.abs(u.data[:16, :16] - u.data[:1, :1]))) == 0.0
+
+
 def test_face_constraints_close_the_boundary_flux():
     grid = _duct(ny=6, nz=6)
     problem = _problem(grid)

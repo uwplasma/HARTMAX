@@ -255,14 +255,88 @@ def _scaled(factorization, data: jnp.ndarray, single: bool, *, inverse: bool) ->
     return data
 
 
-def _contracted(factorization, data: jnp.ndarray, single: bool, *, transpose: bool) -> jnp.ndarray:
+def _contracted(
+    factorization, data: jnp.ndarray, single: bool, *, transpose: bool, fft: bool = False
+) -> jnp.ndarray:
     for axis in range(3):
+        if fft and factorization.fourier[axis]:
+            data = _real_fourier(data, axis, inverse=not transpose)
+            continue
         if not single:
             matrix = host_array(factorization, _basis, axis, transpose, dtype=data.dtype)
         else:
             matrix = host_array(factorization, _low_entry, "transposed" if transpose else "vectors", axis)
         data = jnp.moveaxis(jnp.tensordot(matrix, data, axes=([1], [axis])), 0, axis)
     return data
+
+
+def _part(data, start: int, stop: int, axis: int):
+    return data[(slice(None),) * axis + (slice(start, stop),)]
+
+
+def _real_fourier(data, axis: int, inverse: bool = False, xp=jnp):
+    """The orthonormal real Fourier transform along ``axis``: ``Q^T data``, or ``Q data`` if ``inverse``.
+
+    ``Q``'s columns (:func:`_fourier_basis`) are the constant, the cosines of ``2 pi k (j + 1/2) / n``, the
+    alternating Nyquist mode, then the sines, each of unit norm: the eigenvectors of every circulant operator
+    of that length, each even or odd about the axis's centre as the mesh is. The constant is carried apart
+    from the FFT, so a line uniform along ``axis`` has exactly zero other modes and comes back exactly
+    uniform, whatever the length (cuFFT leaves a ripple on a constant of 192).
+    """
+    n, pairs, root = data.shape[axis], (data.shape[axis] - 1) // 2, 2.0**0.5
+    shape = [-1 if position == axis else 1 for position in range(data.ndim)]
+    # Formed in the trace from an iota, not captured: the half-cell shift of the cell centres.
+    phase = xp.exp(-1j * np.pi / n * xp.arange(n // 2 + 1)).reshape(shape).astype(xp.result_type(1j, data))
+    if not inverse:
+        first = _part(data, 0, 1, axis)
+        modes = xp.fft.rfft(data - first, axis=axis, norm="ortho") * phase
+        paired = _part(modes, 1, 1 + pairs, axis)
+        parts = [xp.real(_part(modes, 0, 1, axis)) + n**0.5 * first, root * xp.real(paired)]
+        parts += [-xp.imag(_part(modes, n // 2, n // 2 + 1, axis))] if n % 2 == 0 else []
+        return xp.concatenate([*parts, -root * xp.imag(paired)], axis=axis)
+    rest = (_part(data, 1, 1 + pairs, axis) - 1j * _part(data, n - pairs, n, axis)) / root
+    parts = [xp.zeros_like(_part(data, 0, 1, axis)) + 0j, rest]
+    parts += [-1j * _part(data, 1 + pairs, 2 + pairs, axis)] if n % 2 == 0 else []
+    modes = xp.concatenate(parts, axis=axis) * xp.conj(phase)
+    varying = xp.fft.irfft(modes, n=n, axis=axis, norm="ortho").astype(data.dtype)
+    return varying + _part(data, 0, 1, axis) / n**0.5
+
+
+@functools.lru_cache(maxsize=16)
+def _fourier_basis(n: int) -> np.ndarray:
+    """The columns :func:`_real_fourier` transforms to, as a matrix (read only)."""
+    basis = _real_fourier(np.eye(n), 0, inverse=True, xp=np)
+    basis.flags.writeable = False
+    return basis
+
+
+def uniform_periodic(grid: Grid, axis: int, condition: BoundaryCondition) -> bool:
+    """Whether ``axis`` is periodic with equal cells, to rounding: its Helmholtz basis is the real Fourier one.
+
+    The decision reads only the grid and the condition, so problems that share a program share it.
+    """
+    if not condition.is_periodic or len(grid.widths[axis]) < 4 or is_traced(grid.widths[axis]):
+        return False
+    # Equal to the rounding of the face coordinates the widths are differences of (2/96 is not exact).
+    faces = np.asarray(grid.faces[axis], dtype=np.float64)
+    return bool(np.ptp(np.diff(faces)) <= 16.0 * np.finfo(np.float64).eps * np.max(np.abs(faces)))
+
+
+def _fourier_eigen(symmetric: np.ndarray, message: str) -> tuple[np.ndarray, np.ndarray]:
+    """The eigenvalues of a circulant ``symmetric`` in :func:`_real_fourier`'s order, and that basis.
+
+    Each eigenvalue is the Rayleigh quotient of its mode on the operator itself, so the transform and the
+    stencil cannot disagree; a residual coupling between modes above rounding is refused.
+    """
+    basis = _fourier_basis(len(symmetric))
+    projected = basis.T @ symmetric @ basis
+    values = np.diag(projected).copy()
+    coupling = np.max(np.abs(projected - np.diag(values)))
+    if coupling > 64.0 * len(values) * np.finfo(symmetric.dtype).eps * np.max(np.abs(symmetric)):
+        raise ValueError(
+            f"{message}: a uniform periodic axis whose operator is not circulant ({coupling:.3e})"
+        )
+    return values, np.array(basis)
 
 
 def _relative_asymmetry(operator: np.ndarray) -> float:
@@ -757,7 +831,9 @@ def _eigh(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return values[order], vectors[:, order]
 
 
-def _symmetric_eigen(operator: np.ndarray, weights: np.ndarray, message: str, null: bool):
+def _symmetric_eigen(
+    operator: np.ndarray, weights: np.ndarray, message: str, null: bool, fourier: bool = False
+):
     """Return the eigenvalues, eigenvectors and weight roots of an operator symmetric under ``weights``.
 
     ``null`` says, from the axis's boundary conditions, whether the constants are its null space
@@ -770,6 +846,7 @@ def _symmetric_eigen(operator: np.ndarray, weights: np.ndarray, message: str, nu
     a mask where the host path assigns it. The outputs are constants for differentiation: the mirror
     sheets of a symmetric duct are an exactly degenerate pair, whose eigenvector derivative is
     infinite, so the solve is differentiated implicitly instead (``FastDiagonalThinWallPoisson.solve_with_walls``).
+    ``fourier`` (:func:`uniform_periodic`) takes the real Fourier basis of a circulant operator instead of ``eigh``.
     """
     if is_traced(operator, weights):
         root = jnp.sqrt(weights)
@@ -777,14 +854,16 @@ def _symmetric_eigen(operator: np.ndarray, weights: np.ndarray, message: str, nu
         eigenvalues, eigenvectors = jnp.linalg.eigh(0.5 * (symmetric + symmetric.T))
         lowest = jnp.arange(len(weights)) == jnp.argmin(jnp.abs(eigenvalues))
         return jax.lax.stop_gradient((jnp.where(null & lowest, 0.0, eigenvalues), eigenvectors, root))
-    root = np.sqrt(weights)
+    # A Fourier axis's widths are equal to rounding; one root keeps a uniform line uniform through the scaling.
+    root = np.full(len(weights), np.sqrt(np.mean(weights))) if fourier else np.sqrt(weights)
     symmetric = root[:, None] * operator / root[None, :]
     asymmetry = _relative_asymmetry(symmetric)
     if asymmetry > _symmetry_tolerance(symmetric):
         raise ValueError(
             f"{message} (relative asymmetry {asymmetry:.3e}); fast diagonalization does not apply"
         )
-    eigenvalues, eigenvectors = _eigh(0.5 * (symmetric + symmetric.T))
+    symmetric = 0.5 * (symmetric + symmetric.T)
+    eigenvalues, eigenvectors = _fourier_eigen(symmetric, message) if fourier else _eigh(symmetric)
     if null:
         # Constants are in the null space, so that eigenvalue is zero. Computed, it carries round-off
         # of the largest one (5e-10 across a Hartmann layer at Ha 100), which the lowest mode of a
@@ -1415,6 +1494,7 @@ class FastDiagonalHelmholtz:
     slices: tuple[slice, slice, slice]
     precision: str = "state"
     refinements: int = 1
+    fourier: tuple[bool, bool, bool] = (False, False, False)
     _low: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -1422,11 +1502,14 @@ class FastDiagonalHelmholtz:
         if self.precision == "mixed":
             object.__setattr__(self, "_low", _single_bases(self.vectors, self.scales))
 
-    def solve(self, rhs: Field) -> Field:
+    def solve(self, rhs: Field, *, fft: bool = False) -> Field:
         """Return the field this operator maps to ``rhs``.
 
         Prescribed entries are returned as zero: they are boundary data the
-        caller owns, not unknowns this solve may set.
+        caller owns, not unknowns this solve may set. ``fft`` applies the Fourier basis of a uniform
+        periodic axis by FFT rather than as a matrix: a field uniform along that axis stays exactly
+        uniform (for lengths whose FFT is exact on constants, such as powers of two), where the matrix
+        leaves a round-off ripple.
         """
         if rhs.grid != self.grid or rhs.offset != self.offset:
             raise ValueError("right-hand side must match the factorized position")
@@ -1437,7 +1520,8 @@ class FastDiagonalHelmholtz:
             shift, coefficient = attribute(self, "shift"), attribute(self, "coefficient")
             return (shift * embedded.data - coefficient * laplacian_)[self.slices]
 
-        solution = _refined(self, self._direct, operator, rhs.data[self.slices], None)
+        direct = functools.partial(self._direct, fft=fft)
+        solution = _refined(self, direct, operator, rhs.data[self.slices], None)
         return rhs.replace_data(jnp.zeros_like(rhs.data).at[self.slices].set(solution))
 
     def _denominator(self, total: jnp.ndarray) -> jnp.ndarray:
@@ -1445,12 +1529,11 @@ class FastDiagonalHelmholtz:
         # rounding would depend on what the program around it fuses.
         return attribute(self, "shift") - jax.lax.optimization_barrier(attribute(self, "coefficient") * total)
 
-    def _direct(self, interior: jnp.ndarray, single: bool = False) -> jnp.ndarray:
+    def _direct(self, interior: jnp.ndarray, single: bool = False, fft: bool = False) -> jnp.ndarray:
         scaled = _scaled(self, interior, single, inverse=False)
-        transformed = _contracted(self, scaled, single, transpose=True)
-        restored = _contracted(
-            self, transformed / _denominator_of(self, single, transformed.dtype), single, transpose=False
-        )
+        transformed = _contracted(self, scaled, single, transpose=True, fft=fft)
+        modes = transformed / _denominator_of(self, single, transformed.dtype)
+        restored = _contracted(self, modes, single, transpose=False, fft=fft)
         return _scaled(self, restored, single, inverse=True)
 
 
@@ -1478,13 +1561,14 @@ def fast_diagonal_helmholtz(
                 "operator and move the boundary contribution into the right-hand side"
             )
     vectors, values, scales, slices = [], [], [], []
+    fourier = tuple(uniform_periodic(grid, axis, condition) for axis, condition in enumerate(conditions))
     for axis, condition in enumerate(conditions):
         operator = assemble_staggered_axis_operator(grid, axis, offset, condition)
         selection = free_slice(grid, axis, offset[axis], condition)
         weights = _axis_weights(grid, axis, offset[axis], condition)[selection]
         message = f"axis {axis} operator is not symmetric under its cell weights"
         null = _constant_null(offset[axis], condition)
-        eigenvalues, eigenvectors, root = _symmetric_eigen(operator, weights, message, null)
+        eigenvalues, eigenvectors, root = _symmetric_eigen(operator, weights, message, null, fourier[axis])
         vectors.append(eigenvectors)
         values.append(eigenvalues)
         scales.append(root)
@@ -1501,6 +1585,7 @@ def fast_diagonal_helmholtz(
         tuple(slices),
         precision,
         refinements,
+        fourier,
     )
 
 

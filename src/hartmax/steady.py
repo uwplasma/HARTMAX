@@ -71,6 +71,7 @@ from .poisson import (
     FastDiagonalPoisson,
     assemble_staggered_axis_operator,
     fast_diagonal_helmholtz,
+    uniform_periodic,
 )
 
 __all__ = [
@@ -799,6 +800,7 @@ def shape_key(problem: ChannelProblem) -> tuple:
         problem.grid.shape,
         problem.grid.is_polar,
         problem.conditions,
+        tuple(uniform_periodic(problem.grid, axis, c) for axis, c in enumerate(problem.conditions)),
         problem.advection,
         problem.precision,
         pattern,
