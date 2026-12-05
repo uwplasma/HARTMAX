@@ -18,11 +18,15 @@ import numpy as np
 
 from .grid import Field, Grid
 
+# This thread's float64 switch, ``with x64(False):``; older JAX keeps it in jax.experimental.
+x64 = jax.enable_x64 if hasattr(jax, "enable_x64") else importlib.import_module("jax.experimental").enable_x64
+
 __all__ = [
     "ShapeProgram",
     "Unbound",
     "attribute",
     "bound",
+    "cache",
     "discovering",
     "enable_compilation_cache",
     "grid_program",
@@ -33,6 +37,7 @@ __all__ = [
     "shape_program",
     "store",
     "stored",
+    "x64",
 ]
 
 
@@ -41,6 +46,20 @@ def is_traced(*values) -> bool:
     return any(
         isinstance(leaf, jax.core.Tracer) for value in values for leaf in jax.tree_util.tree_leaves(value)
     )
+
+
+def cache(maxsize: int):
+    """:func:`functools.lru_cache` keyed also on the working float, so float32 and float64 builds are never shared."""
+
+    def wrap(function):
+        kept = functools.lru_cache(maxsize)(lambda _, *args, **options: function(*args, **options))
+        call = functools.wraps(function)(
+            lambda *args, **options: kept(jnp.result_type(float).name, *args, **options)
+        )
+        call.cache_clear = kept.cache_clear
+        return call
+
+    return wrap
 
 
 def _constants_as_constvars():

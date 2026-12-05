@@ -80,6 +80,14 @@ What is differentiable:
   has no derivative. A traced zero raises `ValueError`, so use a small positive
   value instead.
 
+- A pipe differentiates its forcing, flow rate, field strength and wall
+  conductance by `jax.grad` and `jax.jvp`; the wall's derivative is one
+  correction against the traced thin-wall operator, which matches central
+  differences to 1e-8.
+- `jax.vmap` and `jax.jit` pass through an input that the solve takes as an
+  argument: a periodic duct's forcing, flow rate and Stokes wall numbers, and
+  a pipe's forcing. Close over a field strength.
+
 What is not:
 - Open ducts (`Open` axis), unsteady and thermal runs, and runs with advection
   take the primal wall numbers. Their derivative in a wall number is NaN, never

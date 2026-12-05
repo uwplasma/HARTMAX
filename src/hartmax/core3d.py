@@ -114,7 +114,7 @@ import numpy as np
 import solvax
 
 from . import _pin_matmul_precision
-from ._programs import attribute, bound, host_array, host_scalar, is_traced
+from ._programs import attribute, bound, cache, host_array, host_scalar, is_traced
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -836,7 +836,7 @@ def _solid_wall_currents(
     return Field(potential[conjugate.fluid], (CENTER, CENTER, CENTER), problem.grid), currents
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _solid_wall_solve(grid: Grid, conditions: tuple, walls: tuple, conductivity: float, precision: str):
     """The extended grid and its charge operator, built once per grid, potential conditions, walls, fluid
     conductivity and precision. Its float64 stop is 1e-13, so the charge closes near the direct solves' 1e-13."""
@@ -1152,7 +1152,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
     return inverse, gradient, constrained, jax.jit(solve, static_argnames="rtol")
 
 
-_kept = functools.lru_cache(maxsize=16)(_stage)
+_kept = cache(16)(_stage)
 
 
 def _advance_momentum(
@@ -1307,7 +1307,7 @@ def _undamped_mean(inverse, rate, like: Field, condition: BoundaryCondition):
     return lambda f: (w := inverse(f)) + gain * _face_mean(w, like, condition) * unit
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _neumann_factorization(
     grid: Grid, conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition], precision: str
 ) -> FastDiagonalPoisson:
@@ -1334,7 +1334,7 @@ def _build_thin_wall(
     return dataclasses.replace(factorization, corrections=corrections)
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _thin_wall_factorization(grid, conditions, conductance, precision, corrections=0, layers=(None,) * 3):
     """Build the thin-wall factorization of concrete walls once, on the host."""
     with jax.ensure_compile_time_eval():

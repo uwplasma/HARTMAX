@@ -48,7 +48,7 @@ import jax.numpy as jnp
 import numpy as np
 import solvax
 
-from ._programs import attribute, grid_program, host_array, is_traced
+from ._programs import attribute, grid_program, host_array, is_traced, x64
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -317,7 +317,8 @@ def _probe(
         return jax.vmap(lambda data: apply(Field(data, offset, grid)).data)
 
     program = (key, line.shape, line.geometry, offset, tuple(map(tuple, positions)), "cpu")
-    with jax.default_device(jax.devices("cpu")[0]):
+    # In float64 whatever the run's dtype: the matrix is a host constant that both dtypes share.
+    with jax.default_device(jax.devices("cpu")[0]), x64(True):
         # One program per stencil shape, the line's metric its arguments: a new mesh is not traced (2b.1).
         applied = grid_program(program, build, line, jax.ShapeDtypeStruct(units.shape, units.dtype))(units)
     return np.asarray(applied).reshape(len(positions), -1)[:, selection].T
@@ -446,17 +447,38 @@ class FastDiagonalPolarPoisson:
         volumes = (self.grid, _cell_volumes) if self.singular else None
         return rhs.replace_data(_refined(self, self._direct, operator, rhs.data, volumes))
 
-    def solve_with_wall(self, rhs: Field) -> tuple[Field, Field]:
+    def solve_with_wall(self, rhs: Field, conductance=None) -> tuple[Field, Field]:
         """Return the cell potential and, on the radial faces, the outer thin wall's potential.
 
         As :func:`hartmax.ops.thin_wall_current` reads it: the outer entry is the sheet,
-        the inner entry repeats the adjacent cell so it carries no current.
+        the inner entry repeats the adjacent cell so it carries no current. A traced ``conductance``
+        (the factorized one at its primal) makes this an implicit solve against the operator at that
+        conductance, the factorization its inverse, so derivatives of every order are exact.
         """
         if not self.wall_conductance or rhs.grid != self.grid or rhs.offset != (CENTER, CENTER, CENTER):
             raise ValueError("a thin-wall solve needs a wall and a cell-centred field on the factorized grid")
-        solution = self._direct(jnp.pad(rhs.data, ((0, 1), (0, 0), (0, 0))))
-        volumes = jnp.asarray(self.grid.cell_volumes(), dtype=solution.dtype)
-        solution = solution - jnp.sum(volumes * solution[:-1]) / jnp.sum(volumes)
+        volumes = jnp.asarray(self.grid.cell_volumes(), dtype=rhs.dtype)
+        padded = jnp.pad(rhs.data, ((0, 1), (0, 0), (0, 0)))
+
+        def direct(data):
+            found = self._direct(data)
+            return found - jnp.sum(volumes * found[:-1]) / jnp.sum(volumes)
+
+        solution = direct(padded)
+        if is_traced(conductance):
+            radial = assemble_thin_wall_operator(self.grid, 0, (0.0, conductance))[0]
+            # The operator the factorization inverts: radial, and the azimuthal eigenvalues over r^2 (z-independent).
+            square = np.append(np.asarray(self.grid.centers[0]), self.grid.x_faces[-1])[:, None, None] ** -2.0
+            eigenvalues = azimuthal_eigenvalues(self.grid)[:, None]
+
+            def operator(x):
+                spin = jnp.real(jnp.fft.ifft(eigenvalues * jnp.fft.fft(x, axis=1), axis=1))
+                return jnp.einsum("ij,jkl->ikl", radial, x) + square * spin
+
+            transposed = jax.linear_transpose(direct, padded)
+            solution = jax.lax.custom_linear_solve(
+                operator, padded, lambda _, b: direct(b), lambda _, b: transposed(b)[0]
+            )
         inner = jnp.zeros_like(solution)[2:]
         wall = jnp.concatenate((solution[:1], inner, solution[-1:]), axis=0)
         return rhs.replace_data(solution[:-1]), Field(wall, (FACE, CENTER, CENTER), self.grid)

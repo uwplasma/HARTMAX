@@ -59,6 +59,7 @@ surfaces, magnetic induction (Rm ≪ 1 stays), 3-D turbulent heat transfer.
 - **Release.** `hartmax` 2.0.1 on PyPI (2026-12-01, #358), after 2.0.0 the same day; the package and repository are HARTMAX (formerly LMhdX). The text below this block describes 1.12.0 and is kept as the record.
 - **Package.** Measured by `scripts/audit_architecture.py` at e54b32f: 19 modules in `src/hartmax/`, 12,775 lines (largest `core3d.py`, 1,845); 10 root exports. Tests: 26 files, 16,952 lines (1.33× the package). Validation: 14 files, the largest 599 lines. Checkout 4,418,841 bytes. Every budget equals its measured value.
 - **Open.** The gaps of the 2.0.0 audit (#354) and the research-results storage (#336).
+- **2026-12-05 (#375).** The pipe through `solve` reads every input or refuses it, reports the flux as `flow_rate` (pi/8 for Poiseuille, the mean velocity before) and differentiates its field strength and wall conductance; `Solver.dtype` holds in either call order; central advection runs on a one-cell periodic axis; out-of-range inputs raise one sentence (`plan-log.md`).
 
 ### State at 7f8b8dd (2026-11-16)
 
