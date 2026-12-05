@@ -70,7 +70,11 @@ testpaths = ["tests"]
 pythonpath = ["."]
 timeout = 120
 timeout_method = "signal"
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # equinox reads jax.core.mapped_aval/unmapped_aval where jax.extend.core lacks them (JAX 0.8.x)
+  "ignore:jax.core.(un)?mapped_aval is deprecated:DeprecationWarning:equinox",
+]
 markers = [
   "curated: executes the complete curated user workflows",
   "unit: isolated functionality; not a runtime classification",
