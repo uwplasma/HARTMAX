@@ -238,7 +238,7 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
             found.residual_norm,
         )
     # The compiled solve marks a miss with NaN, the only signal a trace can carry; outside a trace it is an error.
-    if not is_traced(velocity, residual) and not all(bool(jnp.isfinite(v.data).all()) for v in velocity):
+    if not is_traced(velocity, residual) and not all(np.isfinite(np.asarray(v.data)).all() for v in velocity):
         raise RuntimeError(f"the steady solve did not converge (residual {float(residual):.1e})")
     drive = kernel.forcing[0] if forcing is None else forcing[0]
     if unit:

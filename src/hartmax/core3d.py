@@ -1772,10 +1772,11 @@ def advance(
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
     found = run(velocity, time, pressure, dt, statistics or None)
-    if not dynamic and not is_traced(found.finite) and not np.all(found.finite):  # a fixed step does not hold
+    finite = None if dynamic or is_traced(found.finite) else np.asarray(found.finite)  # a copy, not a program
+    if finite is not None and not finite.all():  # a fixed step does not hold the last finite state
         from .solver import NumericalFailure
 
-        failure = NumericalFailure(f"the run is not finite from step {int(np.argmin(found.finite)) + 1}")
+        failure = NumericalFailure(f"the run is not finite from step {int(finite.argmin()) + 1}")
         failure.trajectory = found
         raise failure
     return found
