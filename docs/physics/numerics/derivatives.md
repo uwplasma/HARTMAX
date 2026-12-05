@@ -24,10 +24,10 @@ checkpoint widths, convergence strings, logging and file output are static or ho
 - **Second derivatives** as a Hessian-vector product, `jax.jvp(jax.grad(f), ...)` or `jax.grad` of a directional
   derivative, on the same three.
 - **Not on a run in time: `jax.jacfwd` and `jax.hessian`.** `jax.lax.custom_linear_solve` batches the convergence
-  diagnostics of its solve under `jax.vmap` even when no input is batched (JAX 0.7.2 to 0.12.1), and SOLVAX 0.37's
-  pressure solves mask their solution by those diagnostics, so the primal is batched and `jax.jacfwd` refuses it. Build the
-  Jacobian as `jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`, or by `jax.jacrev`. The steady solve takes
-  both.
+  diagnostics of its solve under `jax.vmap` even when no input is batched (JAX 0.7.2 to 0.12.1), and the pressure solves of
+  SOLVAX up to 0.38 mask their solution by those diagnostics, so the primal is batched and `jax.jacfwd` refuses it.
+  [uwplasma/SOLVAX#253](https://github.com/uwplasma/SOLVAX/pull/253) is the fix. Until then, build the Jacobian as
+  `jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`, or by `jax.jacrev`. The steady solve takes both.
 
 ## Implicit derivatives and adjoints
 

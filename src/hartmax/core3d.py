@@ -1116,6 +1116,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
 
     def solve(rhs, rtol=None, x0=None):
         # No tangent on the warm start: implicit derivatives ignore it, and alone it breaks custom_linear_solve (#365).
+        # Redundant once the SOLVAX floor includes uwplasma/SOLVAX#253.
         x0 = jax.lax.stop_gradient(x0)
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
