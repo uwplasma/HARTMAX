@@ -490,7 +490,9 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     if forcing is not None or is_traced(scale) or kernel.open_axis is not None or float(scale) != 1.0:
         raise NotImplementedError("an unsteady run takes a concrete drive and field, and no open axis")
     viscous = _viscous(kernel, scheme)
-    velocity = zero_velocity(kernel) if start in (None, "rest") else start
+    # A Solution starts with its velocity, pressure and drive; a velocity alone leaves the drive to be found (NaN).
+    solution = start if isinstance(start, Solution) else Solution({"velocity": start})
+    velocity = zero_velocity(kernel) if solution.velocity in (None, "rest") else solution.velocity
     cell = Field(jnp.zeros(kernel.grid.shape, velocity[0].dtype), (CENTER,) * 3, kernel.grid)
 
     def step(state, steps):
@@ -521,9 +523,10 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     zero = jnp.zeros((), velocity[0].dtype)
     sums = jax.tree.map(jnp.zeros_like, plane_averages(velocity, kernel)) | {"time": zero}
     sums = sums if solver.statistics else None
-    drive = None if problem.flow_rate is None else zero + kernel.forcing[0]
+    known = jnp.nan if solution.pressure_gradient is None else solution.pressure_gradient
+    drive = None if problem.flow_rate is None else zero + known
     run = _Run(
-        _Flow(velocity, cell, cell, zero, sums, drive),
+        _Flow(velocity, solution.fields.get("pressure") or cell, cell, zero, sums, drive),
         step,
         lambda s: s._replace(
             time=None, drive=None, statistics=s.statistics and turbulence_statistics(s.statistics)
@@ -535,7 +538,8 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     )
     state, history, summary = _drive(run, problem, solver, output, record)
     fields = {name: value for name, value in run.fields(state).items() if value is not None}
-    found = Solution(fields, state.drive, _flux(state.velocity[0]), history=history, summary=summary)
+    drive = kernel.forcing[0] if state.drive is None else state.drive
+    found = Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
     return hold_walls(found, walls)
 
 
@@ -761,7 +765,10 @@ def solve(
     )  # fmt: skip
     for option in dataclasses.fields(Solver) if kind else ():
         if option.name not in _READS[kind] and getattr(solver, option.name) != option.default:
-            raise ValueError(f"a {kind} run does not read Solver.{option.name}: leave it at its default")
+            readers = ", ".join(k for k in _READS if option.name in _READS[k])
+            raise ValueError(
+                f"a {kind} run does not read Solver.{option.name}, which only these read: {readers}"
+            )
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):

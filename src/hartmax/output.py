@@ -137,7 +137,7 @@ def read_record(path: str | Path, template, identity: str | None = None):
         ok = False
     if not ok or len(arrays) != len(leaves) + 5:
         raise ValueError(
-            f"{path} is not a {_SCHEMA} record of version {_VERSION} for this state (one written before the state gained a leaf is refused)"
+            f"{path} is not a {_SCHEMA} record of version {_VERSION} for this state (one written before the state gained a leaf, as a flow-rate run's drive, is refused: import its velocity as `start`)"
         )
     if identity is not None and str(arrays["identity"]) != identity:
         raise ValueError(f"{path} was written for another problem or solver (import it with mode='import')")
@@ -268,10 +268,18 @@ def rejection(series: dict, limits: dict, done: int) -> dict | None:
     }
 
 
+def _text_of(value) -> str:
+    """A logged value: a flag as true or false, a count as an integer, else six digits."""
+    value = np.asarray(value)
+    if value.dtype == bool:
+        return str(bool(value)).lower()
+    return str(int(value)) if np.issubdtype(value.dtype, np.integer) else f"{float(value):.6e}"
+
+
 class Session:
     """The files of one run: fed an accepted or rejected chunk at a time, closed with the summary.
 
-    ``header`` is the log's description of the run (see :meth:`StreamingSolverLogger.emit_header`), ``first``
+    ``header`` is the log's description of the run (``hartmax.solver._header``), ``first``
     the step it starts at, ``grid`` the ParaView grid, ``limits`` and ``restart`` what the summary records.
     """
 
@@ -328,12 +336,13 @@ class Session:
             last = {name: float(np.asarray(v)[-1]) for name, v in series.items()}
             speed = [np.max(np.abs(np.asarray(getattr(p, "data", p)))) for p in fields.get("velocity", ())]
             measured = {"max_u": float(max(speed))} if speed else {}
+            ends = {name: np.asarray(v)[-1] for name, v in series.items()}
             done, elapsed = (step - self.first) / self.steps, _time.perf_counter() - self.started
             self._say(
                 " ".join(
                     [
                         f"step={step} time={self.time:.6e}",
-                        *(f"{n}={v:.6e}" for n, v in (measured | last).items()),
+                        *(f"{n}={_text_of(v)}" for n, v in (measured | ends).items()),
                     ]
                 ),
                 f"progress={100.0 * step / (self.first + self.steps):.1f}% elapsed={elapsed:.3f}s "

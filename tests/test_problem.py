@@ -351,44 +351,58 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
         hartmax.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
 
 
-@pytest.mark.parametrize("method", ["euler", "rk3"])
-def test_a_run_in_time_holds_its_flow_rate_at_every_step(method, tmp_path):
+def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path):
     # It ran a flow_rate problem at the unit drive with no error: target 2.0, flux 0.95 after 50 Euler steps.
     from hartmax.core3d import _flux
 
-    solver = Solver(method, dt=0.01, steps=1)
-    for problem in (  # a duct in a field; a channel without one, with advection
-        duct(5, 8, cells_in_layer=2, flow_rate=2.0),
-        channel(re=100.0, ha=0.0, cells=(2, 2, 8), lengths=(1.0, 1.0), advection="central"),
-    ):
-        two = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
-        one = hartmax.solve(problem, solver)
-        held = hartmax.solve(problem, solver, start=one.velocity)
-        for found in (two, one, held):
-            assert float(_flux(found.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-14)
-            assert float(found.flow_rate) == float(_flux(found.velocity[0]))
-            assert float(found.pressure_gradient) == float(found.history["pressure_gradient"][-1])
-        # A step affine in its drive is the step at the drive it reports: Euler, and RK3 without advection.
-        drive = (float(held.pressure_gradient), 0.0, 0.0)
-        driven = hartmax.solve(problem.replace(flow_rate=None, forcing=drive), solver, start=one.velocity)
-        gap = max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(held.velocity, driven.velocity))
-        assert gap < 1e-13 if method == "euler" or problem.advection == "off" else gap < 1e-6
-    # In chunks, bit for bit; under cfl; and differentiable in the flow rate.
-    problem = problem.replace(advection="off")
-    two = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
-    chunks = hartmax.solve(
-        problem, dataclasses.replace(solver, steps=2), hartmax.Output(str(tmp_path), every=1)
+    problem = duct(5, 8, cells_in_layer=2, flow_rate=2.0)
+    late = hartmax.solve(problem, Solver("euler", dt=1.0, steps=40))
+    assert float(_flux(late.velocity[0])) == pytest.approx(2.0, rel=1e-15) and float(late.flow_rate) == float(
+        _flux(late.velocity[0])
     )
-    assert _same(two.fields, chunks.fields) and two.pressure_gradient == chunks.pressure_gradient
-    if method == "rk3":
-        controlled = hartmax.solve(problem, dataclasses.replace(solver, steps=2, cfl=0.5))
-        assert float(controlled.flow_rate) == pytest.approx(problem.flow_rate, rel=1e-14)
+    assert float(late.pressure_gradient) == pytest.approx(
+        float(hartmax.solve(problem).pressure_gradient), rel=1e-11
+    )
+    assert float(late.pressure_gradient) == float(late.history["pressure_gradient"][-1])
+    # The drive rides in the record: a run in chunks is the run in one, bit for bit.
+    solver = Solver(dt=0.01, steps=2)
+    whole, chunks = (
+        hartmax.solve(problem, solver, *o) for o in ((), (hartmax.Output(str(tmp_path), every=1),))
+    )
+    assert _same(whole.fields, chunks.fields) and whole.pressure_gradient == chunks.pressure_gradient
 
     def run(q):
-        return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), solver).velocity[0].data)
+        return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), Solver(dt=0.01, steps=1)).velocity[0].data)
 
     central = (run(2.0 + 1e-5) - run(2.0 - 1e-5)) / 2e-5
-    assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-7)
+    assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-8)
+
+
+def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution():
+    """RK3 with central transport from a 3-D projected start, where advection is not zero."""
+    from hartmax.core3d import _flux, project, zero_velocity
+
+    problem = channel(re=100.0, ha=0.0, cells=(4, 4, 8), lengths=(2.0, 1.0), advection="central")
+    kernel = channel_kernel(problem, 0.02)[0]
+    grid = kernel.grid
+
+    def at(axis):  # the coordinates of the faces normal to ``axis``
+        return np.ix_(*(np.asarray(grid.faces[k] if k == axis else grid.centers[k]) for k in range(3)))
+
+    (x, y, z), (s, t, r) = at(0), at(1)
+    u = 1.5 * (1 - z**2) + 0.4 * np.sin(np.pi * x) * np.cos(2 * np.pi * y) * (1 - z**2)
+    v = 0.3 * np.cos(np.pi * s) * np.sin(2 * np.pi * t) * (1 - r**2)
+    rest = zero_velocity(kernel)
+    start = (rest[0].replace_data(jnp.asarray(u)), rest[1].replace_data(jnp.asarray(v)), rest[2])
+    start = project(start, kernel)[0]
+    solver = Solver("rk3", dt=0.02, steps=2)
+    one = hartmax.solve(problem, dataclasses.replace(solver, steps=4), start=start)
+    first = hartmax.solve(problem, solver, start=start)
+    again, alone = (hartmax.solve(problem, solver, start=s) for s in (first, first.velocity))
+    assert float(_flux(one.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-15)
+    assert _same(one.velocity, again.velocity)  # a Solution carries its drive and pressure
+    # A velocity alone: the drive is that of a first step held at the rate, taken again at it (it was off by 3.6e-5).
+    assert max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(one.velocity, alone.velocity)) < 1e-8
 
 
 def test_a_heated_run_in_time_refuses_a_flow_rate():
@@ -430,7 +444,7 @@ def test_every_solver_option_is_read_by_a_run_or_refused():
                    statistics=True)  # fmt: skip
     for kind, (problem, solver) in cases.items():
         for name in sorted(set(changed) - _READS[kind]):
-            with pytest.raises(ValueError, match=f"a {kind} run does not read Solver.{name}:"):
+            with pytest.raises(ValueError, match=f"a {kind} run does not read Solver.{name},"):
                 hartmax.solve(problem, dataclasses.replace(solver, **{name: changed[name]}))
     # A run in time without heat reads history now, as the stride of its diagnostics.
     problem, solver = cases["projection"]

@@ -1747,12 +1747,13 @@ def advance(
 
     ``flow_rate`` holds the flux through the first x face at that value after every step, an argument
     of the compiled run (so it may be traced): the drive along x replaces the problem's ``forcing[0]`` and is a
-    variable, ``drive`` at the start (default ``forcing[0]``). Each step is taken at the previous step's drive, then
+    variable, ``drive`` at the start (default, or NaN, the drive that holds the first step at the rate: that step is
+    taken twice). Each step is taken at the previous step's drive, then
     the multiple of the step's response from rest to a unit drive that meets the flux is added to its velocity,
     pressure and potential, and to the drive. A step affine in its drive (Euler, or RK3 without advection) is then
     exactly the step at the new drive; with advection RK3's later stages do not carry the increment, which is the
     drive's change over one step, so the step is the scheme's to that order.
-    The response is computed once per run at a fixed step and again each step under ``dt`` or ``cfl``.
+    The response is computed once per run at a fixed step, and each step only under a ``cfl`` that varies it.
 
     The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
     ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
@@ -1781,7 +1782,7 @@ def advance(
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
     if flow_rate is not None and drive is None:
-        drive = problem.forcing[0]
+        drive = jnp.nan
     return run(velocity, time, pressure, dt, statistics or None, flow_rate, drive)
 
 
@@ -1841,7 +1842,7 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
                 dt = jnp.minimum(largest, limit * advective_step_limit(velocity))
 
             def taken():
-                out = stepped(velocity, pressure, now, rate, drive, None, (dt, 1.0, None))
+                out = stepped(velocity, pressure, now, rate, drive, unit, (dt, 1.0, None))
                 return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)), out[4])
 
             held = (
@@ -1872,11 +1873,18 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
         cell = Field(jnp.zeros(problem.grid.shape, real), (CENTER,) * 3, problem.grid)
         largest = jnp.asarray(dt, real) if dynamic else None
         start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, real), largest)
-        drive = None if rate is None else jnp.asarray(drive, real)
+        unit, fixed = None, (largest, 1.0, None) if dynamic else None
+        # A fixed step (no Courant control of transport) takes the unit response once per run.
+        if rate is not None and (not dynamic or limit is None):
+            unit = response(start[3], fixed)
+        if (
+            rate is not None
+        ):  # an unknown (NaN) drive is that of the first step held at the rate, taken again at it
+            drive = jnp.asarray(drive, real)
+            guess = jnp.asarray(problem.forcing[0], real)
+            held = lambda: stepped(velocity, start[1], start[3], rate, guess, unit, fixed)[-1]  # noqa: E731
+            drive = jax.lax.cond(jnp.isnan(drive), held, lambda: drive)
         start = (*start, jnp.asarray(True), sums, drive)
-        unit = None  # the response to a unit drive from rest, once per run at a fixed step
-        if rate is not None and not dynamic:
-            unit = response(start[3])
         body = functools.partial(single, rate=rate, unit=unit)
         body = jax.checkpoint(body) if checkpoint else body
         (final, pressure, potential, now, *_, sums, _), (history, drives) = jax.lax.scan(
