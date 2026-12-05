@@ -43,6 +43,16 @@ def is_traced(*values) -> bool:
     )
 
 
+def host_values(tree):
+    """``tree`` with every leaf's value on the host, a derivative's primal included; None if a leaf has none (vmap, jit)."""
+    from jax.extend.core import concrete_or_error
+
+    try:
+        return jax.tree.map(lambda leaf: jnp.asarray(concrete_or_error(None, leaf)), tree)
+    except jax.errors.ConcretizationTypeError:
+        return None
+
+
 def _constants_as_constvars():
     """Keep array constants as jaxpr constants while tracing, which :func:`shape_program` packs.
 
@@ -340,10 +350,17 @@ class ShapeProgram:
         # (``Function ..._fusion not found`` in the process that loads it; jaxlib 0.6.2 and 0.10.2
         # alike), and a later compile in this process returns that one. One that may be stored
         # across processes is therefore compiled with that cache off.
-        from jax._src import config
+        # JAX decides at a process's first compile whether its cache is used, and then uses it for every compile;
+        # its ``enable_compilation_cache`` switch acts only on that first decision. So the decision is taken as
+        # configured, and suspended for this compile alone.
+        from jax._src import compilation_cache
 
-        with config.enable_compilation_cache(not jax.config.jax_compilation_cache_dir):
+        used = compilation_cache.is_cache_used(jax.devices()[0].client)
+        compilation_cache._cache_used = False
+        try:
             self.executable = lowered.compile()
+        finally:
+            compilation_cache._cache_used = used
         self._first = (problem, values)
 
     def bind(self, problem):
