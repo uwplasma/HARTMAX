@@ -166,6 +166,24 @@ run: the step is not finite, `history.finite` is false and the run holds its las
 `boundary_current` that is refused (no grounded end and a nonzero sum, or a current on a grounded or periodic
 face) shows the same way.
 
+`core3d.self_field` returns the magnetic field of a driven current: the Biot-Savart integral of the
+current that `boundary_current` drives through the fluid at rest, times the permeability of vacuum in
+the problem's units. Each face current fills the prism between the two cell centres it joins, and the
+current through a boundary face continues straight out to infinity, a lead normal to the wall, so the
+whole current is closed. The field of a prism is in closed form. A uniform current through a box is
+then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh: that checks
+the leads, the prisms of a uniform current cancelling. A current bent from the top to a side wall checks
+the prisms, to round-off against Biot-Savart by quadrature over the same prisms and leads. The field
+converges at second order (Ampère's law around a loop); $\nabla\times\mathbf B = \mu_0\mathbf J$
+differenced cell by cell converges at second order in the mean but more slowly in the largest cell
+(orders 1.6 and 1.4 on 8, 16 and 32 cells), as the field has kinks at the planes where the prisms
+meet. The field is linear in the current, so build it once, scale it, and add it to the imposed field
+as a `core3d.ImposedField`. It is finite everywhere, on faces, edges and walls as well. The cost is
+one term per cell and point, the square of the cell count for the whole mesh. A uniform current then
+only pinches: its force is a gradient, and the fluid stays at rest to the truncation error, at second
+order. A current spreading from a spot drives
+a jet away from it, the electro-vortex flow, whose speed in slow flow goes as $\mu_0 I^2$.
+
 `scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
 fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow
 duct the inlet value is zero, fixed and not an argument, so the inflow carries none in and the outflow takes
@@ -186,10 +204,16 @@ What the model leaves out decides where it applies:
   pressure of a current uniform over the section, $\mu_0 I^2/(4\pi^2 R^2)$ on the axis, alone lifts it
   $2\pi^2$ times less. The deflection and the lift must be small against $H$. Melting, solidification
   and the arc's pressure are not modelled.
-- **The field is the imposed one.** The current's own field, about $\mu_0 I/(2\pi R)$, is left out, so
-  the electro-vortex flow it drives (Shercliff 1970; Bojarevičs et al. 1989) is absent. The model
-  applies where the imposed field is much the larger, or the self-field is supplied as part of
-  `magnetic_field`.
+- **The current's own field is its field at rest.** `core3d.self_field` gives the field of the driven
+  current, which the electro-vortex flow needs (Shercliff 1970; Bojarevičs et al. 1989); without it the
+  field is the imposed one alone, which holds where that is much the larger of the two, the self-field
+  being about $\mu_0 I/(2\pi R)$. The field of the currents the flow induces is left out in either
+  case, which needs a small magnetic Reynolds number, and so are instabilities that live on it, the
+  Tayler instability among them (Weber et al. 2013).
+- **The leads are straight and infinite.** The field inside depends on where the current goes outside.
+  In a 2 × 2 × 1 pool with a spot on 16 cells, leads cut at one box height change the field by up to
+  14 % of its peak and the curl of the force by 5 %; at three box heights by 3 % and 0.7 %; with no
+  leads by 55 %. Real leads that bend within a few box heights need their own field added.
 - **A field in time induces nothing.** The currents a changing field induces are left out, which
   needs $\mu_0\sigma\omega R^2\ll1$ and $\sigma\omega B R\ll J$ for a field of frequency $\omega$ beside
   a driven current density $J$. The stirring of a rotating field is that induced current, so this model
