@@ -1119,8 +1119,9 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
-            # |sum b| <= sum |b| is exact, but a GPU sums the two in different orders, n eps |b| apart, and a
-            # round-off source of one sign then failed it at 1.0: a converged solve came back NaN.
+            # |sum b| <= sum |b| is exact, but a GPU may sum the two in different orders, and a one-signed round-off
+            # source then failed it at 1.0 (a converged solve came back NaN). Each sum is within (n - 1) u sum |b|
+            # of exact in any order, u = eps / 2: 2 n eps is about twice the two together, conservative.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
                 gradient=gradient,
@@ -1728,7 +1729,9 @@ def advance(
     ``viscous`` and ``force(t)`` are those of :func:`step`. ``pressure``, a run's last (zero if omitted),
     starts the first solve: with it a run in chunks is the run in one, bit for bit.
 
-    Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step. A passed
+    Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step; outside a
+    trace, one that ends non-finite raises :class:`~hartmax.solver.NumericalFailure` naming its first non-finite
+    step, with the run as its ``trajectory`` (traced, ``Trajectory.finite`` records it). A passed
     ``dt`` is an argument of the compiled run, so a new step does not compile again, and the factorizations
     are reshifted to it in the trace. With ``cfl`` each step
     is ``min(dt, courant_step(velocity, scheme, cfl))``: ``cfl`` is the fraction of the scheme's
@@ -1768,7 +1771,14 @@ def advance(
     if statistics is True:
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
-    return run(velocity, time, pressure, dt, statistics or None)
+    found = run(velocity, time, pressure, dt, statistics or None)
+    if not dynamic and not is_traced(found.finite) and not np.all(found.finite):  # a fixed step does not hold
+        from .solver import NumericalFailure
+
+        failure = NumericalFailure(f"the run is not finite from step {int(np.argmin(found.finite)) + 1}")
+        failure.trajectory = found
+        raise failure
+    return found
 
 
 def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic=False, cfl=None):
