@@ -1139,8 +1139,8 @@ def fast_diagonal_thin_wall_poisson(
     diagonalized in the trace and the result is a pytree of its arrays, differentiable in them.
     A traced entry conducts (whether an end conducts is static); two resolved walls
     (:func:`_corner_fix`) cannot be traced. Zero keeps the insulating closure of ``conditions``; a conducting axis must
-    have insulating (Neumann) walls to replace, and one axis at least must not
-    conduct. ``layers`` gives axes walls resolved in cells instead
+    have insulating (Neumann) walls to replace. Thin walls on all three axes close a
+    box, whose edges :func:`_edge_gain` corrects. ``layers`` gives axes walls resolved in cells instead
     (:func:`assemble_thick_wall_operator`), ``(lower, upper)`` per axis or
     ``None``, with no thin wall. Two axes may have them when the third has one
     cell: the Kronecker sum would give a corner cell the product of its two

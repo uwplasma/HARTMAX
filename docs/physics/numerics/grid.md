@@ -102,6 +102,16 @@ option of the polar factorization). It has no inner Krylov iteration and is symm
   and the conducting pipe reaches second order under joint refinement.
 - Where two conducting walls meet, the corner node joins the sheets in series. A rank-four Woodbury correction per
   mode of the third axis removes the conduction that the Kronecker sum would give the corner edge.
+- A closed box may have thin walls on all six faces. The Kronecker sum of the three walled axes is then the
+  operator everywhere except on the twelve edges, which it lets conduct along themselves at $c_a c_b$, a wire of
+  no area that does not vanish under refinement. That term is not diagonal in any one axis's eigenbasis, which is
+  why the per-mode correction needs one axis without walls. It lives on the $4(N_x+N_y+N_z+6)$ edge nodes only,
+  so one Woodbury gain on them, built once from one fast solve per edge node, removes it exactly: a solve is two
+  fast solves, as with two walled axes. Each corner keeps a single link and hangs from one edge as a leaf with no
+  current. The result matches the wall network assembled link by link to $10^{-13}$, converges at second order
+  on cells, sheets and edges, closes charge and the ohmic identity to round-off, tends to the insulating box
+  linearly in $c$ and to equipotential walls as $1/c$. Preconditioned CG on the same operator with the Kronecker
+  sum as preconditioner took 19 to 172 iterations for $c$ from 0.01 to 50 on $32^3$.
 - The half-cell current into a sheet carries no electromotive force, so it exerts no Lorentz force.
   `hartmax.core3d.electric_state` closes the wall faces before it forms the force. Without that, conducting side walls in
   a uniform field left the steady operator asymmetric by 1.1e-3 at Ha 20. Closing the faces moves the flow rate by at
