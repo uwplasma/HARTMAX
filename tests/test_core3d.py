@@ -630,6 +630,55 @@ def test_the_closed_stage_accepts_its_sums_in_any_order(monkeypatch):
         assert bool(info.converged) and bool(jnp.all(jnp.isfinite(flux)))
 
 
+def _parallel_channel(n):
+    grid = Grid(uniform_faces(n, 0.0, 2.0), uniform_faces(n, 0.0, 2.0), uniform_faces(n, -1.0, 1.0))
+    problem = ChannelProblem(
+        grid,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        magnetic_field=(0.0, 0.0, 20.0),
+        forcing=(1.0, 0.0, 0.0),
+        dt=2e-3,
+    )
+    rest = zero_velocity(problem)
+    z = jnp.asarray(grid.centers[2])
+    return problem, (rest[0].replace_data(jnp.broadcast_to(1.0 - z**2, rest[0].data.shape)), *rest[1:])
+
+
+def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free():
+    """A Hartmann channel's u_x(z) has a round-off divergence only: no stage solves it (main took 11-18 a step)."""
+    problem, _ = _parallel_channel(16)
+    run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
+    assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def test_the_derivative_of_a_parallel_flow_step_is_that_of_its_raw_divergence():
+    """At a laminar state the primal source is round-off; its tangent is not, and the floor does not zero it.
+
+    Zeroed with the value, the one-step JVP was 1.4-4 times off against central differences (Euler and RK3).
+    """
+    problem, base = _parallel_channel(8)
+    rng = np.random.default_rng(3)
+    d, w = ([jnp.asarray(rng.standard_normal(u.data.shape)) for u in base] for _ in range(2))
+    for scheme, steps in ((EULER, 1), (RK3, 1), (RK3, 3)):
+        viscous = problem.viscous_factorizations(*(() if scheme is EULER else (scheme,)))
+        run = jax.jit(lambda v, s=scheme, n=steps, f=viscous: advance(problem, n, v, viscous=f, scheme=s))
+
+        def measure(data, run=run):
+            moved = run(tuple(u.replace_data(x) for u, x in zip(base, data))).velocity
+            return sum(jnp.sum(u.data * c) for u, c in zip(moved, w))
+
+        start = [u.data for u in base]
+        tangent = jax.jvp(measure, (start,), (d,))[1]
+        reverse = sum(jnp.sum(g * e) for g, e in zip(jax.grad(measure)(start), d))
+        h = 1e-5
+        central = (
+            measure([x + h * y for x, y in zip(start, d)]) - measure([x - h * y for x, y in zip(start, d)])
+        ) / (2 * h)
+        assert abs(float(tangent - central)) < 1e-8 * abs(float(central))
+        assert abs(float(reverse - central)) < 1e-8 * abs(float(central))
+
+
 def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it():
     """Next to walls the stage iterates from zero and stops at once from its own pressure, same answer.
 

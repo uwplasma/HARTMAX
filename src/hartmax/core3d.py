@@ -1255,11 +1255,17 @@ def _advance_momentum(
             )
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
-    source = -divergence(predicted).data
-    # A divergence under the field's round-off is noise, and CG started on noise can break down.
-    scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
+    raw = -divergence(predicted).data
+    # A divergence under the field's round-off is noise, and CG started on noise can break down: zero it per cell,
+    # and all of it when its RMS is under the same floor (a parallel flow's projection then takes no iteration).
     # Written so a NaN stays: zeroed, it made a non-finite stage read as converged in no iterations.
-    source = jnp.where(jnp.abs(source) <= 16 * jnp.finfo(source.dtype).eps * scale, 0.0, source)
+    scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
+    floor = jax.lax.stop_gradient(16 * jnp.finfo(raw.dtype).eps * scale)
+    noise = jnp.abs(jax.lax.stop_gradient(raw)) <= floor
+    rms = jnp.sqrt(jnp.mean(jnp.where(noise, 0.0, jax.lax.stop_gradient(raw)) ** 2))
+    source = jnp.where(noise | (rms <= floor), 0.0, jax.lax.stop_gradient(raw))
+    # The floor sets the value only: the derivative is the raw source's, round-off or not (zeroed, it was 72 % off).
+    source = source + (raw - jax.lax.stop_gradient(raw))
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
     guess = (

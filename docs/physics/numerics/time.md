@@ -28,6 +28,14 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$, which lies inside $(0,1]$ wherever
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
+- **Round-off is not a source.** The stage zeroes the divergence of the predicted velocity in each cell where it is
+  under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and all of it when its RMS is under that floor. In physical terms the
+  pressure solve is skipped when $\mathrm{RMS}(\nabla\cdot\mathbf u^*)\le 16\epsilon\sum_a\max|u_a|/\Delta x_a$:
+  grid-scale perturbations below about $16\epsilon$ of the largest velocity ($3.6\times10^{-15}U$ in float64,
+  $1.9\times10^{-6}U$ in float32). A parallel flow (a Hartmann channel's $u_x(z)$) then takes no iteration. The RMS
+  dilutes a source confined to a few cells: a body force on one face, $10^{-3}$ of the drive, at $64^3$ in float32
+  is dropped, and its divergence stays at $5\times10^{-6}$ instead of $1.3\times10^{-6}$. The floor sets the value
+  only: derivatives take the divergence as it is, so the tangent of a laminar step is the raw source's.
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.
