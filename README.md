@@ -37,8 +37,8 @@ print(float(solution.velocity[0].data.max()))
 ```
 
 `solve` takes a `Problem` and a `Solver`, and a TOML file builds the same objects. The
-[first run](https://hartmax.readthedocs.io/en/latest/getting_started/first_run.html) walks through it and checks the
-answer against the exact profile.
+[first run](https://hartmax.readthedocs.io/en/latest/getting_started/first_run.html) walks through a solve and checks
+Hartmann flow between two plates against its exact profile.
 
 ## What it does
 

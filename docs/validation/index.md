@@ -12,17 +12,17 @@ a validation result.
 :align: center
 ```
 
-The quickest check solves a Hartmann duct and compares it with the exact
-profile:
+The quickest check solves Hartmann flow between two plates and compares it
+with the exact profile:
 
 ```console
 python examples/hartmann_example.py
 ```
 
 ```text
-Solving the Hartmann duct at Ha = 20 on 24 x 24 cells...
-  residual 1.24e-08, flow rate 0.156144
-Analytical profile error (velocity / scale): L2 6.441e-03, Linf 9.796e-03
+Solving Hartmann flow at Ha = 20 on 24 cells across the field...
+  residual 4.89e-09, flow rate 0.193358
+Analytical profile error (velocity / peak): L2 1.136e-02, Linf 1.679e-02
 Wrote artifacts/examples/hartmann/hartmann_summary.json
 ```
 
@@ -79,10 +79,14 @@ that run them.
 (quantitative-evidence)=
 ## Quantitative evidence
 
-**Hartmann duct.** CI runs the example above. Its analytical errors are
-0.0064 in $L_2$ and 0.0098 in $L_\infty$, against limits of 0.05 and 0.10, with
-steady residual and maximum current divergence below $10^{-9}$. The iterative
-residuals vary with platform.
+**Hartmann flow.** CI runs the example above: the duct preset with a periodic
+$z$ axis, so the two Hartmann walls are the only walls and Hartmann's profile is
+exact. Its errors relative to the peak velocity are 0.0114 in $L_2$ and 0.0168 in
+$L_\infty$ on 24 cells (the same on macOS arm64 and Linux x86-64), gated at 0.015
+and 0.022. With the cells in the Hartmann layer refined with the mesh (6, 12 and
+24 of 24, 48 and 96) they fall to 0.0028 and 7.1e-4 in $L_2$, second order. The
+square duct's midplane, compared with the same profile, stalls at 0.0064, 0.0055
+and 0.0054 on 24, 48 and 96 cells: that is the side walls' effect, not the solve's. The iterative residuals vary with platform.
 
 **FreeMHD.** The weekly FreeMHD workflow runs the frozen B2 inputs in the
 pinned FreeMHD image and HARTMAX's inertialess core-flow model on the same
@@ -93,12 +97,14 @@ limit. See the [FreeMHD guide](freemhd.md).
 
 **Q2D.** The Q2D Taylor--Green case matches its exact viscous and Hartmann
 decay, and a nonlinear three-grid test compares $12^2$ and $24^2$ solutions with
-a $48^2$ reference. On a $256^2$, 80-step float32 workload run with JAX 0.6.2,
-the final CPU and RTX A4000 fields agree to relative $L_2=2.38\times10^{-6}$.
+a $48^2$ reference. On a $256^2$, 80-step float32 workload, the final CPU and RTX A4000 fields
+agreed to relative $L_2=2.38\times10^{-6}$ when measured on 2026-08-22 with
+JAX 0.6.2, a stack outside the supported range now; it has not been rerun since.
 This is backend parity, not physics validation.
 
-**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one idle RTX A4000 (JAX 0.10.2,
-matmul precision `highest`, median of 12 runs), the 3-D core takes, in ms per step:
+**Throughput.** G4 is stated as absolute throughput (ADR 0006, D23). On one idle RTX A4000 (measured 2026-09-27 with
+JAX 0.10.2, matmul precision `highest`, median of 12 runs, and not rerun on the supported stack since), the 3-D
+core took, in ms per step:
 
 | 3-D core | 64³ | 128³ | 192³ | 256³ |
 |---|---|---|---|---|
@@ -155,8 +161,11 @@ normalisation of `hartmax.core3d.duct_problem`.
 - The reference is Table I's analytic column, shipped as
   `hartmax/data/benchmarks/references/samper-table-i.toml`. Its four digits round
   at $6.5\times10^{-5}$ to $3.6\times10^{-4}$ relative.
-- All runs are float64 at the default tolerance $10^{-9}$ on the floor stack
-  (Python 3.10, JAX 0.6.2, SOLVAX 0.19.0).
+- All runs are float64 at the default tolerance $10^{-9}$. The numbers below were
+  first measured with Python 3.10, JAX 0.6.2 and SOLVAX 0.19.0, a stack outside the
+  supported range; on 2026-12-05 every row was rerun with Python 3.13, JAX 0.12.1 and
+  SOLVAX 0.38.0 on macOS arm64 and Linux x86-64 and reproduces them to the printed
+  digits, except A2 at Ha 15,000, whose Richardson value is now $+5.2\times10^{-5}$.
 - Meshes are `Ny:layer_y:Nz:layer_z`, built with `wall_resolving_faces`, which
   puts `layer` cells inside $1/Ha$ along the field direction $y$ and inside
   $1/\sqrt{Ha}$ across it. Each series scales all four numbers by 1.5.
@@ -167,10 +176,10 @@ Every row shows an observed order between 1.96 and 2.02 (see the
 
 **Gated, every row.** `tests/test_table_i.py` solves each row on its three
 meshes and requires a monotone error, an observed order between 1.8 and 2.2, and
-a Richardson value within validation row 27's tolerance of the analytic column,
-which is $10^{-3}$ up to Ha 5,000 and $5\times10^{-3}$ above. Every row meets
-$10^{-3}$, and five of the eight Richardson values lie inside the table's own
-rounding. A solve takes 7–10 s warm on a CPU. The Ha 500 rows run on pull
+a Richardson value within 1.5 times its measured offset from the analytic
+column (validation row 27 asked only for $10^{-3}$ up to Ha 5,000 and
+$5\times10^{-3}$ above). Five of the eight Richardson values lie inside the
+table's own rounding. A solve takes 7–10 s warm on a CPU. The Ha 500 rows run on pull
 requests. The higher rows take 15–35 s each from a cold cache, so they are
 marked `slow` and run on every push to `main`.
 
@@ -237,9 +246,24 @@ at the scheme's formal order. The table leaves out:
   (128² and 192², or 192² and 256²) and so has no observed order;
 - row 8's manufactured solution on stretched meshes.
 
+## Resolved and one-sided conducting walls
+
+A wall resolved in cells has two exact checks in `tests/test_laminar_anchors.py`, Hunt's duct at Ha 20:
+
+- **The thin-wall limit.** A wall of thickness $t$ and conductivity $\sigma_w=c\,\sigma a/t$ tends to the thin
+  wall of ratio $c$ as $t\to0$. At $c=0.1$ on 32 cells the resolved walls are $1.24\times10^{-3}$ and
+  $3.12\times10^{-4}$ above the thin walls on the same mesh at $t$ 0.05 and 0.025, order 1.99 in $t$.
+- **One conducting Hartmann wall** (`Sides`), the other insulating, against the Chebyshev solve of
+  `validation.shercliff` with the two walls' ratios apart: $+7.04\times10^{-3}$ and $+1.81\times10^{-3}$ on 32
+  and 64 cells (6 and 12 per layer), order 1.96.
+
+The other resolved-wall values in that file (thick walls of finite thickness, conducting side walls, a varying
+field) are regression pins from finer meshes and the retired cell-centred solver, not validations: no exact or
+published value of a thick-walled duct is compared.
+
 ## Ni et al. 2007, Part I: the published tables
 
-Ni, Munipalli, Huang, Morley and Abdou (J. Comput. Phys. 227, 174, 2007), whose
+Ni, Munipalli, Morley, Huang and Abdou (J. Comput. Phys. 227, 174, 2007), whose
 conservative current scheme FreeMHD adopts, validate it on fully developed
 ducts. `tests/test_table_i.py` runs the cases HARTMAX can reproduce. Their meshes
 are collocated and their stretching is not published, so the comparison is a
@@ -253,7 +277,8 @@ solve of `validation.shercliff`. The errors are in the
 {ref}`table <ni-table-2-flow-rate-errors>` under Reference results.
 - HARTMAX is below Ni's error on the coarsest mesh, within 1.4× on the middle one
   and within 2.9× on the finest, so it does not match Ni's scheme on the finest
-  mesh at Ha 500 and 1000. The test gates the monotone decrease and those bands.
+  mesh at Ha 500 and 1000. The test gates the monotone decrease, the first two
+  bands, and each of HARTMAX's errors at 1.3 times its measured value.
 - The errors do not fall at the formal rate here because the core keeps 30
   cells while the layers refine, as Ni's core does ("the grid number in the
   core flow does not increase with Hartmann number").
@@ -315,7 +340,7 @@ relative error against the analytic column on three meshes.
 | A1 | 10,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.04 % / +0.47 % / +0.22 % | 2.00 | $+1.4\times10^{-4}$ |
 | A2 | 10,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.03 % / +0.46 % / +0.21 % | 2.02 | $+8.7\times10^{-5}$ |
 | A1 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.10 % / +0.49 % / +0.22 % | 2.00 | $-1.5\times10^{-5}$ |
-| A2 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.25 % / +0.55 % / +0.25 % | 2.02 | $+4.8\times10^{-5}$ |
+| A2 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.25 % / +0.55 % / +0.25 % | 2.02 | $+5.2\times10^{-5}$ |
 
 (grid-convergence-index-by-row)=
 ### Grid-convergence index by row

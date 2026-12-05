@@ -49,7 +49,7 @@ def test_the_field_slows_the_pipe_and_the_mesh_agrees_with_itself():
     coarse = flow_rate(solve_pipe(pipe_problem(hartmann=20.0, radial=32, azimuthal=64))[0])
     fine = flow_rate(solve_pipe(pipe_problem(hartmann=20.0, radial=48, azimuthal=64))[0])
     assert fine < 0.4 * POISEUILLE
-    assert abs(coarse - fine) / fine < 0.01
+    assert abs(coarse - fine) / fine < 5e-4  # measured 3.95e-4 (macOS arm64 and Linux x86-64)
 
 
 def test_a_conducting_wall_short_circuits_the_pipe():
@@ -104,6 +104,8 @@ SPECTRAL_FLOW_RATE = {
     (100.0, 0.0): 0.008151880,
     (20.0, 0.1): 0.015286900,
 }
+# Error of the insulating pipe against it, measured on macOS arm64 and Linux x86-64; the gates are 1.3 times it.
+PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 3.18e-3}
 
 
 @pytest.mark.parametrize(("hartmann", "radial", "azimuthal"), [(0.0, 48, 32), (5.0, 48, 64), (20.0, 48, 64)])
@@ -112,7 +114,7 @@ def test_the_pipe_matches_an_independent_spectral_solve(hartmann, radial, azimut
     problem = pipe_problem(hartmann=hartmann, radial=radial, azimuthal=azimuthal)
     rate = flow_rate(solve_pipe(problem)[0])
     exact = SPECTRAL_FLOW_RATE[(hartmann, 0.0)]
-    assert abs(rate - exact) / exact < 5e-3
+    assert abs(rate - exact) / exact < 1.3 * PIPE_ERROR[hartmann]
 
 
 def test_a_pipe_tolerance_out_of_reach_raises():
@@ -208,7 +210,7 @@ def test_the_current_into_a_conducting_pipe_wall_exerts_no_force():
 def test_the_pipe_holds_at_hartmann_100():
     problem = pipe_problem(hartmann=100.0, radial=64, azimuthal=128)
     exact = SPECTRAL_FLOW_RATE[(100.0, 0.0)]
-    assert abs(flow_rate(solve_pipe(problem)[0]) - exact) / exact < 5e-3
+    assert abs(flow_rate(solve_pipe(problem)[0]) - exact) / exact < 1.3 * PIPE_ERROR[100.0]
 
 
 @pytest.mark.slow

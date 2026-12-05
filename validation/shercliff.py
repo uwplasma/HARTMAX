@@ -63,7 +63,7 @@ def duct_flow(
     points: int = 40,
     *,
     forcing: float = 1.0,
-    hartmann_wall: float = 0.0,
+    hartmann_wall: float | tuple[float, float] = 0.0,
     side_wall: float = 0.0,
     aspect: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -74,8 +74,10 @@ def duct_flow(
     duct occupies ``[-1, 1]`` along ``y`` and ``[-aspect, aspect]`` along ``z``; the returned
     nodes are the unit ones, so ``z = aspect * nodes``.
     ``hartmann_wall`` and ``side_wall`` are the wall conductance ratios of the
-    walls normal to and parallel to the field; both zero is Shercliff's duct.
+    walls normal to and parallel to the field; both zero is Shercliff's duct. A pair
+    ``hartmann_wall=(lower, upper)`` gives the walls at ``y = -1`` and ``y = 1`` their own ratios.
     """
+    lower, upper = np.broadcast_to(np.asarray(hartmann_wall, dtype=float), (2,))
     if points < 4:
         raise ValueError("the spectral reference needs at least four points per direction")
     derivative, nodes = _differentiation_matrix(points)
@@ -106,7 +108,7 @@ def duct_flow(
         operator[size + row, :] = 0.0
         if abs(y[row]) > 1.0 - 1e-12:
             outward = np.sign(y[row])
-            closure = along_y[row] * outward - hartmann_wall * second_z[row]
+            closure = along_y[row] * outward - (upper if outward > 0 else lower) * second_z[row]
         else:
             outward = np.sign(z[row])
             closure = along_z[row] * outward - side_wall * second_y[row]
