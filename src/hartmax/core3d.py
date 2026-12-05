@@ -1256,16 +1256,19 @@ def _advance_momentum(
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
     raw = -divergence(predicted).data
-    # A divergence under the field's round-off is noise, and CG started on noise can break down: zero it per cell,
-    # and all of it when its RMS is under the same floor (a parallel flow's projection then takes no iteration).
-    # Written so a NaN stays: zeroed, it made a non-finite stage read as converged in no iterations.
+    # A divergence under the field's round-off is noise, and CG started on noise can break down: zero it per cell.
+    # Zero all of it when, besides, its RMS is under that floor and no cell exceeds three times it: an error of
+    # d max|w_a| in each w_a gives at most 2 d scale per cell, so such a source is what 24 eps of the predicted
+    # velocity makes (a parallel flow's round-off peaks at 27-35 eps scale on 256^3 and 512x16x16), and its
+    # projection takes no iteration. A source in a few cells passes the RMS test but not the peak one. Written so
+    # a NaN stays: zeroed, it made a non-finite stage read as converged.
     scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
     floor = jax.lax.stop_gradient(16 * jnp.finfo(raw.dtype).eps * scale)
-    noise = jnp.abs(jax.lax.stop_gradient(raw)) <= floor
-    rms = jnp.sqrt(jnp.mean(jnp.where(noise, 0.0, jax.lax.stop_gradient(raw)) ** 2))
-    source = jnp.where(noise | (rms <= floor), 0.0, jax.lax.stop_gradient(raw))
+    size = jnp.abs(jax.lax.stop_gradient(raw))
+    rms = jnp.sqrt(jnp.mean(jnp.where(size <= floor, 0.0, size) ** 2))
+    whole = (rms <= floor) & (jnp.max(size) <= 3 * floor)
     # The floor sets the value only: the derivative is the raw source's, round-off or not (zeroed, it was 72 % off).
-    source = source + (raw - jax.lax.stop_gradient(raw))
+    source = raw + jax.lax.stop_gradient(jnp.where((size <= floor) | whole, -raw, 0.0))
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
     guess = (

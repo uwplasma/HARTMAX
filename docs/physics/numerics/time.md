@@ -29,13 +29,16 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
 - **Round-off is not a source.** The stage zeroes the divergence of the predicted velocity in each cell where it is
-  under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and all of it when its RMS is under that floor. In physical terms the
-  pressure solve is skipped when $\mathrm{RMS}(\nabla\cdot\mathbf u^*)\le 16\epsilon\sum_a\max|u_a|/\Delta x_a$:
-  grid-scale perturbations below about $16\epsilon$ of the largest velocity ($3.6\times10^{-15}U$ in float64,
-  $1.9\times10^{-6}U$ in float32). A parallel flow (a Hartmann channel's $u_x(z)$) then takes no iteration. The RMS
-  dilutes a source confined to a few cells: a body force on one face, $10^{-3}$ of the drive, at $64^3$ in float32
-  is dropped, and its divergence stays at $5\times10^{-6}$ instead of $1.3\times10^{-6}$. The floor sets the value
-  only: derivatives take the divergence as it is, so the tangent of a laminar step is the raw source's.
+  under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and all of it when, besides, its RMS is under that floor and no cell
+  exceeds three times it. An error of $\delta\max|u_a|$ in each component gives at most
+  $2\delta\sum_a\max|u_a|/\Delta x_a$ per cell, so a source skipped whole is what $24\epsilon$ of the largest velocity
+  could make, and the divergence it leaves is at most three times the per-cell floor. A parallel flow (a Hartmann
+  channel's $u_x(z)$, whose stage divergence peaks at 3 to 24 times $\epsilon$ times that sum from $32^3$ to $128^3$,
+  and at up to 35 on an A100 at $256^3$ and $512\times16\times16$) then takes no iteration. A force on a few faces is
+  projected however small its RMS over the grid: it is skipped only while no cell exceeds the bound, which changed the
+  velocity by at most 14 $\epsilon$ of its largest value in a sweep of forces from $10^{-15}$ to $10^{-1}$ of the drive.
+  The floor sets the value only: derivatives take the divergence as it is, so the tangent of a laminar step is the raw
+  source's.
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.

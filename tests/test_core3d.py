@@ -645,11 +645,32 @@ def _parallel_channel(n):
 
 
 def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free():
-    """A Hartmann channel's u_x(z) has a round-off divergence only: no stage solves it (main took 11-18 a step)."""
-    problem, _ = _parallel_channel(16)
+    """A Hartmann channel's u_x(z) has a round-off divergence only: no stage solves it (main took 14 a step)."""
+    problem, _ = _parallel_channel(32)
     run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
     assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
     assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def test_a_force_on_one_face_is_projected_however_small_its_source():
+    """A source confined to one face is not round-off, though its RMS over the grid is: the stage solves it.
+
+    A z-force of 1e-10 of the drive on one w face of a laminar 32^3 channel: skipped for its RMS alone (the rule
+    of d080980), the pressure stayed 0 and the face velocity was 61 % off; main and this rule give the same answer,
+    within 0.1 % and 3.5 % of the linear response, whose reference is the force of 1e-4.
+    """
+    problem, base = _parallel_channel(32)
+    viscous, face = problem.viscous_factorizations(), (16, 16, 16)
+
+    def response(amp):
+        pushed = jnp.zeros(base[2].data.shape).at[face].set(amp)
+        force = lambda t: (base[0].replace_data(0 * base[0].data), base[1], base[2].replace_data(pushed))  # noqa: E731
+        run = advance(problem, 10, base, viscous=viscous, force=force)
+        spread = jnp.max(run.pressure.data) - jnp.min(run.pressure.data)
+        return float(spread) / amp, float(run.velocity[2].data[face]) / amp
+
+    (pressure, velocity), (reference, expected) = response(1e-10), response(1e-4)
+    assert pressure == pytest.approx(reference, rel=0.02) and velocity == pytest.approx(expected, rel=0.05)
 
 
 def test_the_derivative_of_a_parallel_flow_step_is_that_of_its_raw_divergence():
