@@ -165,7 +165,8 @@ normalisation of `hartmax.core3d.duct_problem`.
   first measured with Python 3.10, JAX 0.6.2 and SOLVAX 0.19.0, a stack outside the
   supported range; on 2026-12-05 every row was rerun with Python 3.13, JAX 0.12.1 and
   SOLVAX 0.38.0 on macOS arm64 and Linux x86-64 and reproduces them to the printed
-  digits, except A2 at Ha 15,000, whose Richardson value is now $+5.2\times10^{-5}$.
+  digits. The one platform difference is A2 at Ha 15,000, whose Richardson value is
+  $+4.8\times10^{-5}$ on Linux and $+5.2\times10^{-5}$ on macOS.
 - Meshes are `Ny:layer_y:Nz:layer_z`, built with `wall_resolving_faces`, which
   puts `layer` cells inside $1/Ha$ along the field direction $y$ and inside
   $1/\sqrt{Ha}$ across it. Each series scales all four numbers by 1.5.
@@ -340,7 +341,7 @@ relative error against the analytic column on three meshes.
 | A1 | 10,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.04 % / +0.47 % / +0.22 % | 2.00 | $+1.4\times10^{-4}$ |
 | A2 | 10,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.03 % / +0.46 % / +0.21 % | 2.02 | $+8.7\times10^{-5}$ |
 | A1 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.10 % / +0.49 % / +0.22 % | 2.00 | $-1.5\times10^{-5}$ |
-| A2 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.25 % / +0.55 % / +0.25 % | 2.02 | $+5.2\times10^{-5}$ |
+| A2 | 15,000 | 64:8:32:4 / 96:12:48:6 / 144:18:72:9 | +1.25 % / +0.55 % / +0.25 % | 2.02 | $+4.8\times10^{-5}$ (macOS $+5.2\times10^{-5}$) |
 
 (grid-convergence-index-by-row)=
 ### Grid-convergence index by row

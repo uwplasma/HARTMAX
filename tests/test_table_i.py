@@ -45,7 +45,7 @@ def test_the_grid_convergence_index_reproduces_celik_2008_table_1():
 
 
 # Richardson value minus the table, relative, measured in float64 on macOS arm64 and Linux x86-64 (the same to
-# 3 digits); the gate is 1.5 times it. The table's own four digits round at 6.5e-5 to 3.6e-4.
+# 3 digits except A2 at Ha 15,000: 5.20e-5 on macOS, 4.84e-5 on Linux; the larger is kept); the gate is 1.5 times it. The table's own four digits round at 6.5e-5 to 3.6e-4.
 RICHARDSON_OFFSET = {
     ("A1", 500): 1.46e-5,
     ("A2", 500): 2.22e-4,
