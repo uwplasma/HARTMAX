@@ -1363,12 +1363,13 @@ def _edge_gain(factorization: FastDiagonalThinWallPoisson):
 
 @jax.jit
 def _edge_green(factorization, unit, like):
-    """``U^T K^-1 U`` row by row, 64 edge nodes at a time: one compiled program for every node."""
+    """``U^T K^-1 U`` row by row, 64 edge nodes at a time.
 
-    def response(column):
-        return _edge_gather(factorization._direct(_edge_scatter(column, like)))
-
-    return jax.lax.map(response, unit, batch_size=64)
+    A Python loop, not ``lax.map``: JAX 0.7 has no eager rule for the scan's buffers, which compile-time
+    evaluation (the host build) needs.
+    """
+    response = jax.vmap(lambda column: _edge_gather(factorization._direct(_edge_scatter(column, like))))
+    return jnp.concatenate([response(unit[k : k + 64]) for k in range(0, unit.shape[0], 64)])
 
 
 def _corner_gain(vectors, values, scales, edge: int) -> np.ndarray | None:
