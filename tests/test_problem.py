@@ -7,6 +7,7 @@ remainders, central differences and the JVP/VJP pairing.
 """
 
 import dataclasses
+import inspect
 import os
 import subprocess
 import sys
@@ -909,6 +910,8 @@ def test_an_ensemble_of_field_strengths_is_the_serial_loop_with_its_gradient():
     )
     looped = jax.grad(energy)(1.0, lambda s: [u for b in strengths for u in _velocity(_channel(s * b))])
     assert float(batched) == pytest.approx(float(looped), rel=1e-12)
+    loop = lambda s: float(energy(s, lambda t: [u for b in strengths for u in _velocity(_channel(t * b))]))  # noqa: E731
+    assert float(batched) == pytest.approx((loop(1.0 + 1e-5) - loop(1.0 - 1e-5)) / 2e-5, rel=1e-7)
 
 
 def test_ensembles_of_a_duct_a_heated_box_and_q2d_meet_their_serial_runs():
@@ -959,9 +962,38 @@ def test_what_an_ensemble_cannot_take_is_refused():
         hartmax.ensemble(_velocity, [_channel(1.0), _channel(1.0).replace(viscosity=2.0)])
     with pytest.raises(NotImplementedError, match="concrete drive"):
         hartmax.ensemble(_velocity, [_channel(1.0).replace(forcing=(f, 0.0, 0.0)) for f in (1.0, 2.0)])
-    with pytest.raises(NotImplementedError, match="field strength"):
+    with pytest.raises(NotImplementedError, match="pipe's field strength"):
         members = [pipe(10.0, 8, 8).replace(B=Uniform(strength=jnp.asarray(b))) for b in (10.0, 20.0)]
         hartmax.ensemble(lambda p: hartmax.solve(p).flow_rate, members)
+    with pytest.raises(NotImplementedError, match="open duct's field strength"):
+        duct_ = fringe_duct(5.0, spacing=1.0, upstream=2.0, downstream=2.0, cells=8, cells_in_layer=2)
+        members = [duct_.replace(B=Fringe(jnp.asarray(b), 3.0)) for b in (5.0, 6.0)]
+        hartmax.ensemble(lambda p: hartmax.solve(p).flow_rate, members)
+    for empty in ([], jnp.zeros(0), 3.0):
+        with pytest.raises(ValueError, match="needs members"):
+            hartmax.ensemble(_velocity, empty)
+    with pytest.raises(ValueError, match="devices=2, but this process has 1"):
+        hartmax.ensemble(lambda x: x, jnp.ones(2), devices=2)
+
+
+def test_an_explicit_lorentz_force_is_checked_at_each_member_s_field():
+    """The bound ``dt sigma B^2 / rho < 2`` is the member's: a concrete scale is checked at its value, and a mapped
+    strength cannot raise, so a member past it comes back non-finite while one inside it runs."""
+    explicit = dataclasses.replace(_RUN, magnetic_damping="explicit", steps=40)
+    run = lambda p: hartmax.solve(p, explicit).history["finite"][-1]  # noqa: E731
+    with pytest.raises(ValueError, match="explicit Lorentz force"):
+        run(_channel(20.0))  # 0.01 * 20^2 = 4
+    assert np.asarray(hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (10.0, 20.0)])).tolist() == [
+        True,
+        False,
+    ]
+    slow = dataclasses.replace(
+        explicit, dt=3.0, steps=4
+    )  # 3 * 0.2^2 = 0.12: within the bound, though 3 * 1^2 is not
+    found = hartmax.ensemble(
+        lambda p: hartmax.solve(p, slow).velocity[0].data, [_channel(jnp.asarray(b)) for b in (0.1, 0.2)]
+    )
+    assert _worst(found[0], hartmax.solve(_channel(0.1), slow).velocity[0].data) < 1e-14
 
 
 def test_an_ensemble_over_four_devices_is_the_one_device_ensemble():
@@ -989,11 +1021,26 @@ print(json.dumps({"devices": jax.device_count(), "grad": [float(g) for g in grad
     env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0"}
     # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
     env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
-    found = __import__("json").loads(
-        subprocess.run(
-            [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300, check=True
-        ).stdout.splitlines()[-1]
-    )
+    child = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
+    assert child.returncode == 0, child.stderr[-4000:]
+    found = __import__("json").loads(child.stdout.splitlines()[-1])
     assert found["devices"] == 4 and found["spread"] == 4
     assert max(found[k] for k in ("four", "two", "chunk")) < 1e-14
     assert found["grad"][1] == pytest.approx(found["grad"][0], rel=1e-12)
+
+
+def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
+    """``advance(field_scale=s)`` is the run whose field is s times the problem's, a held ``flow_rate`` included: the
+    unit response that holds the flux must be taken at the scaled field. Active once ``advance`` takes ``flow_rate``."""
+    if "flow_rate" not in inspect.signature(advance).parameters:
+        pytest.skip("advance holds no flow rate on this branch")
+    conditions = (
+        BoundaryCondition(PERIODIC),
+        BoundaryCondition(NEUMANN),
+        BoundaryCondition(NEUMANN),
+    )  # a duct
+    kernel = lambda b: ChannelProblem(_BOX, conditions, magnetic_field=(0.0, b, 0.0), viscosity=0.1, dt=0.01)  # noqa: E731
+    held = dict(dt=0.01, flow_rate=2.0)
+    for scale in (3.0, jnp.asarray(3.0)):
+        found = jax.jit(lambda s: advance(kernel(1.0), 6, field_scale=s, **held).velocity)(scale)
+        assert _worst(found, advance(kernel(3.0), 6, **held).velocity) < 1e-12

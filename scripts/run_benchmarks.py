@@ -328,8 +328,9 @@ def _ensemble_case(
 ):
     """A Hartmann sweep as one :func:`hartmax.ensemble` over the process's devices, checked against :func:`hartmax.solve`.
 
-    The members are a channel (periodic x and y, walls at z = +-1) under a wall-normal field of strength 0.5 to 3,
-    limited transport at viscosity 0.02, ``cells / 0.4`` explicit Euler steps per unit time, from one perturbed start.
+    The members are a channel (periodic x and y, walls at z = +-1) under a wall-normal field of strength 0.5 to 3, at
+    viscosity 0.02 in the Stokes limit (no transport: a throughput benchmark of the projection step, stable at any
+    step), ``cells / 0.4`` Euler steps per unit time, from one perturbed start.
     """
     import jax.numpy as jnp
     import numpy as np
@@ -346,7 +347,7 @@ def _ensemble_case(
     start = [0.05 * noise.standard_normal(grid.offset_shape(velocity_offset(a))) for a in range(3)]
 
     def run(strength):
-        problem = hartmax.Problem(grid, ("periodic", "periodic", "wall"), viscosity=0.02, advection="limited",
+        problem = hartmax.Problem(grid, ("periodic", "periodic", "wall"), viscosity=0.02,
                                   B=Uniform(strength=strength, direction=(0.0, 0.0, 1.0)), forcing=(1.0, 0.0, 0.0))  # fmt: skip
         velocity = tuple(Field(jnp.asarray(u, dtype), velocity_offset(a), grid) for a, u in enumerate(start))
         found = hartmax.solve(problem, solver, start=velocity)

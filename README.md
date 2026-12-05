@@ -63,30 +63,33 @@ import jax.numpy as jnp
 import hartmax
 from hartmax.fields import Uniform
 
-hartmax.configure(dtype="float64")  # before the first array, as in a loop over solve
+hartmax.configure(dtype="float64")  # before the first array; members are built in the solver's dtype
 base = hartmax.channel(R=500, ha=20, cells=(32, 32, 32))
-solver = hartmax.Solver(method="rk3", dt=0.02, steps=20)
+solver = hartmax.Solver(method="rk3", dt=0.02, steps=20, dtype="float64")
 
 def run(ha):  # the preset's field strength is Ha times the square root of the viscosity
     field = Uniform(strength=ha * base.viscosity**0.5, direction=(0.0, 0.0, 1.0))
     return hartmax.solve(base.replace(B=field), solver).velocity[0].data
 
-velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8))  # a Hartmann sweep, one program
+velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8, dtype=jnp.float64))  # a Hartmann sweep, one program
 ```
 
 Members may differ in their start, heat source, Q2D state and coefficients, and the strength of a uniform field;
-members that differ in mesh, material or drive are refused. The answers match a loop over `hartmax.solve` to round-off,
-and `jax.grad` passes through. The options, with the
+members that differ in mesh or material, or in the drive of a run in time, are refused. The answers match a loop over
+`hartmax.solve` to round-off, and `jax.grad` passes through. The options, with the
 [measurements](https://hartmax.readthedocs.io/en/latest/how_to/parallel.html):
 
 - **One device:** `devices=1`, a plain `jax.vmap`. Small members fill a device better together.
 - **The devices of one node, the default:** one process. On four A100-40GB cards a 16-member sweep at 64³ in float64
   runs at 0.98 of four times one card's speed.
-- **Several nodes:** one process per node, each running its share on its own cards, as
-  `hartmax.ensemble(run, has[rank::size])` with `rank` and `size` from `SLURM_PROCID` and `SLURM_NTASKS`, launched by
-  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`.
+- **Several nodes:** one process per node, each running its share of the members on its own cards, launched by
+  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`; 64 members at 64³ run at 0.90 on 16 cards.
 - **One large run** stays on one device: 512³ in float64 and 768³ in float32 fit a 40 GB card. Sharding one run's
   arrays over four cards ran at 0.18–0.36 efficiency, so HARTMAX does not split a run.
+
+The time to the answer is bounded by about 14 s of start-up per process: 64 members of 1000 steps at 64³ reach 0.72,
+0.59 and 0.40 of one card's speed on 1, 2 and 4 nodes. Members too small to fill a card (32³, or few per card) and
+float32 scale at 0.6–0.8.
 
 ## Validation
 
