@@ -8,6 +8,7 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
+import functools
 
 import jax
 import jax.numpy as jnp
@@ -40,6 +41,7 @@ from hartmax.grid import (
     wall_resolving_faces,
 )
 from hartmax.ops import divergence, face_gradient
+from hartmax.solver import NumericalFailure
 from validation.shercliff import flow_rate
 
 # Physics validation rather than unit checks: the channel cases integrate to a
@@ -542,6 +544,160 @@ def test_a_flow_that_is_solenoidal_to_round_off_takes_no_pressure_iteration():
     run = advance(problem, 5, viscous=problem.viscous_factorizations())
     assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.stage_residual)) == 0.0
     assert all(bool(jnp.all(jnp.isfinite(field.data))) for field in run.velocity)
+
+
+def test_a_non_finite_stage_reports_itself(monkeypatch):
+    """A NaN reaching the stage is rejected by its solve, not zeroed with the round-off divergence.
+
+    On an A100 the closed RK3 channel went NaN in some processes while every stage read converged in
+    no iterations at residual 0: the noise threshold had turned the NaN source into zeros. A stage solve
+    that is rejected reads NaN whatever its residual, and a step is not finite if any component is not.
+    """
+    import solvax
+
+    import hartmax.core3d as core3d
+
+    def channel(nz):
+        grid = Grid(uniform_faces(4, 0.0, 2.0), uniform_faces(4, 0.0, 2.0), uniform_faces(nz, -1.0, 1.0))
+        return ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0), dt=2e-3)
+
+    problem = channel(6)
+    rest = zero_velocity(problem)
+    broken = (rest[0], rest[1].replace_data(rest[1].data.at[1, 1, 2].set(jnp.nan)), rest[2])
+    info = core3d._advance_momentum(broken, rest, problem, problem.viscous_factorizations())[2]
+    assert not bool(info.converged) and np.isnan(float(info.residual))
+    with pytest.raises(NumericalFailure, match="not finite from step 1"):  # outside a trace a NaN run raises
+        advance(problem, 2, broken, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    run = jax.jit(lambda v: advance(problem, 2, v, viscous=problem.viscous_factorizations(RK3), scheme=RK3))(
+        broken
+    )
+    assert np.all(np.isnan(np.asarray(run.stage_residual))) and not np.any(np.asarray(run.finite))
+
+    solve_exact, step = solvax.FastDiagonalSchur.solve_exact, core3d._step
+
+    def rejected(self, *args, **kwargs):
+        x, found = solve_exact(self, *args, **kwargs)
+        return x, found._replace(converged=jnp.asarray(False))
+
+    monkeypatch.setattr(solvax.FastDiagonalSchur, "solve_exact", rejected)
+    assert np.isnan(np.asarray(advance(channel(7), 1).stage_residual)).all()
+    monkeypatch.setattr(solvax.FastDiagonalSchur, "solve_exact", solve_exact)
+
+    def broken_w(*args, **kwargs):
+        (u, v, w), *rest = step(*args, **kwargs)
+        return ((u, v, w.replace_data(w.data * jnp.nan)), *rest)
+
+    monkeypatch.setattr(core3d, "_step", broken_w)
+    with pytest.raises(NumericalFailure) as caught:
+        advance(channel(8), 1)
+    assert not np.asarray(caught.value.trajectory.finite).any()
+
+
+class _OtherOrders:
+    """``jax.numpy`` in SOLVAX with ``sum`` added left to right and ``abs`` reversed: its compatibility test's
+    two sums reduced in opposite orders, as a GPU may reduce them."""
+
+    def __getattr__(self, name):
+        return getattr(jnp, name)
+
+    @staticmethod
+    def sum(x):
+        return functools.reduce(lambda a, b: a + b, list(jnp.ravel(x)))
+
+    @staticmethod
+    def abs(x):
+        return jnp.flip(jnp.abs(x))
+
+
+def test_the_closed_stage_accepts_its_sums_in_any_order(monkeypatch):
+    """A one-signed source is compatible to rounding, whatever order SOLVAX reduces ``sum b`` and ``sum |b|`` in.
+
+    b = (e, e, e, 1, 0, ...), e = 2^-53: left to right ``|sum b| = 1 + 2^-51``, reversed ``sum |b| = 1``. At
+    ``defect_rtol=1.0`` (SOLVAX 0.37) the converged stage came back NaN, as an A100 did on round-off.
+    """
+    import solvax
+
+    from hartmax.core3d import _stage
+
+    grid = Grid(uniform_faces(4, 0.0, 2.0), uniform_faces(4, 0.0, 2.0), uniform_faces(4, -1.0, 1.0))
+    problem = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0), dt=2e-3)
+    shifts = tuple(1.0 + problem.dt * rate for rate in problem.implicit_damping_rates)
+    solve = _stage(grid, problem.conditions, problem.pressure_conditions, shifts, 0.0, None)[3]
+    source = jnp.zeros(grid.shape).at[0, 0, :].set(jnp.array([2.0**-53] * 3 + [1.0]))
+    monkeypatch.setattr(solvax.separable, "jnp", _OtherOrders())
+    for sign in (1.0, -1.0):
+        flux, info = solve(sign * source)
+        assert bool(info.converged) and bool(jnp.all(jnp.isfinite(flux)))
+
+
+def _parallel_channel(n):
+    grid = Grid(uniform_faces(n, 0.0, 2.0), uniform_faces(n, 0.0, 2.0), uniform_faces(n, -1.0, 1.0))
+    problem = ChannelProblem(
+        grid,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        magnetic_field=(0.0, 0.0, 20.0),
+        forcing=(1.0, 0.0, 0.0),
+        dt=2e-3,
+    )
+    rest = zero_velocity(problem)
+    z = jnp.asarray(grid.centers[2])
+    return problem, (rest[0].replace_data(jnp.broadcast_to(1.0 - z**2, rest[0].data.shape)), *rest[1:])
+
+
+def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free():
+    """A Hartmann channel's u_x(z) has a round-off divergence only: no stage solves it (main took 14 a step)."""
+    problem, _ = _parallel_channel(32)
+    run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
+    assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def test_a_force_on_one_face_is_projected_however_small_its_source():
+    """A source confined to one face is not round-off, though its RMS over the grid is: the stage solves it.
+
+    A z-force of 1e-10 of the drive on one w face of a laminar 32^3 channel: skipped for its RMS alone (the rule
+    of d080980), the pressure stayed 0 and the face velocity was 61 % off; main and this rule give the same answer,
+    within 0.1 % and 3.5 % of the linear response, whose reference is the force of 1e-4.
+    """
+    problem, base = _parallel_channel(32)
+    viscous, face = problem.viscous_factorizations(), (16, 16, 16)
+
+    def response(amp):
+        pushed = jnp.zeros(base[2].data.shape).at[face].set(amp)
+        force = lambda t: (base[0].replace_data(0 * base[0].data), base[1], base[2].replace_data(pushed))  # noqa: E731
+        run = advance(problem, 10, base, viscous=viscous, force=force)
+        spread = jnp.max(run.pressure.data) - jnp.min(run.pressure.data)
+        return float(spread) / amp, float(run.velocity[2].data[face]) / amp
+
+    (pressure, velocity), (reference, expected) = response(1e-10), response(1e-4)
+    assert pressure == pytest.approx(reference, rel=0.02) and velocity == pytest.approx(expected, rel=0.05)
+
+
+def test_the_derivative_of_a_parallel_flow_step_is_that_of_its_raw_divergence():
+    """At a laminar state the primal source is round-off; its tangent is not, and the floor does not zero it.
+
+    Zeroed with the value, the one-step JVP was 1.4-4 times off against central differences (Euler and RK3).
+    """
+    problem, base = _parallel_channel(8)
+    rng = np.random.default_rng(3)
+    d, w = ([jnp.asarray(rng.standard_normal(u.data.shape)) for u in base] for _ in range(2))
+    for scheme, steps in ((EULER, 1), (RK3, 1), (RK3, 3)):
+        viscous = problem.viscous_factorizations(*(() if scheme is EULER else (scheme,)))
+        run = jax.jit(lambda v, s=scheme, n=steps, f=viscous: advance(problem, n, v, viscous=f, scheme=s))
+
+        def measure(data, run=run):
+            moved = run(tuple(u.replace_data(x) for u, x in zip(base, data))).velocity
+            return sum(jnp.sum(u.data * c) for u, c in zip(moved, w))
+
+        start = [u.data for u in base]
+        tangent = jax.jvp(measure, (start,), (d,))[1]
+        reverse = sum(jnp.sum(g * e) for g, e in zip(jax.grad(measure)(start), d))
+        h = 1e-5
+        central = (
+            measure([x + h * y for x, y in zip(start, d)]) - measure([x - h * y for x, y in zip(start, d)])
+        ) / (2 * h)
+        assert abs(float(tangent - central)) < 1e-8 * abs(float(central))
+        assert abs(float(reverse - central)) < 1e-8 * abs(float(central))
 
 
 def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it():
