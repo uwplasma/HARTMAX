@@ -574,13 +574,11 @@ def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it(
 
 @pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
 def test_a_divergence_near_round_off_is_kept_or_dropped_whole(x64):
-    """A uniform flow with two x faces moved by ``+-a``: the divergence is ``-a, 2a, -a`` (over ``dx``) in three cells
-    of each row, against the round-off threshold ``t = 16 eps |u| / dx``.
+    """Two x faces of a uniform flow moved by ``+-a`` give the divergence ``-a, 2a, -a`` over ``dx`` in each row.
 
-    Under ``t`` it is noise and the stage leaves the flow as it is. With ``a / dx = 0.75 t`` the stage dropped the
-    two ``-a`` cells and kept the ``2a`` one, a one-signed right-hand side for the singular pressure solve: 0.53-0.69 t
-    of divergence was left, and on JAX 0.7.2 a vortex run on a periodic box went NaN. The source is now
-    kept whole above ``t``, so the divergence is removed. The derivative in ``a`` is finite on both sides of ``t``.
+    Under the round-off level ``t = 16 eps |u| / dx`` it is dropped. At ``a / dx = 0.75 t`` the stage kept only the
+    ``2a`` cells, a one-signed right-hand side for the singular solve, and left 0.53-0.69 t of divergence (on JAX
+    0.7.2 a periodic vortex run went NaN); it is now solved whole. ``d/da`` is finite on both sides of ``t``.
     """
     from hartmax.core3d import _advance_momentum
 
@@ -603,11 +601,9 @@ def test_a_divergence_near_round_off_is_kept_or_dropped_whole(x64):
             a = jnp.asarray(share * threshold / cells, dtype)
             new, pressure = stage(a)
             left = float(jnp.max(jnp.abs(divergence(new).data))) / threshold
-            assert new[0].data.dtype == dtype
-            assert all(bool(jnp.all(jnp.isfinite(f.data))) for f in (*new, pressure))
+            assert new[0].data.dtype == dtype and all(jnp.isfinite(f.data).all() for f in (*new, pressure))
             assert left == pytest.approx(2 * share if share < 0.5 else 0.0, abs=1e-2), (share, left)
-            grad = jax.grad(lambda b: jnp.sum(stage(b)[0][0].data ** 2))(a)
-            assert bool(jnp.isfinite(grad)), share
+            assert bool(jnp.isfinite(jax.grad(lambda b: jnp.sum(stage(b)[0][0].data ** 2))(a))), share
 
 
 def _vortex(problem: ChannelProblem) -> tuple[Field, Field, Field]:
