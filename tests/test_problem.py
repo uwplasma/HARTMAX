@@ -351,6 +351,95 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
         hartmax.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
 
 
+@pytest.mark.parametrize("method", ["euler", "rk3"])
+def test_a_run_in_time_holds_its_flow_rate_at_every_step(method, tmp_path):
+    # It ran a flow_rate problem at the unit drive with no error: target 2.0, flux 0.95 after 50 Euler steps.
+    from hartmax.core3d import _flux
+
+    solver = Solver(method, dt=0.01, steps=1)
+    for problem in (  # a duct in a field; a channel without one, with advection
+        duct(5, 8, cells_in_layer=2, flow_rate=2.0),
+        channel(re=100.0, ha=0.0, cells=(2, 2, 8), lengths=(1.0, 1.0), advection="central"),
+    ):
+        two = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
+        one = hartmax.solve(problem, solver)
+        held = hartmax.solve(problem, solver, start=one.velocity)
+        for found in (two, one, held):
+            assert float(_flux(found.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-14)
+            assert float(found.flow_rate) == float(_flux(found.velocity[0]))
+            assert float(found.pressure_gradient) == float(found.history["pressure_gradient"][-1])
+        # A step affine in its drive is the step at the drive it reports: Euler, and RK3 without advection.
+        drive = (float(held.pressure_gradient), 0.0, 0.0)
+        driven = hartmax.solve(problem.replace(flow_rate=None, forcing=drive), solver, start=one.velocity)
+        gap = max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(held.velocity, driven.velocity))
+        assert gap < 1e-13 if method == "euler" or problem.advection == "off" else gap < 1e-6
+    # In chunks, bit for bit; under cfl; and differentiable in the flow rate.
+    problem = problem.replace(advection="off")
+    two = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
+    chunks = hartmax.solve(
+        problem, dataclasses.replace(solver, steps=2), hartmax.Output(str(tmp_path), every=1)
+    )
+    assert _same(two.fields, chunks.fields) and two.pressure_gradient == chunks.pressure_gradient
+    if method == "rk3":
+        controlled = hartmax.solve(problem, dataclasses.replace(solver, steps=2, cfl=0.5))
+        assert float(controlled.flow_rate) == pytest.approx(problem.flow_rate, rel=1e-14)
+
+    def run(q):
+        return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), solver).velocity[0].data)
+
+    central = (run(2.0 + 1e-5) - run(2.0 - 1e-5)) / 2e-5
+    assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-7)
+
+
+def test_a_heated_run_in_time_refuses_a_flow_rate():
+    heated = _heated_duct()[0]
+    with pytest.raises(NotImplementedError, match="holds no flow rate: give the forcing"):
+        hartmax.solve(heated.replace(forcing=(0.0, 0.0, 0.0), flow_rate=1.0), Solver(dt=2.0e-3, steps=2))
+
+
+def _solver_table():
+    """The option x run-kind table of docs/getting_started/problem.md, as ``{option: [used, ...]}``."""
+    text = (Path(__file__).resolve().parents[1] / "docs/getting_started/problem.md").read_text()
+    rows = [
+        line.split("|")[1:-1] for line in text.splitlines() if line.startswith("| `") and "| used" in line
+    ]
+    return {row[0].strip(" `"): [cell.strip() == "used" for cell in row[1:]] for row in rows}
+
+
+def test_every_solver_option_is_read_by_a_run_or_refused():
+    # A run in time ignored tol and the heat limits (advective_cfl_limit=1e-6 ran to the end); a steady solve ignored
+    # steps, checkpoint, history, the heat limits and magnetic_damping, all without a word.
+    from hartmax.solver import _READS
+
+    kinds = list(_READS)
+    assert _solver_table() == {
+        f.name: [f.name in _READS[k] for k in kinds] for f in dataclasses.fields(Solver)
+    }
+    new, _, heated = _heated_duct()
+    cases = {
+        "steady": (duct(5, 8, cells_in_layer=2), Solver("stokes")),
+        "projection": (duct(5, 8, cells_in_layer=2), Solver(dt=0.01, steps=2)),
+        "heated euler": (new, Solver(dt=2.0e-3, steps=2)),
+        "heated rk3": (new, Solver("rk3", dt=2.0e-3, steps=2)),
+        "ThermalProblem": (heated, Solver(dt=2.0e-3, steps=2)),
+        "Q2D": (q2d(shape=(8, 8)), Solver(dt=0.01, steps=2)),
+    }
+    assert list(cases) == kinds
+    changed = dict(steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
+                   buoyancy_courant_limit=1.0, divergence_tolerance=1e-8, magnetic_damping="explicit", cfl=0.5,
+                   statistics=True)  # fmt: skip
+    for kind, (problem, solver) in cases.items():
+        for name in sorted(set(changed) - _READS[kind]):
+            with pytest.raises(ValueError, match=f"a {kind} run does not read Solver.{name}:"):
+                hartmax.solve(problem, dataclasses.replace(solver, **{name: changed[name]}))
+    # A run in time without heat reads history now, as the stride of its diagnostics.
+    problem, solver = cases["projection"]
+    every, second = (
+        hartmax.solve(problem, dataclasses.replace(solver, steps=4, history=h)) for h in (None, 2)
+    )
+    assert _same(second.history, {name: series[1::2] for name, series in every.history.items()})
+
+
 def test_the_four_fields_are_pytrees_and_agree_on_a_uniform_field(tmp_path):
     base = duct(20, 32)
     reference = hartmax.solve(base).velocity[0].data
