@@ -1088,12 +1088,22 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
     :func:`~solvax.fast_diagonal_schur` (``("neumann", "dirichlet")``) preconditions the conjugate gradients
     on the exact Schur operator.
     """
-    inverse = tuple(
-        (lambda f, axis=axis: f / shifts[axis])
-        if viscous is None
-        else (lambda f, axis=axis: viscous[axis].solve(Field(f, velocity_offset(axis), grid)).data)
-        for axis in range(3)
-    )
+
+    def inverse_of(fft):
+        return tuple(
+            (lambda f, axis=axis: f / shifts[axis])
+            if viscous is None
+            else (
+                lambda f, axis=axis: viscous[axis].solve(Field(f, velocity_offset(axis), grid), fft=fft).data
+            )
+            for axis in range(3)
+        )
+
+    # On an accelerator the predictor transforms uniform periodic axes by FFT: a flow uniform along them stays
+    # exactly so and its divergence exactly zero, where the matrices left a ripple the Schur solve chased (12
+    # iterations a step from 96**3 in float64 on an A100). A CPU keeps the matrices: there the FFT predictor
+    # made a step from rest 25-70 % slower at 32**3 and 64**3.
+    inverse, predict = inverse_of(False), inverse_of(jax.default_backend() != "cpu")
 
     def gradient(pressure):
         return [
@@ -1149,7 +1159,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         )
         return found.x * jnp.where(ok, 1.0, jnp.nan), info
 
-    return inverse, gradient, constrained, jax.jit(solve, static_argnames="rtol")
+    return inverse, predict, gradient, constrained, jax.jit(solve, static_argnames="rtol")
 
 
 _kept = functools.lru_cache(maxsize=16)(_stage)
@@ -1208,7 +1218,7 @@ def _advance_momentum(
             dataclasses.replace(v, shift=shift, coefficient=coefficient) for v, shift in zip(viscous, shifts)
         )
     build = _kept if dynamic is None else _stage
-    inverse, gradient, constrained, solve = build(
+    inverse, predict, gradient, constrained, solve = build(
         grid, problem.conditions, scalar, shifts, coefficient, viscous
     )
     velocity_conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
@@ -1219,8 +1229,14 @@ def _advance_momentum(
     )
     # The zero-mean-current field leaves the mean of u_x undamped: implicitly too.
     if problem.open_circuit_axes:
-        undamped = _undamped_mean(inverse[0], implicit * dt * rates[0], velocity[0], velocity_conditions[0])
-        inverse = (undamped, *inverse[1:])
+        unit = predict[0](jnp.ones_like(velocity[0].data))
+        inverse, predict = (
+            (
+                _undamped_mean(i[0], unit, implicit * dt * rates[0], velocity[0], velocity_conditions[0]),
+                *i[1:],
+            )
+            for i in (inverse, predict)
+        )
     predicted, rate = [], []
     for axis, field in enumerate(velocity):
         force = body[axis].data + problem.forcing[axis]
@@ -1250,7 +1266,7 @@ def _advance_momentum(
             right = right.at[outlet].add(
                 -(explicit + previous) * dt * weight * outlet_pressure / problem.density
             )
-        predicted.append(inverse[axis](right))
+        predicted.append(predict[axis](right))
     predicted = constrained(predicted)
     source = -divergence(predicted).data
     # A divergence under the field's round-off is noise, and CG started on noise can break down.
@@ -1294,14 +1310,13 @@ def _face_mean(data, like: Field, condition: BoundaryCondition):
     )
 
 
-def _undamped_mean(inverse, rate, like: Field, condition: BoundaryCondition):
+def _undamped_mean(inverse, unit, rate, like: Field, condition: BoundaryCondition):
     """``H^-1`` of ``H = H_0 - rate P`` by Sherman-Morrison, ``P`` the x-face mean: a Hartmann channel's u_x stage.
 
     The mean is not damped (the uniform field of the zero-mean-current condition returns it), so it is taken
     out of the implicit damping as it is out of the explicit one; RK3 at ``dt sigma B^2`` of 40 grows without it.
-    ``D H^-1 G`` is unchanged: ``H_0^-1 1`` is uniform along x, where a gradient has zero mean.
+    ``D H^-1 G`` is unchanged: ``unit``, ``H_0^-1 1``, is uniform along x, where a gradient has zero mean.
     """
-    unit = inverse(jnp.ones_like(like.data))
     unit = unit.at[-1].set(unit[0]) if condition.is_periodic else unit
     gain = rate / (1.0 - rate * _face_mean(unit, like, condition))
     return lambda f: (w := inverse(f)) + gain * _face_mean(w, like, condition) * unit

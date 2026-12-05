@@ -434,6 +434,46 @@ def test_fast_diagonal_bases_are_orthonormal_parity_modes_of_a_symmetric_layer_m
         assert np.max(np.abs(np.abs(np.sum(vectors[::-1] * vectors, axis=0)) - 1.0)) < 1e-14
 
 
+@pytest.mark.parametrize("shape", [(16, 15, 6), (8, 32, 5)], ids=["odd", "even"])
+def test_uniform_periodic_axes_transform_by_fft_as_the_dense_basis_does(monkeypatch, shape):
+    """The real Fourier basis of equal periodic cells, by FFT or as a matrix, solves as ``eigh``'s does."""
+    from hartmax import poisson
+    from hartmax.poisson import fast_diagonal_helmholtz
+
+    faces = (
+        uniform_faces(shape[0], 0.0, 2.0),
+        uniform_faces(shape[1], 0.0, 1.0),
+        uniform_faces(shape[2], -1.0, 1.0),
+    )
+    grid, face = Grid(*faces), (0.0, CENTER, CENTER)
+    data = np.random.default_rng(5).normal(size=grid.offset_shape(face))
+    rhs = Field(jnp.asarray(data), face, grid)
+    fourier = fast_diagonal_helmholtz(grid, face, (WRAPPED, WRAPPED, WALL), coefficient=0.3)
+    monkeypatch.setattr(poisson, "uniform_periodic", lambda *_: False)
+    dense = fast_diagonal_helmholtz(grid, face, (WRAPPED, WRAPPED, WALL), coefficient=0.3)
+    assert fourier.fourier == (True, True, False) and dense.fourier == (False,) * 3
+    reference = dense.solve(rhs).data
+    for fft in (True, False):
+        assert _relative(fourier.solve(rhs, fft=fft).data, reference) < 1e-13
+
+
+def test_a_field_uniform_along_periodic_axes_stays_uniform_under_the_fft():
+    """By FFT a field varying only across the walls stays exactly uniform along the periodic axes."""
+    from hartmax.poisson import fast_diagonal_helmholtz
+
+    grid = Grid(uniform_faces(32, 0.0, 2.0), uniform_faces(16, 0.0, 2.0), uniform_faces(12, -1.0, 1.0))
+    face = (0.0, CENTER, CENTER)
+    profile = jnp.broadcast_to(jnp.cos(jnp.asarray(grid.centers[2])), grid.offset_shape(face))
+    factorization = fast_diagonal_helmholtz(grid, face, (WRAPPED, WRAPPED, WALL), coefficient=0.3)
+    ripples = []
+    for fft in (True, False):
+        interior = factorization.solve(Field(profile, face, grid), fft=fft).data[
+            :32
+        ]  # the duplicate face is the caller's
+        ripples.append(float(jnp.max(jnp.abs(interior - interior[:1, :1]))))
+    assert ripples[0] == 0.0 < ripples[1] < 1e-14
+
+
 def _relative(candidate, reference) -> float:
     return float(jnp.max(jnp.abs(candidate - reference)) / jnp.max(jnp.abs(reference)))
 
