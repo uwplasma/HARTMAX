@@ -70,8 +70,9 @@ a stretched mesh; ``"limited"`` adds the van Leer blend that keeps the thin side
 layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
-*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, the low-storage
-IMEX scheme of Spalart, Moser and Rogers with Crank-Nicolson viscous and damping terms:
+*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
+scheme: the explicit weights of Spalart, Moser and Rogers and an even Crank-Nicolson split of
+each stage for the viscous and damping terms, as in Rai and Moin and Verzicco and Orlandi:
 each stage is the constrained stage above with the weights of its :class:`Tableau`, so
 the rest state and the divergence constraint hold at every stage. Forward Euler with
 central transport is unstable at every Courant number; the RK3 stage map is stable to
@@ -196,6 +197,9 @@ _ADVECTION = ("off", "central", "limited")
 
 class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
+
+    :data:`RK3` takes their explicit weights and ``implicit = (explicit + carried) / 2``, the even
+    Crank-Nicolson split of Rai and Moin (1991), not their uneven implicit pair.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -
     implicit) L(u_old) + implicit L(u_new))``: ``R`` is transport and the force that is not damping,

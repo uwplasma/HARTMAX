@@ -44,10 +44,13 @@ Steady Stokes flow between plates has the exact profile $f(1-y^2)/(2\nu)$. The s
 (numerics-rk3)=
 ## The IMEX Runge-Kutta step
 
-`advance(problem, steps, viscous=problem.viscous_factorizations(RK3), scheme=RK3)` takes the low-storage scheme of
-Spalart, Moser and Rogers (1991). Each of its three stages is the constrained step above, with explicit weights
-$(8/15, 5/12, 3/4)$, carried weights $(0, -17/60, -5/12)$ and Crank-Nicolson weights $(4/15, 1/15, 1/6)$ for the
-damping and the viscous term. Transport and the rest of the Lorentz force are explicit, so each stage solves
+`advance(problem, steps, viscous=problem.viscous_factorizations(RK3), scheme=RK3)` takes a low-storage IMEX
+Runge-Kutta scheme. Each of its three stages is the constrained step above. The explicit weights
+$(8/15, 5/12, 3/4)$ and carried weights $(0, -17/60, -5/12)$ are those of Spalart, Moser and Rogers (1991). The
+damping and the viscous term take an even Crank-Nicolson split of each stage, $(4/15, 1/15, 1/6)$ on the old and on
+the new velocity, half the stage's total weight, as in Rai and Moin (1991) and Verzicco and Orlandi (1996).
+Spalart, Moser and Rogers split the implicit part unevenly, $(29/96, -3/40, 1/6)$ on the old velocity and
+$(37/160, 5/24, 1/6)$ on the new; that pair is also second order but is not the one used here. Transport and the rest of the Lorentz force are explicit, so each stage solves
 $H_k\mathbf u+c_k\,\Delta t\,G p/\rho=\mathbf b_k$, $D\mathbf u=0$ exactly. A gradient force at balance leaves the
 fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-stage tableau.
 
