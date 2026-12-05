@@ -1016,13 +1016,14 @@ def _wall_network(grid: Grid, c: tuple) -> tuple[np.ndarray, dict]:
 
 
 @pytest.mark.parametrize(
-    ("c", "tolerance"), [((0.01,) * 3, 1e-12), ((50.0,) * 3, 1e-12), ((50.0, 1e-3, 1.0), 5e-9)]
+    ("c", "tolerance"),
+    [((0.01,) * 3, 1e-12), ((50.0,) * 3, 1e-12), ((50.0, 1e-3, 1.0), 1e-12), ((1.0, 1e-6, 1.0), 1e-12)],
 )
 def test_thin_walls_on_all_six_faces_solve_the_wall_network_exactly(c, tolerance):
     """The fast solve against the network assembled link by link and solved densely, cells and sheets alike.
 
-    Equal ratios agree to round-off (measured 3e-14 and 2e-13); unequal ones lose digits with their contrast,
-    2.4e-9 at 5e4, which one float64 defect correction removes."""
+    Measured 3e-14, 2e-13, 1.1e-13 and 1.6e-14. Unequal ratios take one float64 defect correction by default:
+    without it the edge gain's capacitance left 2.4e-9 at a contrast of 5e4."""
     problem = _box(c)
     grid, volumes = problem.grid, problem.grid.cell_volumes()
     source = _mean_free(problem, 5)
@@ -1068,7 +1069,7 @@ def test_thin_wall_second_derivatives_agree_in_every_mode_with_differences_of_th
     for c in (0.01, 50.0):
         modes = [hessian(c) for hessian in hessians]
         difference = (gradient(1.001 * c) - gradient(0.999 * c)) / (0.002 * c)
-        # Measured: modes within 7e-12 of each other, the differences within 2e-6 (their own truncation).
+        # Measured: modes within 6e-11 of each other, the differences within 2e-6 (their own truncation).
         np.testing.assert_allclose(modes[1:], modes[0], rtol=1e-10)
         assert float(modes[0]) == pytest.approx(float(difference), rel=1e-5)
 
@@ -1092,6 +1093,25 @@ def test_a_closed_box_keeps_its_charge_operator_symmetric_and_solves_in_float64_
         factorization._solve_data(data.astype(jnp.float32))
     with pytest.raises(ValueError, match="float64"):
         dataclasses.replace(factorization, precision="mixed")._solve_data(data)
+
+
+@pytest.mark.parametrize("cells", [(2, 2, 2), (2, 3, 5), (3, 2, 4), (5, 4, 3), (3, 5, 2), (7, 3, 3)])
+def test_a_closed_box_annihilates_constants_and_refuses_one_cell_along_an_axis(cells):
+    """Every row of the charge operator sums to zero on small odd meshes, unequal ratios; one cell is refused."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.3) for n in cells])
+    factorization = fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, (0.7, 2.0, 0.3))
+    shape = tuple(len(weight) for weight in factorization.weights)
+    size = int(np.prod(shape))
+    columns = np.asarray(jax.vmap(factorization._apply)(jnp.eye(size).reshape(size, *shape))).reshape(
+        size, size
+    )
+    assert np.max(np.abs(columns.sum(axis=0))) < 1e-14 * np.max(np.abs(columns))
+    for axis in range(3):
+        thin = Grid(*(uniform_faces(1, -0.5, 0.5) if k == axis else grid.faces[k] for k in range(3)))
+        with pytest.raises(ValueError, match="two cells"):
+            fast_diagonal_thin_wall_poisson(thin, (WALL,) * 3, (0.7, 2.0, 0.3))
 
 
 def test_thin_walls_on_all_six_faces_converge_at_second_order_on_cells_sheets_and_edges():

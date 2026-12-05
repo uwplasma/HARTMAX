@@ -1042,7 +1042,7 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         if len(self._edges()) == 3:
             if solution.dtype != jnp.float64:
                 raise ValueError(
-                    "thin walls on three axes solve in float64: the edge correction's conditioning grows as c/h"
+                    "thin walls on three axes solve in float64: the edge gain's capacitance loses more digits than float32 has"
                 )
             gain = host_array(self, _thin_wall_entry, "corner_gain", None, dtype=solution.dtype)
             return solution + self._direct(_edge_scatter(gain @ _edge_gather(solution), solution), single)
@@ -1206,7 +1206,14 @@ def fast_diagonal_thin_wall_poisson(
         fractions=tuple(fractions) if resolved else None,
     )
     if len(conducting) == 3:
-        factorization = replace(factorization, corner_gain=_edge_gain(factorization))
+        if min(grid.shape) < 2:
+            raise ValueError("a box walled on all three axes needs two cells or more along each")
+        # The edge gain's capacitance loses digits between unequal ratios (2e-6 at 1e3, 1e-3, 1 on 16^3): one
+        # float64 defect correction restores them (3e-11); equal ratios need none.
+        unequal = is_traced(conductance) or len({float(value) for value in conductance}) > 1
+        factorization = replace(
+            factorization, corner_gain=_edge_gain(factorization), corrections=int(unequal)
+        )
     if len(resolved) == 2:
         if is_traced(layers):
             raise NotImplementedError(
@@ -1368,10 +1375,15 @@ def _edge_green(factorization, unit, like):
     A loop, not ``lax.map``: JAX 0.7 cannot evaluate a scan's buffers eagerly, as the host build does. A block
     holds up to 64 solves and ``2^28`` unknowns in all, so the peak is one block's (24.6 GiB was 64 at 192^3).
     """
-    size = int(np.clip(2**28 // like.size, 1, 64))
-    blocks = (_edge_block(factorization, unit[k : k + size], like) for k in range(0, unit.shape[0], size))
-    if is_traced(factorization.operators):
-        return jnp.concatenate(list(blocks))
+    size, count = int(np.clip(2**28 // like.size, 1, 64)), unit.shape[0]
+    if is_traced(factorization.operators):  # in a program the blocks run in sequence only as a scan
+        columns = jnp.concatenate([unit, jnp.zeros(((-count) % size, count), unit.dtype)]).reshape(
+            -1, size, count
+        )
+        return jax.lax.map(lambda block: _edge_block(factorization, block, like), columns).reshape(-1, count)[
+            :count
+        ]
+    blocks = (_edge_block(factorization, unit[k : k + size], like) for k in range(0, count, size))
     return jnp.asarray(np.concatenate([np.asarray(block) for block in blocks]))
 
 

@@ -314,8 +314,12 @@ in float64 on one A100 per run.
   insulating walls (and 0.02 % at $c_w=0.01$), but 0.18, 0.26 and 0.24 % below it at $c_w$ = 0.1, 1 and 50;
   extrapolated, HARTMAX is above phi-PICT by 0.12–0.17 % on those rows. The sign changes once the walls carry
   current, which mesh spread does not explain. The two codes treat the wall differently where two walls meet
-  (here a thin sheet whose edges join two sheets in series and conduct nothing along themselves); that is a
-  candidate, not a finding.
+  (here a thin sheet whose edges join two sheets in series and conduct nothing along themselves).
+- **The edges do not explain it.** Replacing the edge treatment by the plain Kronecker sum, the opposite extreme
+  in which every edge is a wire of conductance $c^2$, moves the steady Nu ($t=62.5$) by −0.95 % (16³) and −0.94 %
+  (32³) at $c_w=1$, but by only −0.04 % on both meshes at $c_w=50$. No edge model between the two can produce the
+  +0.24 % at $c_w=50$. HARTMAX's own offset from phi-PICT at $c_w=50$ falls with refinement, +0.48, +0.30, +0.24,
+  +0.20 % on 32³ to 96³, to +0.16 % extrapolated; no other candidate was tested.
 - **Cost.** The step costs the same as with insulating walls (30.2, 29.3, 32.1 and 33.3 ms on 96³ against 30.1).
   Building the factorization adds the setup measured in
   [thin and resolved conducting walls](../physics/numerics/grid.md).
