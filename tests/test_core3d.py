@@ -572,6 +572,40 @@ def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it(
     assert all(float(jnp.max(jnp.abs(field.data))) == 0.0 for field in (*quiet[0], quiet[1]))
 
 
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_a_divergence_near_round_off_is_kept_or_dropped_whole(x64):
+    """Two x faces of a uniform flow moved by ``+-a`` give the divergence ``-a, 2a, -a`` over ``dx`` in each row.
+
+    Under the round-off level ``t = 16 eps |u| / dx`` it is dropped. At ``a / dx = 0.75 t`` the stage kept only the
+    ``2a`` cells, a one-signed right-hand side for the singular solve, and left 0.53-0.69 t of divergence (on JAX
+    0.7.2 a periodic vortex run went NaN); it is now solved whole. ``d/da`` is finite on both sides of ``t``.
+    """
+    from hartmax.core3d import _advance_momentum
+
+    # The stage and its factors are cached by grid, not by precision: a grid per precision.
+    cells = 8 if x64 else 16
+    grid = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
+    with jax.enable_x64(x64) if hasattr(jax, "enable_x64") else jax.experimental.enable_x64(x64):
+        problem = ChannelProblem(grid=grid, conditions=(PERIODIC_X,) * 3, viscosity=1e-30, dt=0.01)
+        rest = zero_velocity(problem)
+        dtype = rest[0].data.dtype
+        threshold = 16 * float(jnp.finfo(dtype).eps) * cells
+
+        @jax.jit
+        def stage(a):
+            u = jnp.ones_like(rest[0].data).at[2].add(a).at[1].add(-a)
+            new, pressure, *_ = _advance_momentum((rest[0].replace_data(u), *rest[1:]), rest, problem)
+            return new, pressure
+
+        for share in (0.25, 0.75, 100.0):
+            a = jnp.asarray(share * threshold / cells, dtype)
+            new, pressure = stage(a)
+            left = float(jnp.max(jnp.abs(divergence(new).data))) / threshold
+            assert new[0].data.dtype == dtype and all(jnp.isfinite(f.data).all() for f in (*new, pressure))
+            assert left == pytest.approx(2 * share if share < 0.5 else 0.0, abs=1e-2), (share, left)
+            assert bool(jnp.isfinite(jax.grad(lambda b: jnp.sum(stage(b)[0][0].data ** 2))(a))), share
+
+
 def _vortex(problem: ChannelProblem) -> tuple[Field, Field, Field]:
     """The divergence-free vortex ``psi = sin x sin 2y``, exact on the staggered grid through its corner values."""
     xf, yf = (np.asarray(faces) for faces in problem.grid.faces[:2])
