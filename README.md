@@ -77,10 +77,15 @@ velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8, dtype=jnp.float64
 Members may differ in their start, heat source, Q2D state and coefficients, and the strength of a uniform field;
 members that differ in mesh or material, or in the drive of a run in time, are refused. The answers match a loop over
 `hartmax.solve` to round-off, and `jax.grad` passes through. Define `run` once, outside any loop: its compiled
-program is kept while it lives. The options, with the
+program is kept while it lives and while what it reads is unchanged. `base` and `solver` above are read from
+globals; reassigning either, or changing an attribute of an object `run` reads, traces again on the next call,
+where `jax.jit` of the same function would return the old answer. An array changed in place is not seen. The options,
+with the
 [measurements](https://hartmax.readthedocs.io/en/latest/how_to/parallel.html):
 
-- **One device:** `devices=1`, a plain `jax.vmap`. Small members fill a device better together.
+- **One device:** `devices=1`, a plain `jax.vmap`. Small members fill a device better together. Every member is mapped
+  at once, so `chunk=k` bounds the memory to `k` members at a time: 16 members of a 48³ float64 channel peaked at
+  2.4 GB on one CPU, 1.5 GB with `chunk=4` and 0.8 GB with `chunk=1`, for 1.2× and 1.8× the time.
 - **The devices of one node, the default:** one process. On four A100-40GB cards a 16-member sweep of a Stokes-limit
   channel at 64³ in float64 runs at 0.98 of four times one card's speed.
 - **Several nodes:** one process per node, each running its share of the members on its own cards, launched by

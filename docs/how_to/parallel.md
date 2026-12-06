@@ -45,6 +45,15 @@ the rest; an 8³ sweep of three problems took 1.4 s and then 0.00 s per call on 
 outside any loop: a new function, a fresh `lambda` included, compiles again, and is released with its closure when
 it is dropped.
 
+A kept program is reused only while what `run` reads is unchanged. On each call HARTMAX compares the globals `run`
+names, its closure cells and defaults, through the functions and methods it reaches and the instance attributes of
+the objects it reads: numbers, strings and pytree structures by value, other objects by identity. Reassigning `base`
+or `solver` above, or an attribute of an object `run` reads, traces again on the next call. `jax.jit` keeps its first
+trace in the same case: with `scale = 2.0` and `run = lambda x: x * scale`, `jax.jit(jax.vmap(run))` still returns
+`[0, 2, 4]` for `arange(3)` after `scale = 5.0`, and `hartmax.ensemble(run, arange(3))` returns `[0, 5, 10]`. Not
+followed: an array changed in place, a class attribute, and a method reached through an attribute. The comparison
+cost 23 µs per call for the sweep's `run` above on a laptop CPU.
+
 - **What may differ.** The start of a run in time, its heat source and initial temperature, the state and
   coefficients of a Q2D run, the strength of a `Uniform` field in a run in time or a steady duct, and the conductance
   of a steady periodic duct's wall declared `Wall(c, conducting=True)`. The strength is an argument of the compiled
@@ -60,9 +69,12 @@ it is dropped.
   bound takes no step and returns NaN fields with `finite` false at every step, while the others run. Its statistics
   sums stay zero (the statistics it reports are NaN, over no time) and its gradient is 0, not NaN.
 - **Devices.** `devices=None` takes every local device, `devices=n` the first `n` (more than the process has raises),
-  and a list those devices. A member count that does not divide them is padded with copies of the last member, which
-  run and are dropped. One device is a plain `jax.vmap` with no sharding, and its results stay on the default device
-  unless another one was chosen. `chunk=k` maps `k` members at a time on each device, to bound memory.
+  and a list those devices or their local indices (`[0, 1]`). Members already on other devices, such as an earlier
+  ensemble's output or part of it, are moved onto these. A member count that does not divide them is padded with
+  copies of the last member, which run and are dropped. One device is a plain `jax.vmap` with no sharding, and its
+  results stay on the default device unless another one was chosen. `chunk=k` maps `k` members at a time on each
+  device, to bound memory: 16 members of a 48³ float64 channel (RK3, 10 steps) peaked at 2.4 GB on one Xeon W-2295
+  CPU, 1.5 GB with `chunk=4` and 0.8 GB with `chunk=1`, taking 17.5, 20.9 and 31.7 s.
 - **Members are independent.** A member that ends non-finite is reported in its own history (`finite`) and leaves the
   others unchanged; it did not slow the batch (0.837 s against 0.831 s for 16 members on four cards, limited
   transport).

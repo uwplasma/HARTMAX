@@ -27,6 +27,7 @@ import dataclasses
 import functools
 import hashlib
 import os
+import types
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -788,10 +789,15 @@ def ensemble(
     (problems, start velocities), of which only the leaves that differ are mapped. Build them in the solver's dtype.
     ``run`` returns arrays (a pytree of them); the result holds them along axis 0, in the members' order. The
     compiled program is kept while ``run`` lives, per form, chunk and devices, so define ``run`` once, outside a loop:
-    a new function compiles again. ``devices`` is every local device (``None``), the first ``n`` of them or a list; a
-    member count that does not divide them is padded with copies of the last member, evaluated and dropped, and one
-    device is a plain :func:`jax.vmap`. ``chunk`` bounds the members mapped at once on a device, as
-    :func:`solvax.chunk_map`. Members are independent: one that ends non-finite is that member's result alone. They
+    a new function compiles again. It is kept while what ``run`` reads is unchanged: the globals it names, its
+    closure cells and defaults, through the functions and methods it reaches and the instance attributes of the
+    objects it reads, are compared on each call (numbers, strings and pytree structures by value, other objects by
+    identity), and a change traces again, where :func:`jax.jit` would keep the first trace. An array changed in place,
+    a class attribute and a method reached through an attribute are not followed. ``devices`` is every local device
+    (``None``), the first ``n`` of them, or a list of devices or local indices; members on other devices are moved
+    onto them; a member count that does not divide them is padded with copies of the last member, evaluated and
+    dropped, and one device is a plain :func:`jax.vmap`. ``chunk`` bounds the members mapped at once on a device, as
+    :func:`solvax.chunk_map`, and with them the memory. Members are independent: one that ends non-finite is that member's result alone. They
     may differ in a start, a heat source or initial temperature, a Q2D state or coefficient, the strength of a
     :class:`~hartmax.fields.Uniform` field in a run in time or a steady duct, and a steady periodic duct's
     ``Wall(c, conducting=True)``; what the kernels build on the host is refused. A mapped strength past an explicit
@@ -803,9 +809,10 @@ def ensemble(
     integral = isinstance(devices, int | np.integer) and not isinstance(devices, bool)
     if not (devices is None or integral and 0 < devices <= len(local) or isinstance(devices, list | tuple)):
         raise ValueError(f"devices is None, a count 1 to {len(local)} or a list of devices, got {devices!r}")
-    pool = local[: int(devices)] if integral else local if devices is None else list(devices)
-    if not pool or len(set(pool)) < len(pool):
-        raise ValueError("devices lists at least one device, each once")
+    index = lambda d: local[d] if isinstance(d, int | np.integer) and 0 <= d < len(local) else d  # noqa: E731
+    pool = local[: int(devices)] if integral else local if devices is None else [index(d) for d in devices]
+    if not pool or len(set(pool)) < len(pool) or not all(isinstance(d, jax.Device) for d in pool):
+        raise ValueError("devices lists at least one local device or its index, each once")
     if chunk is not None and (isinstance(chunk, bool) or not isinstance(chunk, int) or chunk < 1):
         raise ValueError(f"chunk is None or a positive count of members, got {chunk!r}")
     leaves = [members] if isinstance(members, list) else jax.tree.leaves(members)
@@ -849,6 +856,64 @@ def _digest(leaves) -> bytes | None:
     return found.digest()
 
 
+def _reads(run: Callable) -> list:
+    """What ``run`` reads besides its argument: the globals it names, its closure cells and defaults, each a pytree's
+    structure and leaves, through the functions and methods it reaches and the attributes of the objects it reads."""
+    found, seen, stack = [], set(), [run]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, types.MethodType):
+            stack += [[item.__self__], item.__func__]
+        elif isinstance(item, types.FunctionType) and id(item) not in seen:
+            seen.add(id(item))
+            codes, names = [item.__code__], set()
+            while codes:  # with the lambdas and comprehensions inside it
+                code = codes.pop()
+                names.update(code.co_names)
+                codes += [c for c in code.co_consts if isinstance(c, types.CodeType)]
+            cells = [c.cell_contents for c in item.__closure__ or () if c != _EMPTY]
+            reads = [item.__globals__[n] for n in sorted(names) if n in item.__globals__]
+            stack.append([*reads, *cells, *(item.__defaults__ or ()), *(item.__kwdefaults__ or {}).values()])
+        elif not isinstance(item, types.FunctionType):
+            try:
+                leaves, treedef = jax.tree.flatten(item)
+            except TypeError:  # a dict whose keys do not sort
+                leaves, treedef = [item], None
+            found += [treedef, *leaves]
+            for leaf in leaves:
+                if isinstance(leaf, types.FunctionType | types.MethodType):
+                    stack.append(leaf)
+                elif _attributes(leaf) and id(leaf) not in seen:
+                    seen.add(id(leaf))
+                    stack.append(dict(vars(leaf)))
+    return found
+
+
+def _attributes(leaf) -> bool:
+    return not isinstance(leaf, types.ModuleType | type) and isinstance(getattr(leaf, "__dict__", None), dict)
+
+
+def _unchanged(kept: list, reads: list) -> bool:
+    """Whether ``reads`` are ``kept``: values (numbers, strings, structures) equal, other objects the same object."""
+    return len(kept) == len(reads) and all(
+        type(k) is type(r) and k == r
+        if isinstance(r, _VALUES)
+        else (k() if isinstance(k, weakref.ref) else k) is r
+        for k, r in zip(kept, reads, strict=True)
+    )
+
+
+def _kept(item):
+    if isinstance(item, _VALUES):
+        return item
+    try:
+        return weakref.ref(item)  # an object is compared by identity; a weak reference keeps none alive
+    except TypeError:
+        return item
+
+
+_VALUES = (bool, int, float, complex, str, bytes, type(None), np.generic, jax.tree_util.PyTreeDef)
+_EMPTY = types.CellType()  # an empty cell compares unequal to a full one without comparing contents
 _PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
@@ -856,7 +921,7 @@ def _mapped(run: Callable, form, chunk: int | None, devices: tuple, member: Call
     """``run`` (through ``member`` for a list) mapped over axis 0 on ``devices`` and compiled.
 
     Kept while ``run`` lives (a bound method, new on each access: its instance), reached only through a weak
-    reference; ``form`` None is not kept.
+    reference, and while what it reads (:func:`_reads`) is unchanged; ``form`` None is not kept.
     """
     method = getattr(run, "__func__", None)
     try:
@@ -865,13 +930,23 @@ def _mapped(run: Callable, form, chunk: int | None, devices: tuple, member: Call
     except TypeError:  # not weakly referable (a builtin): compiled on every call
         programs, ref, form, member = {}, lambda: run, None, member or (lambda call, x: call(x))
     key, keep = (method, form, chunk, devices), form is not None or member is None
-    if key not in programs or not keep:
+    reads = _reads(run) if keep else []
+    if not keep or key not in programs or not _unchanged(programs[key][0], reads):
         local = (lambda x: ref()(x)) if member is None else functools.partial(member, lambda p: ref()(p))
         mesh = jax.sharding.Mesh(np.asarray(devices), ("members",)) if len(devices) > 1 else None
         mapped = jax.jit(functools.partial(solvax.chunk_map, local, chunk_size=chunk, mesh=mesh))
-        if mesh is None and devices[0] != jax.local_devices()[0]:
-            mapped = functools.partial(lambda f, members: f(jax.device_put(members, devices[0])), mapped)
+        if mesh is not None or devices[0] != jax.local_devices()[0]:  # members placed elsewhere are moved
+            mapped = functools.partial(_placed, mapped, mesh, devices)
         if not keep:
             return mapped
-        programs[key] = mapped
-    return programs[key]
+        programs[key] = ([_kept(item) for item in reads], mapped)
+    return programs[key][1]
+
+
+def _placed(mapped: Callable, mesh, devices: tuple, members):
+    """``mapped`` of ``members`` put on ``devices``: split along axis 0 when they divide it, else on each."""
+    if mesh is None:
+        return mapped(jax.device_put(members, devices[0]))
+    split = len(jax.tree.leaves(members)[0]) % len(devices) == 0
+    sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("members" if split else None))
+    return mapped(jax.device_put(members, sharding))

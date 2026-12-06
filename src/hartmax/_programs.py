@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import os
 import pickle
+import threading
 from pathlib import Path
 
 import jax
@@ -70,6 +71,29 @@ def _constants_as_constvars():
 
 _EXECUTABLES: collections.OrderedDict = collections.OrderedDict()
 _MAX_EXECUTABLES = 64
+_CACHE_SWAP = threading.Lock()
+
+
+def _compile_uncached(lowered):
+    """``lowered.compile()`` with JAX's persistent compilation cache suspended for this compile alone.
+
+    An executable read back from that cache serializes without its fused kernels (``Function ..._fusion not found``
+    in the process that loads it; jaxlib 0.6.2 and 0.10.2 alike), and a later compile in this process returns that
+    one, so a program that may be stored across processes is compiled with the cache off. JAX decides at a process's
+    first compile whether its cache is used, and its ``enable_compilation_cache`` switch acts only on that decision:
+    the decision is taken as configured and suspended here. ``is_cache_used`` and ``_cache_used`` are as read in JAX
+    0.7.2 to 0.12.1; in a JAX without them these lines are inert. The lock keeps two threads' save and restore from
+    interleaving, which would leave the cache off for the rest of the process.
+    """
+    from jax._src import compilation_cache as cache
+
+    with _CACHE_SWAP:
+        getattr(cache, "is_cache_used", lambda client: None)(jax.devices()[0].client)
+        used, cache._cache_used = getattr(cache, "_cache_used", None), False
+        try:
+            return lowered.compile()
+        finally:
+            cache._cache_used = used
 
 
 def shape_program(function, *arguments):
@@ -349,22 +373,7 @@ class ShapeProgram:
         lowered = staged.lower()
         # Equal for every problem of the shape; a problem's value in the program would change it.
         self.fingerprint = hashlib.sha256(lowered.as_text().encode()).hexdigest()
-        # An executable read back from JAX's persistent cache serializes without its fused kernels
-        # (``Function ..._fusion not found`` in the process that loads it; jaxlib 0.6.2 and 0.10.2
-        # alike), and a later compile in this process returns that one. One that may be stored
-        # across processes is therefore compiled with that cache off.
-        # JAX decides at a process's first compile whether its cache is used, and then uses it for every compile;
-        # its ``enable_compilation_cache`` switch acts only on that first decision. So the decision is taken as
-        # configured, and suspended for this compile alone. ``is_cache_used`` and ``_cache_used`` are as read in JAX
-        # 0.7.2 to 0.12.1; in a JAX without them these lines are inert and the cache is left as it is.
-        from jax._src import compilation_cache as cache
-
-        getattr(cache, "is_cache_used", lambda client: None)(jax.devices()[0].client)
-        used, cache._cache_used = getattr(cache, "_cache_used", None), False
-        try:
-            self.executable = lowered.compile()
-        finally:
-            cache._cache_used = used
+        self.executable = _compile_uncached(lowered)
         self._first = (problem, values)
 
     def bind(self, problem):

@@ -6,8 +6,10 @@ kernel run it dispatches to, bit for bit. The derivative tests differentiate the
 remainders, central differences and the JVP/VJP pairing.
 """
 
+import contextlib
 import dataclasses
 import inspect
+import itertools
 import os
 import subprocess
 import sys
@@ -975,12 +977,13 @@ def test_what_an_ensemble_cannot_take_is_refused():
             hartmax.ensemble(_velocity, empty)
     with pytest.raises(ValueError, match="mix shapes"):
         hartmax.ensemble(lambda x: x, [jnp.ones(2), jnp.ones(3)])
-    for name, value in [("devices", d) for d in (2, True, [], 2.0, "cpu")] + [
+    for name, value in [("devices", d) for d in (2, True, [], 2.0, "cpu", [1])] + [
         ("chunk", c) for c in (0, -1, 1.5)
     ]:
         with pytest.raises(ValueError, match=name):
             hartmax.ensemble(lambda x: x, jnp.ones(2), **{name: value})
-    assert np.asarray(hartmax.ensemble(lambda x: x, jnp.ones(2), devices=np.int64(1))).shape == (2,)
+    for devices in (np.int64(1), [0]):  # a count of any integer type; a list of devices or local indices
+        assert np.asarray(hartmax.ensemble(lambda x: x, jnp.ones(2), devices=devices)).shape == (2,)
     with pytest.raises(ValueError, match="each once"):
         hartmax.ensemble(lambda x: x, jnp.ones(2), devices=jax.local_devices() * 2)
 
@@ -991,10 +994,10 @@ def test_an_ensemble_program_is_kept_while_its_function_lives():
     import gc
     import weakref
 
-    traces = []
+    traces = itertools.count()  # one object: counting does not change what ``run`` reads
 
     def run(p):
-        traces.append(1)
+        next(traces)
         return hartmax.solve(p, _RUN).velocity[0].data
 
     product = lambda m: m[0] * m[1]  # noqa: E731
@@ -1003,17 +1006,17 @@ def test_an_ensemble_program_is_kept_while_its_function_lives():
     for _ in range(2):
         hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (1.0, 2.0)])
         hartmax.ensemble(product, [(a, 2.0) for a in starts])
-    assert len(traces) == 1
+    assert next(traces) == 1
 
     class Model:
         def run(self, m):
-            traces.append(1)
+            next(traces)
             return m["a"] * m["b"][0]
 
     model = Model()
     for _ in range(3):
         hartmax.ensemble(model.run, {"a": jnp.ones(2), "b": jnp.ones((2, 2))})
-    assert len(traces) == 2
+    assert next(traces) == 3
     hartmax.enable_x64()
     for constant in (2.0, np.float64(2.0)):  # weak, then strong: the result dtype is the serial call's
         members = [(jnp.ones(2, jnp.float32), constant)] * 2
@@ -1025,6 +1028,35 @@ def test_an_ensemble_program_is_kept_while_its_function_lives():
     del scaled, starts
     gc.collect()
     assert all(a() is None for a in alive)
+
+
+def test_a_kept_program_follows_what_its_function_reads():
+    """What ``run`` reads is compared on each call, so a changed global, closure cell or instance attribute traces
+    again rather than returning the first call's answer (``jax.jit`` of the same function returns the stale one)."""
+    global _SCALE
+    _SCALE = 2.0
+    read = lambda x: x * _SCALE  # noqa: E731
+    assert np.asarray(hartmax.ensemble(read, jnp.arange(3.0))).tolist() == [0.0, 2.0, 4.0]
+    _SCALE = 5.0
+    assert np.asarray(hartmax.ensemble(read, jnp.arange(3.0))).tolist() == [0.0, 5.0, 10.0]
+
+    class Model:
+        def __init__(self):
+            self.scale, self.offsets = 2.0, {"a": 1.0}
+
+        def run(self, x, solver):
+            return x * self.scale + self.offsets["a"] + solver.dt
+
+    model, cell = Model(), [_RUN]
+    call = lambda x: model.run(x, cell[0])  # noqa: E731
+    found = lambda: float(hartmax.ensemble(call, jnp.ones(2))[0])  # noqa: E731
+    first = found()
+    model.scale = 3.0
+    assert found() == first + 1.0
+    model.offsets["a"] = 2.0
+    assert found() == first + 2.0
+    cell[0] = dataclasses.replace(_RUN, dt=0.02)
+    assert found() == pytest.approx(first + 2.01)
 
 
 def test_forward_mode_through_an_ensemble_meets_reverse_mode():
@@ -1058,7 +1090,8 @@ def test_an_explicit_lorentz_force_is_checked_at_each_member_s_field():
 
 def test_an_ensemble_over_four_devices_is_the_one_device_ensemble():
     """Four CPU devices, forced in a child process before JAX starts: five members (padded to eight), two devices,
-    chunks of one, and the gradient through the sharded map all give the one-device answer to round-off."""
+    chunks of one, and the gradient through the sharded map all give the one-device answer to round-off; members on
+    other devices (an ensemble's output, part of it, members on device 1) are moved onto the mesh."""
     code = """
 import json, jax, jax.numpy as jnp, numpy as np, hartmax
 from hartmax import Problem, Solver
@@ -1077,6 +1110,10 @@ grad = [jax.grad(lambda s: jnp.sum(hartmax.ensemble(run, s * b, devices=d) ** 2)
 print(json.dumps({"devices": jax.device_count(), "grad": [float(g) for g in grad],
     **{k: float(np.max(np.abs(np.asarray(v) - one))) for k, v in found.items()},
     "spread": len(found["four"].sharding.device_set)}))
+x = hartmax.ensemble(lambda v: 2 * v, jnp.arange(6.0))  # members on other devices are moved, not refused
+placed = [x[:3], x, jax.device_put(jnp.arange(6.0), jax.local_devices()[1])]
+for members, devices in zip(placed, (None, 2, None)):
+    assert np.array_equal(hartmax.ensemble(lambda v: 2 * v, members, devices=devices), 2 * np.asarray(members))
 """
     env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0"}
     # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
@@ -1115,6 +1152,43 @@ def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
     for scale in (3.0, jnp.asarray(3.0)):
         found = jax.jit(lambda s: held(kernel(1.0), field_scale=s).velocity)(scale)
         assert _worst(found, held(kernel(3.0)).velocity) < 1e-12
+
+
+def test_two_threads_compiling_probes_leave_the_compilation_cache_as_it_was():
+    """Each probe compile saves JAX's cache decision, suspends it and restores it; two threads whose compiles overlap,
+    the second finishing last, would restore the suspended value without the lock that keeps them apart."""
+    import threading
+    import time
+
+    from jax._src import compilation_cache
+
+    from hartmax._programs import _compile_uncached
+
+    meet = threading.Barrier(2, timeout=0.5)
+
+    class Lowered:
+        def __init__(self, delay):
+            self.delay = delay
+
+        def compile(self):
+            with contextlib.suppress(
+                threading.BrokenBarrierError
+            ):  # with the lock, the other thread waits outside
+                meet.wait()
+            time.sleep(self.delay)
+
+    before = compilation_cache._cache_used
+    compilation_cache._cache_used = True
+    try:
+        threads = [threading.Thread(target=_compile_uncached, args=(Lowered(d),)) for d in (0.0, 0.2)]
+        for thread in threads:
+            thread.start()
+            time.sleep(0.05)
+        for thread in threads:
+            thread.join()
+        assert compilation_cache._cache_used is True
+    finally:
+        compilation_cache._cache_used = before
 
 
 def test_a_stencil_probe_compiled_first_leaves_the_compilation_cache_on(tmp_path):
