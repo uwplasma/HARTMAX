@@ -96,7 +96,8 @@ __all__ = [
 # How a march ended: at a steady residual under the tolerance, stalled above it, or with no steady state.
 CONVERGED, STAGNATED, UNSTEADY = 0, 1, 2
 # A varying field gives every cell the largest damping rate in the implicit part and leaves the rest of its
-# own, up to that rate, to the explicit part: the march is stable to ``dt rate`` of 6 and not at 7 (Ha 100, Re 20).
+# own, up to that rate, to the explicit part: the march is stable to ``dt rate`` of 23 and not at 24 (Ha 20, Re 1;
+# Ha 100 holds 20), against 6.5 and 7 under the even split. ``auto`` and ``_MARCH_RATIO`` were timed at 4.
 _DAMPING_COURANT = 4.0
 _MARCH_RATIO = 4.0  # ``auto`` marches up to this ratio of the Courant step to the damping step
 
