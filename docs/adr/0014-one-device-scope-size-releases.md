@@ -69,6 +69,14 @@ whole suite on Linux (the Ubuntu `compatibility` matrix of `ci.yml`, Python
 regression jobs); a draft defers it as it defers the other numerical jobs. A
 scheduled lane tests the newest JAX (#370).
 
+**DR7. Platform floor.** HARTMAX supports Python 3.11 to 3.13 and JAX 0.7.2
+or newer. Python 3.10 is out: SOLVAX and current JAX need 3.11. JAX 0.6.2 is
+out because its CUDA build crashes on the thermal step (#305); 0.7.2 is the
+oldest release that passes the whole suite. CI tests the floor (Python 3.11,
+JAX 0.7.2) in the `compatibility` matrix and the newest JAX (Python 3.13,
+unpinned) in the `newest-jax` job, which runs the physics and API shards, so a
+break from either side shows on the pull request that causes it.
+
 Consequences:
 
 - Step 2.4b and the G5b half of G5 are closed as dropped; their rows stay,
