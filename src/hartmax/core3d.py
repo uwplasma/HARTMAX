@@ -71,8 +71,8 @@ layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
 *Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
-scheme: the explicit weights of Spalart, Moser and Rogers and an even Crank-Nicolson split of
-each stage for the viscous and damping terms, as in Rai and Moin and Verzicco and Orlandi:
+scheme: the explicit and implicit weights of Spalart, Moser and Rogers, whose uneven split of
+each stage for the viscous and damping terms damps the stiff modes a Crank-Nicolson split leaves ringing:
 each stage is the constrained stage above with the weights of its :class:`Tableau`, so
 the rest state and the divergence constraint hold at every stage. Forward Euler with
 central transport is unstable at every Courant number; the RK3 stage map is stable to
@@ -198,8 +198,9 @@ _ADVECTION = ("off", "central", "limited")
 class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
 
-    :data:`RK3` takes their explicit weights and ``implicit = (explicit + carried) / 2``, the even
-    Crank-Nicolson split of Rai and Moin (1991), not their uneven implicit pair.
+    :data:`RK3` takes their weights: ``implicit`` is the new level's ``(37/160, 5/24, 1/6)`` and the old level
+    keeps the rest of ``explicit + carried``, ``(29/96, -3/40, 1/6)``. Its implicit part tends to ``-87/185`` per
+    step on a stiff mode, where the even Crank-Nicolson split ``(4/15, 1/15, 1/6)`` tends to ``-1``.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -
     implicit) L(u_old) + implicit L(u_new))``: ``R`` is transport and the force that is not damping,
@@ -214,7 +215,9 @@ class Tableau(NamedTuple):
 
 
 EULER = Tableau((1.0,), (0.0,), (1.0,), 0.0)
-RK3 = Tableau((8 / 15, 5 / 12, 3 / 4), (0.0, -17 / 60, -5 / 12), (4 / 15, 1 / 15, 1 / 6), float(np.sqrt(3.0)))
+RK3 = Tableau(
+    (8 / 15, 5 / 12, 3 / 4), (0.0, -17 / 60, -5 / 12), (37 / 160, 5 / 24, 1 / 6), float(np.sqrt(3.0))
+)
 
 
 def velocity_offset(component: int) -> tuple[float, float, float]:
@@ -1045,7 +1048,7 @@ def step(
 ) -> tuple[tuple[Field, Field, Field], Field, Field]:
     """Advance one step of ``scheme`` and return velocity, pressure and potential.
 
-    Passing ``viscous`` takes diffusion implicitly (Crank-Nicolson in :data:`RK3`) and lifts the step
+    Passing ``viscous`` takes diffusion implicitly (split between old and new velocity in :data:`RK3`) and lifts the step
     off :attr:`ChannelProblem.diffusive_step_limit`; a multi-stage ``scheme`` takes the per-stage
     tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
     on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
@@ -1707,11 +1710,12 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
 
 
 def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
-    """Refuse RK3 under the implicit shift at a ``dt sigma B^2 / rho`` of 6.75 or more where a current can return.
+    """Refuse RK3 under the implicit shift at a ``dt sigma B^2 / rho`` of 23.6 or more where a current can return.
 
-    The returning current's force is explicit and the shift Crank-Nicolson, so a balanced mode that also diffuses grows
-    past that product (the stage map's least limit over both; a duct at Ha 5 and 20 is stable at 6.6, grows at 7). A
-    field along the only axis with more than one cell (a 1-D Hartmann channel) returns none and runs at any step.
+    The returning current's force is explicit and the shift implicit, so a balanced mode that also diffuses grows
+    past that product (the stage map's least limit over both, 23.62; a duct at Ha 20 is stable at 23.4, grows at 24;
+    the even Crank-Nicolson split grows past 6.75). A field along the only axis with more than one cell (a 1-D
+    Hartmann channel) returns none and runs at any step.
     """
     field, damping = problem.magnetic_field, problem.magnetic_damping
     if scheme != RK3 or damping != "implicit" or is_traced(dt, field, problem.conductivity, problem.density):
@@ -1720,9 +1724,9 @@ def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None
         cells > 1 and np.cross(np.asarray(field, float), np.eye(3)[axis]).any()
         for axis, cells in enumerate(problem.grid.shape)
     )
-    if returns and (product := float(dt) * max(problem.damping_rates)) >= 6.75:
+    if returns and (product := float(dt) * max(problem.damping_rates)) >= 23.6:
         raise ValueError(
-            f"rk3 with the implicit damping shift needs dt * sigma B^2 / rho under 6.75, got {product:.3g}"
+            f"rk3 with the implicit damping shift needs dt * sigma B^2 / rho under 23.6, got {product:.3g}"
         )
 
 

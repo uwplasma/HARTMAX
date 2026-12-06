@@ -218,12 +218,15 @@ Core references used by the implemented models and validation contracts include:
   Navier-Stokes equations with one infinite and two periodic directions,”
   *Journal of Computational Physics* 96, 1991, 297–324,
   [doi:10.1016/0021-9991(91)90238-G](https://doi.org/10.1016/0021-9991(91)90238-G)
-  — the explicit weights of the RK3 stepper (`core3d.RK3`).
+  — the explicit and implicit weights of the RK3 stepper (`core3d.RK3`); the implicit pair is
+  read from the `RKSMR` scheme of [Dedalus](https://github.com/DedalusProject/dedalus) and checked
+  against the order conditions, not against the paper.
 - M. M. Rai and P. Moin, “Direct simulations of turbulent flow using
   finite-difference schemes,” *Journal of Computational Physics* 96, 1991,
   15–53,
   [doi:10.1016/0021-9991(91)90264-L](https://doi.org/10.1016/0021-9991(91)90264-L)
-  — the even Crank-Nicolson split of each RK3 stage for the implicit terms.
+  — the even Crank-Nicolson split of each RK3 stage for the implicit terms, against which
+  the uneven pair of `core3d.RK3` is measured.
 - R. Verzicco and P. Orlandi, “A finite-difference scheme for three-dimensional
   incompressible flows in cylindrical coordinates,” *Journal of Computational
   Physics* 123, 1996, 402–414,

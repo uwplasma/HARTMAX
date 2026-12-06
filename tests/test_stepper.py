@@ -299,7 +299,7 @@ def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
     duct = ChannelProblem(
         Grid(faces, faces, faces), (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=1.0
     )
-    with pytest.raises(ValueError, match="under 6.75, got 25"):
+    with pytest.raises(ValueError, match="under 23.6, got 25"):
         advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
     advance(duct, 1, viscous=duct.viscous_factorizations(), scheme=EULER)
     line = ChannelProblem(
@@ -310,6 +310,30 @@ def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
         dt=1.0,
     )
     assert np.all(advance(line, 2, viscous=line.viscous_factorizations(RK3), scheme=RK3).finite)
+
+
+def test_rk3_under_the_implicit_shift_decays_a_duct_at_a_step_the_even_split_cannot_take():
+    """At ``dt sigma B^2 = 20`` a Ha 5 duct's noise falls to 4e-3 in 20 steps; the even split, past its 6.75, grew to 3e12."""
+    grid = Grid(uniform_faces(4, -1.0, 1.0), *(uniform_faces(6, -1.0, 1.0),) * 2)
+    duct = ChannelProblem(grid, (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=0.8)
+    rng = np.random.default_rng(0)
+    noise = tuple(v.replace_data(jnp.asarray(rng.standard_normal(v.data.shape))) for v in zero_velocity(duct))
+    start = core3d.project(noise, dataclasses.replace(duct, dt=0.1))[0]
+    run = advance(duct, 20, start, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    assert float(run.kinetic_energy[-1]) < 1e-2 * float(kinetic_energy(start, duct))
+
+
+def test_rk3_damps_a_viscous_mode_far_past_its_diffusive_step_by_87_over_185_a_step():
+    """The grid-scale mode at ``dt nu / dx^2 = 1000`` falls by the stiff limit 87/185; the even split leaves 0.988."""
+    grid = Grid(uniform_faces(2, -1.0, 1.0), uniform_faces(2, -1.0, 1.0), uniform_faces(16, -1.0, 1.0))
+    h = 2.0 / 16
+    problem = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, PERIODIC_X), dt=1000.0 * h * h)
+    z = np.asarray(grid.centers[2])
+    mode = np.broadcast_to(np.cos(np.pi * (z + 1.0 - h / 2) / h), grid.offset_shape(velocity_offset(0)))
+    start = (Field(jnp.asarray(mode), velocity_offset(0), grid), *zero_velocity(problem)[1:])
+    run = advance(problem, 10, start, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    factor = (float(jnp.max(jnp.abs(run.velocity[0].data))) / float(np.max(np.abs(mode)))) ** 0.1
+    assert factor == pytest.approx(0.4690, abs=2e-3)
 
 
 @pytest.mark.parametrize(

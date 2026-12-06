@@ -27,7 +27,7 @@ uniform region carries its fully developed gradient.
 
 With advection on, the steady problem is nonlinear and has two solvers,
 ``method="march"`` and ``method="newton"``, chosen by ``"auto"`` (:func:`method_for`). The march goes to the fixed
-point: the IMEX Runge-Kutta stepper of :mod:`hartmax.core3d` (central transport, Crank-Nicolson
+point: the IMEX Runge-Kutta stepper of :mod:`hartmax.core3d` (central transport, implicit
 damping and viscosity, the exact constrained stage) advances the departure from the lift at a
 Courant-limited step, in chunks, until the physical steady residual falls to ``tolerance`` of the
 lift's. The march is a fixed point of the step, so its root is the root of the steady residual, whatever the

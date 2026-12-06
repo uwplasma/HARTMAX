@@ -47,16 +47,22 @@ Steady Stokes flow between plates has the exact profile $f(1-y^2)/(2\nu)$. The s
 `advance(problem, steps, viscous=problem.viscous_factorizations(RK3), scheme=RK3)` takes a low-storage IMEX
 Runge-Kutta scheme. Each of its three stages is the constrained step above. The explicit weights
 $(8/15, 5/12, 3/4)$ and carried weights $(0, -17/60, -5/12)$ are those of Spalart, Moser and Rogers (1991). The
-damping and the viscous term take an even Crank-Nicolson split of each stage, $(4/15, 1/15, 1/6)$ on the old and on
-the new velocity, half the stage's total weight, as in Rai and Moin (1991) and Verzicco and Orlandi (1996).
-Spalart, Moser and Rogers split the implicit part unevenly, $(29/96, -3/40, 1/6)$ on the old velocity and
-$(37/160, 5/24, 1/6)$ on the new; that pair is also second order but is not the one used here. Transport and the rest of the Lorentz force are explicit, so each stage solves
+damping and the viscous term take their uneven implicit split, $(29/96, -3/40, 1/6)$ on the old velocity and
+$(37/160, 5/24, 1/6)$ on the new. The numbers are read from the `RKSMR` scheme of the Dedalus code, which cites the
+paper's appendix; the paper itself was not consulted. Exact rational arithmetic confirms that each stage's pair sums
+to $\gamma_k+\zeta_k$, that the scheme meets every second-order condition of an IMEX Runge-Kutta pair, and that
+the pair with old and new swapped does not damp a stiff mode (its stiff limit is $-185/87$). The scheme is not
+third order in the implicit part. The even Crank-Nicolson split of Rai and Moin (1991) and Verzicco and Orlandi
+(1996), $(4/15, 1/15, 1/6)$ on each level, is also second order, but its implicit part tends to $-1$ per step on a
+stiff mode, against $-87/185$ for this pair. Transport and the rest of the Lorentz force are explicit, so each stage solves
 $H_k\mathbf u+c_k\,\Delta t\,G p/\rho=\mathbf b_k$, $D\mathbf u=0$ exactly. A gradient force at balance leaves the
 fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-stage tableau.
 
 **Stability.** For a shear mode carried by a uniform stream at $kh=\pi/2$ the RK3 amplification per step is
 $|g|^2=1-C^4/12+C^6/36$, below one up to $C=\sqrt3$. Forward Euler with the same central flux has $|g|^2=1+C^2$ and
-grows at every $C$. Limited transport stays bounded under both.
+grows at every $C$. Limited transport stays bounded under both. A diffusive mode far under-resolved in time, at
+$\Delta t\,\nu/\Delta x^2=1000$ on the grid scale, falls by 0.469 a step, the stiff limit $87/185$. The even split
+would leave it at 0.988 a step, ringing, and at 0.88 for $\Delta t\,\nu/\Delta x^2=100$, where this pair gives 0.46.
 
 **Accuracy.** Against the same scheme at 64 steps:
 
@@ -66,11 +72,12 @@ grows at every $C$. Limited transport stays bounded under both.
 - the kinetic-energy change of an unsteady inviscid box converges at order 2.76, 2.95 and 2.99 (Euler gains energy);
 - the energy budget with drive, Lorentz damping and viscosity closes at order 2.0.
 
-The implicit terms are second order, the Crank-Nicolson limit. The transport alone would be third order. By
+The implicit terms are second order. The transport alone would be third order. By
 self-convergence in $\Delta t$ on $16^3$ cells from a smooth three-dimensional start, the velocity is second order in a
 periodic box, a channel and a closed box, with transport on or off and with no field, the explicit Lorentz force or the
 implicit shift. With explicit viscosity it is third order in all of them, so the walls and the projection do not lower
-it. The pressure and potential a step returns are first order in every case. The pressure is the last stage's,
+it. The uneven split keeps these orders: on $12^3$ cells, over 4 to 64 steps against 512, the velocity converges at 2.0
+to 2.1 in a walled channel and a closed box, with errors 0.57 to 0.64 times those of the even split at the same step. The pressure and potential a step returns are first order in every case. The pressure is the last stage's,
 and the potential is that of the last stage's start. The potential of the step's final velocity is second order.
 The start must be discretely divergence-free. Otherwise the first stage's explicit terms see the unprojected field,
 and the velocity drops to first order. `project` makes a start divergence-free. The
@@ -82,8 +89,11 @@ the tabulated $2.66441\times10^{-3}$.
 
 `courant_step` takes a fraction of the RK3 limit $C=\sqrt3$. The explicit Lorentz force below is stable while
 $\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, at
-$\Delta t\,\lambda<6.75$: the current a potential returns is explicit, and a balanced mode that also diffuses grows
-past that product. A duct at $Ha=5$ ran to $10^{12}$ at $\Delta t\,\lambda=25$. `advance` refuses such a step unless
+$\Delta t\,\lambda<23.6$: the current a potential returns is explicit, and a balanced mode that also diffuses grows
+past that product (the stage map's least limit, 23.62 at $\Delta t\,\nu k^2=13.4$). The even Crank-Nicolson split
+grows past 6.75. Measured by bisection in three dimensions, the largest stable product is 23.4 to 36 under the uneven
+split against 6.7 to 11 under the even one ($Ha$ 5 to 1000, channels and ducts): a mesh too coarse to hold the worst
+mode raises both. Under the even split a duct at $Ha=5$ ran to $10^{12}$ at $\Delta t\,\lambda=25$. `advance` refuses such a step unless
 the field lies along the only axis with more than one cell, where no current returns. Euler is not bounded there. The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
