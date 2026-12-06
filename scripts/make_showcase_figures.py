@@ -1158,7 +1158,8 @@ def benchmark_scaling() -> None:
             key = (entry["case"], environment["platform"].upper(), mode)
             series.setdefault(key, {})[entry["cells"]] = (median, low, high)
 
-    fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.2), constrained_layout=True)
+    fig, grid = plt.subplots(2, 3, figsize=(14.0, 8.2), constrained_layout=True)
+    axes = grid[0]
     styles = {"fp64": "-", "fp32": "--", "mixed": ":"}
     colors = {"CPU": "tab:blue", "GPU": "tab:red"}
     for index, case in enumerate(("core3d_advance", "q2d_evolve")):
@@ -1218,6 +1219,33 @@ def benchmark_scaling() -> None:
     axes[2].set_ylabel("GPU speed-up over CPU")
     axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
     axes[2].legend(frameon=False, fontsize=8)
+    # Second row: the quasi-2D solve over devices (scripts/scaling_benchmark.py), one line per device kind.
+    runs: dict = {}
+    for path in sorted((RESULTS / "scaling").glob("*.json")):
+        report = json.loads(path.read_text(encoding="utf-8"))
+        label = report["machine"]
+        for kind in ("strong", "weak"):
+            for row in report[kind]:
+                runs.setdefault((label, kind), {})[row["devices"]] = (row["cold_s"], row["warm_s"])
+    for (label, kind), points in sorted(runs.items()):
+        count = np.array(sorted(points))
+        cold, warm = (np.array([points[n][i] for n in count]) for i in (0, 1))
+        index = sorted({name for name, _ in runs}).index(label)
+        style = {"color": f"C{index}", "marker": "o", "ms": 4}
+        if kind == "strong":
+            axes_row = grid[1][0]
+            axes_row.loglog(count, warm, "-", label=label, **style)
+            axes_row.loglog(count, cold, ":", **style)
+        else:
+            if count[0] == 1:
+                grid[1][1].semilogx(count, warm[0] / warm, "-", label=label, **style)
+            grid[1][2].loglog(count, cold, ":", label=label + ", cold", **style)
+            grid[1][2].loglog(count, warm, "-", **style)
+    grid[1][0].set(xlabel="devices", ylabel="seconds per solve", title="Strong scaling, fixed grid (solid warm, dotted cold)")
+    grid[1][1].set(xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, cells per device fixed")
+    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)")
+    for axis in grid[1]:
+        axis.legend(frameon=False, fontsize=7)
     _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
 
 

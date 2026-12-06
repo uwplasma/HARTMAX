@@ -23,6 +23,7 @@ SIDE = int(os.environ.get("SCALING_SIDE", 1024))  # strong grid is SIDE x SIDE, 
 WEAK_ROWS = int(os.environ.get("SCALING_WEAK_ROWS", 128))  # rows of x per device in the weak series
 STEPS = int(os.environ.get("SCALING_STEPS", 20))
 REPEATS = int(os.environ.get("SCALING_REPEATS", 5))
+MACHINE = os.environ.get("SCALING_MACHINE", platform.node())  # the name the figure legend shows
 OUTPUT = os.environ.get("SCALING_OUTPUT", "scaling.json")
 X64 = os.environ.get("SCALING_X64", "1") == "1"
 
@@ -43,7 +44,7 @@ def run(nx, ny, count):
         length=(2.0 * np.pi * nx / ny, 2.0 * np.pi),
         viscosity=2.0e-4,
         hartmann_friction=2.0e-2,
-        dt=2.0e-3,
+        dt=min(2.0e-3, 2.0 / ny),  # keeps the Courant number below one as the grid refines
         steps=STEPS,
         history_stride=STEPS,
     )
@@ -58,6 +59,7 @@ def run(nx, ny, count):
 
 
 report = {
+    "machine": MACHINE,
     "host": platform.node(),
     "platform": jax.devices()[0].platform,
     "device_kind": jax.devices()[0].device_kind,
