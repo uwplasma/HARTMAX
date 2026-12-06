@@ -1540,7 +1540,9 @@ def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch,
     assert "Ha 100: phi-PICT 3.241" in capsys.readouterr().out
 
 
-def test_the_magnetoconvection_box_script_aborts_when_every_step_of_a_block_is_rejected(tmp_path, monkeypatch):
+def test_the_magnetoconvection_box_script_aborts_when_every_step_of_a_block_is_rejected(
+    tmp_path, monkeypatch
+):
     """A step that always ends non-finite is not taken, so the state and its time hold; the script stops with
     an error naming that instead of waiting for a time that never comes."""
     from validation import magnetoconvection_box as box

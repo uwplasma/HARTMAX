@@ -143,7 +143,9 @@ def run(cells: int, hartmann: float, out: Path, *, cfl: float = 0.4, t_min: floa
             stepped += block
             bad += int(np.sum(~np.asarray(diag.finite)))
             if not float(state.time) > before:  # every step of the block was rejected: the run cannot advance
-                raise RuntimeError(f"no step of the last block was finite (t = {before:g}, {bad} non-finite steps)")
+                raise RuntimeError(
+                    f"no step of the last block was finite (t = {before:g}, {bad} non-finite steps)"
+                )
             cfls.append(float(jnp.max(diag.advective_cfl)))
             masses.append(float(jnp.max(diag.mass_residual)))
             elapsed = time.perf_counter() - started
