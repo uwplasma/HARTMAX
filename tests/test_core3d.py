@@ -649,9 +649,25 @@ def _parallel_channel(n):
     return problem, (rest[0].replace_data(jnp.broadcast_to(1.0 - z**2, rest[0].data.shape)), *rest[1:])
 
 
-def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free():
-    """A Hartmann channel's u_x(z) has a round-off divergence only: no stage solves it (main took 14 a step)."""
-    problem, _ = _parallel_channel(32)
+def test_the_viscous_solve_keeps_a_component_uniform_along_its_periodic_axis_exactly_uniform():
+    """Its dense transforms left one varying by 60-90 eps of its largest value along the axis (24 cells, whose widths
+    differ by 12 eps): the divergence a parallel flow brought to every stage."""
+    problem, _ = _parallel_channel(24)
+    rng = np.random.default_rng(5)
+    for stage in problem.viscous_factorizations(RK3):
+        for axis in (0, 1):
+            factorization, like = stage[axis], zero_velocity(problem)[axis]
+            shape = tuple(1 if a == axis else n for a, n in enumerate(like.data.shape))
+            data = jnp.broadcast_to(jnp.asarray(rng.standard_normal(shape)), like.data.shape)
+            solved = np.asarray(factorization.solve(like.replace_data(data)).data)[factorization.slices]
+            assert np.ptp(solved, axis=axis).max() == 0.0
+
+
+@pytest.mark.parametrize("cells", [24, 32])
+def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free(cells):
+    """A Hartmann channel's u_x(z) has no divergence: no stage solves one (main took 14 a step at 32^3, and a
+    whole-source skip fitted to the round-off of the viscous solve still took 25 in 10 steps at 24^3)."""
+    problem, _ = _parallel_channel(cells)
     run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
     assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
     assert float(run.kinetic_energy[-1]) > 0.0
