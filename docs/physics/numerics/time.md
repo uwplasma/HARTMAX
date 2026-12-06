@@ -28,22 +28,14 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$, which lies inside $(0,1]$ wherever
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
-- **Round-off is not a source.** The stage zeroes the divergence of the predicted velocity in each cell where it is
-  under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and all of it when, besides, its RMS is under that floor and no cell
-  exceeds three times it. The guarantee is on the divergence: a skipped source leaves at most $48\epsilon$ times that
-  sum in any cell, against $16$ with the per-cell zeroing alone. The velocity this leaves is measured, not bounded: a
-  force on a few faces moved it by at most 14 $\epsilon$ of the largest velocity; a smooth weak body force, by up to
-  86 (32$^3$) and 140 (64$^3$) $\epsilon$ against the per-cell rule in float64, and by up to 167 and 244 against an
-  exact projection, where the per-cell rule alone gives 116 and 142; on a long anisotropic float32 channel
-  ($256\times8\times8$) the departure from an exact projection reached about $10^{-4}$ of the largest velocity, against
-  half that for the per-cell rule. It grows with the domain
-  in cells and does not accumulate (2,000 RK3 steps at 32$^3$: $8.5\times10^{-14}$ against $8.2\times10^{-14}$).
-  The factor 3 is chosen from the round-off a parallel flow (a Hartmann channel's $u_x(z)$) produces up to $256^3$
-  (peaks of 11 to 35 times $\epsilon$ times that sum in float64, 2.5 to 10 in float32), which then takes no
-  iteration; larger meshes reach it (47 to 49 at $384^3$, where 60 to 80 % of the stages are skipped) and are solved
-  as with the per-cell rule. That round-off comes from the implicit viscous solve: its dense transforms leave a
-  field uniform along a periodic axis varying by about 12 $\epsilon$ along it. The floor sets the value only:
-  derivatives take the divergence as it is, so the tangent of a laminar step is the raw source's.
+- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest
+  cell is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at
+  most that in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the
+  singular pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so
+  the tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A parallel
+  flow (a Hartmann channel's $u_x(z)$) still makes a round-off divergence of 11 to 35 times $\epsilon$ times that sum
+  in float64 on $64^3$ to $512\times16\times16$, so its stages iterate on it: the implicit viscous solve's dense
+  transforms leave a field uniform along a periodic axis varying by about 12 $\epsilon$ along it.
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.

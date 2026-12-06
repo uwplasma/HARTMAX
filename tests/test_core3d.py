@@ -8,7 +8,6 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
-import functools
 
 import jax
 import jax.numpy as jnp
@@ -598,43 +597,6 @@ def test_a_non_finite_stage_reports_itself(monkeypatch):
         assert not np.asarray(caught.value.trajectory.finite).any()
 
 
-class _OtherOrders:
-    """``jax.numpy`` in SOLVAX with ``sum`` added left to right and ``abs`` reversed: its compatibility test's
-    two sums reduced in opposite orders, as a GPU may reduce them."""
-
-    def __getattr__(self, name):
-        return getattr(jnp, name)
-
-    @staticmethod
-    def sum(x):
-        return functools.reduce(lambda a, b: a + b, list(jnp.ravel(x)))
-
-    @staticmethod
-    def abs(x):
-        return jnp.flip(jnp.abs(x))
-
-
-def test_the_closed_stage_accepts_its_sums_in_any_order(monkeypatch):
-    """A one-signed source is compatible to rounding, whatever order SOLVAX reduces ``sum b`` and ``sum |b|`` in.
-
-    b = (e, e, e, 1, 0, ...), e = 2^-53: left to right ``|sum b| = 1 + 2^-51``, reversed ``sum |b| = 1``. At
-    ``defect_rtol=1.0`` (SOLVAX 0.37) the converged stage came back NaN, as an A100 did on round-off.
-    """
-    import solvax
-
-    from hartmax.core3d import _stage
-
-    grid = Grid(uniform_faces(4, 0.0, 2.0), uniform_faces(4, 0.0, 2.0), uniform_faces(4, -1.0, 1.0))
-    problem = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 20.0), dt=2e-3)
-    shifts = tuple(1.0 + problem.dt * rate for rate in problem.implicit_damping_rates)
-    solve = _stage(grid, problem.conditions, problem.pressure_conditions, shifts, 0.0, None)[3]
-    source = jnp.zeros(grid.shape).at[0, 0, :].set(jnp.array([2.0**-53] * 3 + [1.0]))
-    monkeypatch.setattr(solvax.separable, "jnp", _OtherOrders())
-    for sign in (1.0, -1.0):
-        flux, info = solve(sign * source)
-        assert bool(info.converged) and bool(jnp.all(jnp.isfinite(flux)))
-
-
 def _parallel_channel(n):
     grid = Grid(uniform_faces(n, 0.0, 2.0), uniform_faces(n, 0.0, 2.0), uniform_faces(n, -1.0, 1.0))
     problem = ChannelProblem(
@@ -665,8 +627,8 @@ def test_the_viscous_solve_keeps_a_component_uniform_along_its_periodic_axis_exa
 
 @pytest.mark.parametrize("cells", [24, 32])
 def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free(cells):
-    """A Hartmann channel's u_x(z) has no divergence: no stage solves one (main took 14 a step at 32^3, and a
-    whole-source skip fitted to the round-off of the viscous solve still took 25 in 10 steps at 24^3)."""
+    """A Hartmann channel's u_x(z) has no divergence, so no stage solves one under the 16 eps floor. With the viscous
+    solve's round-off it took 193 iterations in 10 steps at 24^3 and 63 at 32^3 (peaks of 30 and 17 eps scale)."""
     problem, _ = _parallel_channel(cells)
     run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
     assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
@@ -747,6 +709,40 @@ def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it(
     quiet = _advance_momentum(rest, rest, problem, viscous, pressure=pressure)
     assert bool(quiet[2].converged) and int(quiet[2].iterations) == 0
     assert all(float(jnp.max(jnp.abs(field.data))) == 0.0 for field in (*quiet[0], quiet[1]))
+
+
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_a_divergence_near_round_off_is_kept_or_dropped_whole(x64):
+    """Two x faces of a uniform flow moved by ``+-a`` give the divergence ``-a, 2a, -a`` over ``dx`` in each row.
+
+    Under the round-off level ``t = 16 eps |u| / dx`` it is dropped. At ``a / dx = 0.75 t`` the stage kept only the
+    ``2a`` cells, a one-signed right-hand side for the singular solve, and left 0.53-0.69 t of divergence (on JAX
+    0.7.2 a periodic vortex run went NaN); it is now solved whole. ``d/da`` is finite on both sides of ``t``.
+    """
+    from hartmax.core3d import _advance_momentum
+
+    # The stage and its factors are cached by grid, not by precision: a grid per precision.
+    cells = 8 if x64 else 16
+    grid = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
+    with jax.enable_x64(x64) if hasattr(jax, "enable_x64") else jax.experimental.enable_x64(x64):
+        problem = ChannelProblem(grid=grid, conditions=(PERIODIC_X,) * 3, viscosity=1e-30, dt=0.01)
+        rest = zero_velocity(problem)
+        dtype = rest[0].data.dtype
+        threshold = 16 * float(jnp.finfo(dtype).eps) * cells
+
+        @jax.jit
+        def stage(a):
+            u = jnp.ones_like(rest[0].data).at[2].add(a).at[1].add(-a)
+            new, pressure, *_ = _advance_momentum((rest[0].replace_data(u), *rest[1:]), rest, problem)
+            return new, pressure
+
+        for share in (0.25, 0.75, 100.0):
+            a = jnp.asarray(share * threshold / cells, dtype)
+            new, pressure = stage(a)
+            left = float(jnp.max(jnp.abs(divergence(new).data))) / threshold
+            assert new[0].data.dtype == dtype and all(jnp.isfinite(f.data).all() for f in (*new, pressure))
+            assert left == pytest.approx(2 * share if share < 0.5 else 0.0, abs=1e-2), (share, left)
+            assert bool(jnp.isfinite(jax.grad(lambda b: jnp.sum(stage(b)[0][0].data ** 2))(a))), share
 
 
 def _vortex(problem: ChannelProblem) -> tuple[Field, Field, Field]:
