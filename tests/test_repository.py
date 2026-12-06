@@ -377,6 +377,22 @@ EXPECTED_ROOT_API = {
 }
 
 
+def test_prose_avoids_filler_words() -> None:
+    """The README, the docs (bibliography titles excepted) and every docstring avoid the words that pad a sentence."""
+    banned = re.compile(
+        r"\b(headline|robust|not just|flagship|leverag\w*|utilize|seamless|comprehensive|moreover|furthermore|additionally)\b",
+        re.IGNORECASE,
+    )
+    texts = {p: p.read_text(encoding="utf-8") for p in [Path("README.md"), *Path("docs").rglob("*.md")]}
+    texts.pop(Path("docs/reference/bibliography.md"))
+    for path in Path("src/hartmax").glob("*.py"):
+        nodes = ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        scopes = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        texts[path] = "\n".join(ast.get_docstring(n) or "" for n in nodes if isinstance(n, scopes))
+    hits = [f"{path}: {m.group(0)}" for path, text in texts.items() for m in banned.finditer(text)]
+    assert not hits, hits
+
+
 def test_architecture_inventory_is_deterministic_without_timing() -> None:
     assert build_inventory() == build_inventory()
     assert Path(_test_environment()["PYTHONPATH"].split(os.pathsep)[0]) == Path("src").resolve()

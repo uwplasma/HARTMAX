@@ -980,7 +980,7 @@ def test_the_boundary_lift_makes_the_laplacian_affine():
 
 
 def test_the_diffusion_inverse_solves_the_production_laplacian():
-    """Its residual under ``ops.laplacian`` is within 1e-10 of the right-hand side, not just its own operator's."""
+    """Its residual under ``ops.laplacian`` is within 1e-10 of the right-hand side, as under its own operator."""
     rng = np.random.default_rng(4)
     conditions = tuple(c.homogeneous() for c in _mixed_walls(rng))
     problem = _thermal(STRETCHED, conditions, dt=0.05)

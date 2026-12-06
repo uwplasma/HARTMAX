@@ -281,7 +281,7 @@ Joule and Seebeck work, with the Peltier redistribution summing to zero.
 - a change above the optimizer's tolerance keeps the higher mode.
 
 The package holds one function for this. Stage C (correcting L0 and L1 to L2
-values at accepted designs), the aggregation of peak temperatures and robust
+values at accepted designs), the aggregation of peak temperatures and worst-case
 optimization over the data ranges are study code outside the package.
 Gradients hold neutronics frozen (H9.3).
 
