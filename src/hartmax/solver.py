@@ -612,6 +612,8 @@ def _heated(
     if isinstance(start, ThermalState):
         state = _with_pressure(start)
     else:
+        if isinstance(start, Solution):
+            raise TypeError("a heated run starts from None, \"steady\" or a ThermalState: a Solution has no thermal state")
         if flow.open_axis is None:
             velocity = solve_steady_state(flow).velocity if start == "steady" else None
         else:  # an open duct's flow evolves from its steady state, or from the inlet profile carried along it
@@ -723,7 +725,7 @@ def solve(
 
     ``start`` is the initial state of an unsteady run: for a thermal run ``None`` (rest, at the
     problem's initial temperature), ``"steady"`` (the steady flow, temperature at rest) or a
-    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity or ``None``; for either
+    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity, a :class:`Solution` or ``None``; for either
     the path of a record, or a :class:`~hartmax.output.Start`, which resumes the run that wrote it (bit for bit)
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.

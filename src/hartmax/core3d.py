@@ -1754,6 +1754,8 @@ def advance(
     exactly the step at the new drive; with advection RK3's later stages do not carry the increment, which is the
     drive's change over one step, so the step is the scheme's to that order.
     The response is computed once per run at a fixed step, and each step only under a ``cfl`` that varies it.
+    Under a ``cfl`` with advection the first drive is that of the largest step, so the first step, which may be
+    shorter, is held at the rate to the scheme's order and not exactly.
 
     The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
     ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
