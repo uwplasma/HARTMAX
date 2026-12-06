@@ -1,0 +1,12 @@
+# The intact Li | AlN | 316L stack of li_aln_wall_stack_example.py in the duct's own units: lengths over the half-width
+# 0.05 m, conductivities over lithium's 3.2e6 S/m, Ha = 223.6. Run `hartmax examples/li_aln_wall_stack_example.toml`.
+schema_version = 3
+name = "li_aln_wall_stack"
+units = "nondimensional"
+
+[problem]
+preset = "duct"
+ha = 223.6068
+cells = 24
+cells_in_layer = 3
+walls = { y = { layers = [{ name = "aln", conductivity = 3.125e-15, thickness = 0.004, cells = 1 }, { name = "316L", conductivity = 0.421875, thickness = 0.02, cells = 2 }] }, z = { layers = [{ name = "aln", conductivity = 3.125e-15, thickness = 0.004, cells = 1 }, { name = "316L", conductivity = 0.421875, thickness = 0.02, cells = 2 }] } }

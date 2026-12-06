@@ -303,8 +303,13 @@ def test_ci_scope_and_superseded_work_policy(tmp_path, changed, full, targeted, 
 def test_shipped_example_toml_files_parse():
     root = Path(__file__).resolve().parents[1]
 
-    for relative in ("examples/hartmann_case.toml", "examples/heated_duct.toml"):
-        assert load(root / relative).name
+    examples = root / "examples"
+    decks = {path.stem for path in examples.glob("*.toml")} - {"catalog"}
+    scripts = {path.stem for path in examples.glob("*.py")}
+    # Every script has a deck of the same stem that the CLI loads; hartmann and heated_duct are the older names.
+    assert {s.replace("hartmann_example", "hartmann_case").replace("heated_duct_example", "heated_duct") for s in scripts} == decks
+    for stem in decks:
+        assert load(examples / f"{stem}.toml").name
 
 
 def test_tutorials_map_to_executable_examples_or_numerical_tests():
@@ -524,6 +529,7 @@ def test_curated_examples_use_submodules_and_linear_scripts_are_editable() -> No
         assert root_imports <= stable, f"{path} imports unsupported root APIs: {root_imports - stable}"
         linear_limits = {
             "fringe_duct_example.py": 160,
+            "heated_duct_example.py": 60,
             "hartmann_example.py": 160,
             "hunt_example.py": 160,
             "li_aln_wall_stack_example.py": 260,
@@ -544,7 +550,7 @@ def test_curated_examples_declare_user_facing_contracts(tmp_path: Path) -> None:
     inventory = build_inventory()["inventory"]
     curated = inventory["curated_examples"]
     assert {item["path"] for item in curated} == set(inventory["examples"])
-    assert len(curated) == 10
+    assert len(curated) == 18
     for item in curated:
         assert item["command"]
         assert item["outputs"]

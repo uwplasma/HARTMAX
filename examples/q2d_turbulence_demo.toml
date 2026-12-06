@@ -1,0 +1,15 @@
+# The damped Q2D vortex decay of q2d_turbulence_demo.py with a Taylor-Green start (the script seeds a multi-scale field).
+# Run `hartmax examples/q2d_turbulence_demo.toml`.
+schema_version = 3
+name = "q2d_vortex_decay"
+units = "nondimensional"
+
+[problem]
+preset = "q2d"
+shape = [64, 64]
+viscosity = 2.0e-3
+hartmann_friction = 4.0e-2
+
+[solver]
+dt = 1.5e-2
+steps = 160
