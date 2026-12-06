@@ -30,3 +30,9 @@ the same object.
 | `lmhdx.coreflow` | `validation/coreflow.py` (`from validation.coreflow import CoreFlow` from a checkout) |
 | root names other than `Problem`, `Solver`, `Output`, `solve`, the presets and the runtime calls (`from lmhdx import Wall, Q2DProblem, WallLayer`) | their modules: `from hartmax.problem import Wall`, `from hartmax.q2d import Q2DProblem`, `from hartmax.units import WallLayer` |
 | `lmhdx.fully_developed`, `lmhdx.cases` (`CaseSpec`, `RunConfig`), `lmhdx.io` | removed with their entry points above |
+
+## Changes after 2.0
+
+- `hartmax.core3d.advance`, called outside a trace at a fixed step, raises `hartmax.solver.NumericalFailure` naming
+  the first non-finite step of the call (the run is the exception's `trajectory`) instead of returning a non-finite
+  run. Traced calls, and runs given `dt` or `cfl`, are unchanged; `hartmax.solve` rejects such a run as before.
