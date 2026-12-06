@@ -1560,12 +1560,12 @@ production movies and raw data as release assets with checksums.
 | `docs/_static/duct_design_law.webp` | s* against H, from `validation/duct_design_law.py` | 10 KB | release docs (#341) |
 | `docs/_static/wall_stack.webp` | The Li, AlN and 316L wall stack, its effective conductance with pinholes and the solved current, from `examples/li_aln_wall_stack_example.py` | 21 KB | release docs (#341) |
 | Stellarator channel | coil field along the channel, ΔP, wall current | ≤ 150 KB + MP4 | Phase 6.2 |
-| `docs/_static/channel_turbulence_3d.webp` | README movie: the KZB channel (Re 6667, Ha 30 along the span, tanh A = 2) on 128³, streamwise velocity less its plane mean on three faces of the box, the top face at z+ = 15, 64 frames 0.25 apart after 100 time units of burn-in; 0.053 s per step on one A100, 4 min 37 s for a run to t = 120 | 466 KiB | README movies (2026-12-05) |
-| `docs/_static/fringe_currents_3d.webp` | README movie: the ANL fringe duct, insulating, inertialess, Ha 100 to 0, 140 × 48 × 48 cells, velocity on the mid-plane and current lines traced above it, the camera turning, 48 frames; 26 s for the solve on a laptop CPU | 205 KiB | README movies (2026-12-05) |
+| `docs/_static/channel_turbulence_3d.webp` | README movie: the KZB channel (Re 6667, Ha 30 along the span, tanh A = 2) on 128³, streamwise velocity less its plane mean on three faces of the box, the top face at z+ = 15, 64 frames 0.25 apart after 100 time units of burn-in; 0.053 s per step on one A100, 4 min 37 s for a run to t = 120 | 466 KiB | README movies (#395) |
+| `docs/_static/fringe_currents_3d.webp` | README movie: the ANL fringe duct, insulating, inertialess, Ha 100 to 0, 140 × 48 × 48 cells, velocity on the mid-plane and current lines traced above it, the camera turning, 48 frames; 26 s for the solve on a laptop CPU | 205 KiB | README movies (#395) |
 
 `docs/_static/q2d_vortex_decay.webp` (36 KB) is tracked without a row. The
 twelve tracked WebP files total 1,179,326 bytes, 674 bytes under the budget.
-With the two README movies (2026-12-05), 21 tracked WebP files total
+With the two README movies (#395), 21 tracked WebP files total
 2,001,844 bytes, 821,844 over the 1.18 MB budget; raising the budget or moving
 older media out is the owner's decision.
 
