@@ -62,6 +62,7 @@ results, states each model's required evidence, claim and gate.
 | Inertialess core-flow model | within 0.19 % of TM-228; ALEX B2 open | {ref}`GCI <gci-section>` |
 | Heated duct in a fringe (Mistrangelo et al. 2025) | Case 1 holds on 6 of 11 figures; Case 2 reported | [Mistrangelo benchmark](mistrangelo.md) |
 | Turbulent spanwise-field channel | Ucl within 1 %; Re_tau 8.7 % high at 64³, 1.7 % high at 160³; scheduled tier only | [turbulent channel](channel_turbulence.md) |
+| Heated cube in a horizontal field, Ha 100 (plan H5.5) | insulating walls within 0.03 % of phi-PICT and 0.10 % of Krasnov et al. after extrapolation; field-free run time-dependent, reported; conducting walls not run | {ref}`heated cube <magnetoconvection-box>` |
 | Thermal step | verified: second order in space (RMS), first order in time | [code verification](verification.md) |
 | Periodic Q2D | verified; Tithof Re_c met; Sommeria C met only for Re_α ≥ 28 | [Q2D anchors](q2d.md) |
 
@@ -274,6 +275,32 @@ developed pressure gradient is 0.7–0.9 % low. It converges at second order, wi
 and 72², and would reach 0.06 % near 170² cells. Ni does not specify the mesh,
 so whether it clusters differently or benefits from cancellation is unknown.
 
+(magnetoconvection-box)=
+## The heated cube in a horizontal field (plan H5.5)
+
+A cube with no-slip walls is held at $T=\pm1/2$ on the two walls normal to $z$ and is adiabatic on the other
+four; gravity is along $-y$ and the field along $x$. $Gr=3.115\times10^6$ and $Pr=0.0321$ ($Ra=10^5$), $Ha=100$
+on the side, no Joule heat. The comparison is Table 8 of Becktepe et al. (arXiv:2611.18008, Appendix B.1.5),
+which gives phi-PICT's Nusselt number and the value it quotes from Krasnov et al. (2023) for a wall conductance
+ratio $c_w$ shared by all six walls. `validation/magnetoconvection_box.py` runs the case on tanh meshes
+($A=2.5$, the 64-cell mesh has 5 cells inside $1/Ha$ and 18 inside $Ha^{-1/2}$) under RK3 with central transport,
+in float64 on one A100 per run.
+
+| Case | 32³ | 48³ | 64³ | 96³ | Extrapolated | phi-PICT | Krasnov et al. |
+|---|---|---|---|---|---|---|---|
+| $Ha=100$, $c_w=0$, steady | 3.2230 | 3.2352 | 3.2386 | 3.2407 | 3.2419 (order 2.44, GCI 0.05 %) | 3.241 (+0.03 %) | 3.245 (−0.10 %) |
+| No field, time mean over $50\le t\le400$ | 3.296 ± 0.047 | 3.314 ± 0.032 | 3.333 ± 0.016 | 3.328 ± 0.024 | – | 3.359 (−0.9 %) | 3.331 (−0.1 %) |
+
+- **Insulating walls.** The run is steady by $t=40$, its hot- and cold-wall values agree to round-off and halving
+  the time step changes Nu by $3\times10^{-8}$ on 32³. The extrapolated value is within the GCI of phi-PICT's and
+  0.10 % below Krasnov et al.'s; the two references differ from each other by 0.12 %.
+- **No field.** The flow does not settle on any mesh. From $t=50$ to 400 Nu spans 3–6 % of its mean (± is one
+  standard deviation), and the two walls agree only on average, to $3\times10^{-4}$. The row is reported, not
+  gated: the 64³ and 96³ means are within 0.1 % of Krasnov et al.'s value, inside their sampling spread. phi-PICT
+  averages $30\le t\le40$, and that window gives 3.346 on both 64³ and 96³.
+- **Conducting walls** ($c_w$ 0.01, 0.1, 1 and 50) are not run. They need thin walls on all three axes, and
+  HARTMAX's thin-wall factorization closes at most two.
+
 ## Test gates
 
 The portable suite has analytical, manufactured, regression, physics and
@@ -297,6 +324,7 @@ acceptance.
 | Inertialess core-flow model (`validation.coreflow`) | Walker's thin-wall limits at second order, symmetry, adjoint, ANL excess against TM-228 | ANL excess within 0.19 % of TM-228; ALEX B2 against experiment open (plan 4.3) |
 | Heated conducting duct in a fringe, Mistrangelo et al. 2025 ([page](mistrangelo.md), plan 5.4, ADR 0009) | frozen specification with printed, inferred and pinned values; Case 1's developed section with the steel resolved on both axes | specification frozen; the section meets the printed gradient by construction (the wall's ratio is fitted to it), and its core meets Figure 13's analytical markers within the digitizing uncertainty, 0.6 % low on average (the jets' flanks are reported, not gated); Case 1's conjugate, buoyant, open-duct gate (5.4e) holds on 6 of its 11 figures; the misses are numerical at the heater's leading edge and in the jets, under 1 % at one jet's peak, from the inputs, and the inlet upstream, with points too uncertain to gate; Case 2 (5.4f) is reported. With a disturbance of 1e-4 u₀ before the heater its rolls start where the codes' do and Nu, the axis temperature and the wall temperature lie in the codes' band; unseeded, the rolls start later |
 | Turbulent spanwise-field channel, Krasnov, Zikanov and Boeck 2011 Table 1 ([page](channel_turbulence.md), plan H5.1) | Re 6667, Ha 30, 64³, burn-in 200 and a window of 200, wall shear against mean drive, time step halved | Ucl within 1 % of the spectral value; Re_tau 8.7 % high at 64³ (333.4 against 306.69), not within the 2 % gate, not the time step, and falling with resolution on a GPU: +9.0, +6.3 and +3.2 % at 64³, 96³ and 128³, and +1.7 % at 160³ at half the step; scheduled tier only |
+| Heated cube in a horizontal field, Becktepe et al. 2026 Table 8 ({ref}`section <magnetoconvection-box>`, plan H5.5) | Ra 1e5, Pr 0.0321, Ha 100, 32³ to 96³ tanh meshes, run to steady or to t = 400, both walls' Nu | c_w 0: 3.2419 extrapolated (GCI 0.05 %), +0.03 % from phi-PICT and −0.10 % from Krasnov et al.; no field: time-dependent, mean 3.328 ± 0.024 on 96³, not gated; c_w > 0 needs thin walls on three axes, not run; GPU run, not in CI |
 | Thermal step, term by term and in time ([code verification](verification.md), `validation/verification.py`) | a manufactured solution for each term and for all at once, conducting walls included | every term second order in RMS on meshes to 64 or 128 cells; first order in time, the explicit force's error not growing with the field |
 | Periodic Q2D | analytical decay, energy identity, spectral incompressibility, spatial refinement, CPU/GPU parity | verified for the documented SM82 model and numerical gates; Tithof et al. 2017 critical Re within 1.2 % (row 15), vortex-lattice C in 3–7 only for Re_α ≥ 28 (row 13), see [Q2D anchors](q2d.md) |
 
