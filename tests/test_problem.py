@@ -981,7 +981,9 @@ def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_
     assert 0.79 < float(jnp.max(capped.history.advective_cfl)) <= 0.8
     with pytest.raises(ValueError, match="a heated euler run does not read Solver.cfl"):
         hartmax.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
-    with pytest.raises(TypeError, match="a Solution has no thermal state"):  # not handed on to the thermal start
+    with pytest.raises(
+        TypeError, match="a Solution has no thermal state"
+    ):  # not handed on to the thermal start
         hartmax.solve(new, Solver(dt=2.0e-3, steps=2), start=plain)
     # statistics through solve: a run in two parts is the run in one, and statistics=False drops carried sums
     counted = Solver(method="rk3", dt=2.0e-3, steps=2, statistics=True)

@@ -613,7 +613,9 @@ def _heated(
         state = _with_pressure(start)
     else:
         if isinstance(start, Solution):
-            raise TypeError("a heated run starts from None, \"steady\" or a ThermalState: a Solution has no thermal state")
+            raise TypeError(
+                'a heated run starts from None, "steady" or a ThermalState: a Solution has no thermal state'
+            )
         if flow.open_axis is None:
             velocity = solve_steady_state(flow).velocity if start == "steady" else None
         else:  # an open duct's flow evolves from its steady state, or from the inlet profile carried along it
