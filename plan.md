@@ -75,6 +75,7 @@ surfaces, magnetic induction (Rm ≪ 1 stays), 3-D turbulent heat transfer.
 - **Open.** The gaps of the 2.0.0 audit (#354) and the research-results storage (#336).
 - **2026-12-05 (#375).** A run in time without heat holds `Problem.flow_rate` at every step (it ran at the unit drive before); a heated run in time refuses it. Every `Solver` option a run does not read is refused away from its default (`solver._READS`, tabled in `docs/getting_started/problem.md`). The run log prints only what the run measured. `face_currents` documents which routes read `factorization`.
 - **Correction (2026-12-05).** The `output.py` row of the module table below still lists `StreamingSolverLogger`; it and `SolverStepRecord`, `LoggingSpec` and `RestartLogInfo` were deleted on 2026-12-05 (#378), and the run log is written by `Session`.
+- **2026-12-05 (#375).** The pipe through `solve` reads every input or refuses it, reports the flux as `flow_rate` (pi/8 for Poiseuille, the mean velocity before) and differentiates its field strength and wall conductance; `Solver.dtype` holds in either call order; central advection runs on a one-cell periodic axis; out-of-range inputs raise one sentence (`plan-log.md`).
 
 ### State at 7f8b8dd (2026-11-16)
 

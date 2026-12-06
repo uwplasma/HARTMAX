@@ -44,8 +44,7 @@ def host(value, what: str) -> np.ndarray:
     """Return ``value`` for the host-side setup of a kernel, which a derivative cannot pass through."""
     if is_traced(value):
         raise NotImplementedError(
-            f"{what} is traced, but its derivative needs the in-trace factorizations of Program H; "
-            "close over it, or difference the solve"
+            f"{what} is traced, but this solve has no derivative in it: close over it, or difference the solve"
         )
     return np.asarray(value, dtype=float)
 
@@ -56,7 +55,7 @@ def primal(value, what: str) -> float:
         return float(concrete_or_error(None, value, what))
     except jax.errors.ConcretizationTypeError as error:
         raise TypeError(
-            f"{what} is abstract (inside jit); the kernels set up on the host, so close over it "
+            f"{what} is abstract (inside jit or vmap); the kernels set up on the host, so close over it "
             "and differentiate with jax.grad outside jit"
         ) from error
 

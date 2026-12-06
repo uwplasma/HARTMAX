@@ -63,6 +63,18 @@ the field normal to the walls, and `solve` solves it: the steady drive of
 `channel(re=100, ha=10)` converges at second order to the exact open-circuit
 value.
 
+`pipe` is a circular pipe of unit radius on a polar grid, axes `(r, theta, z)`,
+in the Stokes limit and unit material. Its `bc` is its thin wall at `r = 1`
+(`Wall(conductance)`, or `conductivity` and `thickness`, which give
+`c = sigma_w t / sigma`, the thin-wall limit with an error of order `t/a`; the
+lower end of `r` is the axis) and `"periodic"` on theta and z. The field and the forcing are
+Cartesian, z along the pipe: only the transverse field and the axial force act
+on the developed flow, so an axial field gives Poiseuille flow and a uniform
+transverse force moves nothing. `flow_rate` is the flux through the section, as
+for a duct: pi/8 for Poiseuille flow at unit forcing (changed in the next
+release: the flux, as for a duct; it was the mean velocity). A resolved wall (`layers`),
+a second wall on the axis, other `bc` or another field refuse in one sentence.
+
 ## Solvers
 
 `Solver(method=...)` takes one of:
