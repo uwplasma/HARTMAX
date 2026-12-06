@@ -1948,6 +1948,7 @@ def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_f
     assert fine < gate and np.log2(coarse / fine) > 1.9
 
 
+@pytest.mark.slow
 def test_the_thermocapillary_cavity_meets_the_published_codes():
     """A square cavity between a hot and a cold wall under a flat free surface, with no gravity, at Prandtl
     number 1 and Reynolds number 1e4 on the velocity ``|gamma_T| dT / mu``. As Bammou et al. (2012, Table 1)
