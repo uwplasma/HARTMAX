@@ -249,14 +249,17 @@ at the scheme's formal order. The table leaves out:
 
 ## Resolved and one-sided conducting walls
 
-A wall resolved in cells has two exact checks in `tests/test_laminar_anchors.py`, Hunt's duct at Ha 20:
+A wall resolved in cells has two further checks in `tests/test_laminar_anchors.py`, Hunt's duct at Ha 20.
+Neither is a closed form:
 
 - **The thin-wall limit.** A wall of thickness $t$ and conductivity $\sigma_w=c\,\sigma a/t$ tends to the thin
-  wall of ratio $c$ as $t\to0$. At $c=0.1$ on 32 cells the resolved walls are $1.24\times10^{-3}$ and
-  $3.12\times10^{-4}$ above the thin walls on the same mesh at $t$ 0.05 and 0.025, order 1.99 in $t$.
+  wall of ratio $c$ as $t\to0$. The reference is HARTMAX's own thin-wall route on the same mesh (which the tests
+  above hold to Hunt's series), so this checks a limit between two routes of the code. At $c=0.1$ on 32 cells the
+  resolved walls are $1.24\times10^{-3}$ and $3.12\times10^{-4}$ above the thin walls at $t$ 0.05 and 0.025,
+  order 1.99 in $t$.
 - **One conducting Hartmann wall** (`Sides`), the other insulating, against the Chebyshev solve of
-  `validation.shercliff` with the two walls' ratios apart: $+7.04\times10^{-3}$ and $+1.81\times10^{-3}$ on 32
-  and 64 cells (6 and 12 per layer), order 1.96.
+  `validation.shercliff` with the two walls' ratios apart, itself converged to about $4\times10^{-5}$ (48 and 64
+  points): $+7.04\times10^{-3}$ and $+1.81\times10^{-3}$ on 32 and 64 cells (6 and 12 per layer), order 1.96.
 
 The other resolved-wall values in that file (thick walls of finite thickness, conducting side walls, a varying
 field) are regression pins from finer meshes and the retired cell-centred solver, not validations: no exact or
