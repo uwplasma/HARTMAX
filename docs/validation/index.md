@@ -21,7 +21,7 @@ python examples/hartmann_example.py
 
 ```text
 Solving Hartmann flow at Ha = 20 on 24 cells across the field...
-  residual 4.89e-09, flow rate 0.193358
+  residual 3.15e-09, flow rate 0.193358
 Analytical profile error (velocity / peak): L2 1.136e-02, Linf 1.679e-02
 Wrote artifacts/examples/hartmann/hartmann_summary.json
 ```
