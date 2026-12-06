@@ -678,7 +678,10 @@ def test_the_dtype_is_the_solvers_in_either_order(problem, solver, gate):
 def test_a_float32_solve_in_a_fresh_process_then_float64_gives_each_its_dtype():
     """Without x64 on at import, as a user's process starts, and without a warning on a new mesh; Q2D too."""
     script = (
-        "import warnings; warnings.simplefilter('error'); import numpy as np, hartmax\n"
+        "import warnings; warnings.simplefilter('error')\n"
+        # pyproject.toml's one ignored warning, which a subprocess does not inherit: SOLVAX >= 0.37 under JAX < 0.8.2
+        "warnings.filterwarnings('ignore', 'JAX 0.5.0 to 0.8.1 constant-fold', RuntimeWarning)\n"
+        "import numpy as np, hartmax\n"
         "p = hartmax.duct(2, 14, cells_in_layer=2)\n"
         "a, b = (np.asarray(hartmax.solve(p, hartmax.Solver(dtype=d)).velocity[0].data) for d in ('float32', 'float64'))\n"
         "print(a.dtype, b.dtype, np.max(np.abs(a - b)) / np.max(np.abs(b)))\n"
