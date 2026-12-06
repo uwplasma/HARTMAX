@@ -118,7 +118,7 @@ SPECTRAL_MEAN_VELOCITY = {
 }
 SPECTRAL_FLOW_RATE = {key: np.pi * mean for key, mean in SPECTRAL_MEAN_VELOCITY.items()}
 # Error of the insulating pipe against it, measured on macOS arm64 and Linux x86-64; the gates are 1.3 times it.
-PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 3.18e-3}
+PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 2.02e-3}
 
 
 @pytest.mark.parametrize(
