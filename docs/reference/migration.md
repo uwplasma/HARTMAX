@@ -31,8 +31,10 @@ the same object.
 | root names other than `Problem`, `Solver`, `Output`, `solve`, the presets and the runtime calls (`from lmhdx import Wall, Q2DProblem, WallLayer`) | their modules: `from hartmax.problem import Wall`, `from hartmax.q2d import Q2DProblem`, `from hartmax.units import WallLayer` |
 | `lmhdx.fully_developed`, `lmhdx.cases` (`CaseSpec`, `RunConfig`), `lmhdx.io` | removed with their entry points above |
 
-## Changes after 2.0
+## Changes in 2.0.2
 
-- `hartmax.core3d.advance`, called outside a trace at a fixed step, raises `hartmax.solver.NumericalFailure` naming
-  the first non-finite step of the call (the run is the exception's `trajectory`) instead of returning a non-finite
-  run. Traced calls, and runs given `dt` or `cfl`, are unchanged; `hartmax.solve` rejects such a run as before.
+- A fixed-step `hartmax.core3d.advance` called outside a trace that ends non-finite now raises
+  `hartmax.solver.NumericalFailure`, naming the first non-finite step of the call (the run is the exception's
+  `trajectory`), where it returned the non-finite run. Traced calls, and runs given `dt` or `cfl`, are unchanged;
+  `hartmax.solve` rejects such a run as before. A fixed-step run's `Trajectory.finite`, all a traced call has, now
+  covers the pressure and the potential as well as the velocity.

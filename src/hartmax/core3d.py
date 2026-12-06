@@ -1732,7 +1732,8 @@ def advance(
 
     Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step; outside a
     trace, one that ends non-finite raises :class:`~hartmax.solver.NumericalFailure` naming its first non-finite
-    step, with the run as its ``trajectory`` (traced, ``Trajectory.finite`` records it). A passed
+    step, with the run as its ``trajectory`` (traced, ``Trajectory.finite`` records it). That check copies
+    ``finite`` to the host, which waits for the device, so a loop of such calls does not overlap them. A passed
     ``dt`` is an argument of the compiled run, so a new step does not compile again, and the factorizations
     are reshifted to it in the trace. With ``cfl`` each step
     is ``min(dt, courant_step(velocity, scheme, cfl))``: ``cfl`` is the fraction of the scheme's
