@@ -30,23 +30,6 @@ EXCLUDED_PARTS = {
 EXCLUDED_FILES = {".coverage", "coverage.xml"}
 CURRENT_STATE_TERMS = ("legacy", "deprecated", "previously", "no longer", "backward compat")
 
-RESEARCH_STAGE: set[str] = set()
-COMPATIBILITY: set[str] = set()
-VISUALIZATION: set[str] = set()
-VALIDATION: set[str] = set()
-
-
-def _role(name: str) -> str:
-    if name in COMPATIBILITY:
-        return "compatibility_facade"
-    if name in RESEARCH_STAGE:
-        return "research_stage_extension"
-    if name in VISUALIZATION:
-        return "visualization"
-    if name in VALIDATION:
-        return "validation_and_evidence"
-    return "stable_core"
-
 
 def _root_exports(root: Path) -> list[str]:
     tree = ast.parse((root / PACKAGE_ROOT / "__init__.py").read_text(encoding="utf-8"))
@@ -142,14 +125,11 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
     modules = []
     for path in sorted((root / PACKAGE_ROOT).glob("*.py")):
         text = path.read_text(encoding="utf-8")
-        role = _role(path.name)
         modules.append(
             {
                 "path": path.relative_to(root).as_posix(),
                 "lines": len(text.splitlines()),
                 "bytes": path.stat().st_size,
-                "role": role,
-                "owner": role,
             }
         )
     test_files = sorted((root / "tests").glob("test_*.py"))
@@ -199,11 +179,7 @@ def build_inventory(root: Path = ROOT) -> dict[str, Any]:
             "package_module_count": len(modules),
             "total_package_lines": sum(module["lines"] for module in modules),
             "largest_package_module_lines": max(module["lines"] for module in modules),
-            "maintained_core_lines": sum(
-                module["lines"]
-                for module in modules
-                if module["role"] in {"stable_core", "compatibility_facade"}
-            ),
+            "maintained_core_lines": sum(module["lines"] for module in modules),
             "test_file_count": len(test_files),
             "test_lines": sum(len(path.read_text(encoding="utf-8").splitlines()) for path in test_files),
             "external_validation_file_count": len(external_validation),
