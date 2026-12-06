@@ -88,13 +88,26 @@ the tabulated $2.66441\times10^{-3}$.
 ## Step control
 
 `courant_step` takes a fraction of the RK3 limit $C=\sqrt3$. The explicit Lorentz force below is stable while
-$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, at
-$\Delta t\,\lambda<23.6$: the current a potential returns is explicit, and a balanced mode that also diffuses grows
-past that product (the stage map's least limit, 23.62 at $\Delta t\,\nu k^2=13.4$). The even Crank-Nicolson split
-grows past 6.75. Measured by bisection in three dimensions, the largest stable product is 23.4 to 36 under the uneven
-split against 6.7 to 11 under the even one ($Ha$ 5 to 1000, channels and ducts): a mesh too coarse to hold the worst
-mode raises both. Under the even split a duct at $Ha=5$ ran to $10^{12}$ at $\Delta t\,\lambda=25$. `advance` refuses such a step unless
-the field lies along the only axis with more than one cell, where no current returns. Euler is not bounded there. The open-duct march takes the smaller of a Courant step and a
+$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, in
+$\beta=\Delta t\,\sigma|\mathbf B|^2/\rho$: the current a potential returns is explicit, and so is the off-diagonal part
+of $\sigma(B^2I-\mathbf B\mathbf B^{\mathsf T})/\rho$, since the shift takes only its diagonal. The step's amplification
+on a periodic Fourier mode is a 3 × 3 map of the field's direction, the wavevector's and $\Delta t\,\nu k^2$. For a field
+along an axis its worst mode is a balanced one across the field, which first grows at $\beta=23.620488$ with
+$\Delta t\,\nu k^2=13.40$; the even Crank-Nicolson split grows past 6.749767. In other directions the off-diagonal force
+can grow sooner; over every direction, wavevector and diffusion rate the least limit is $\beta=5.277899$ (4.828713
+under the even split), for a field 45° between two axes and a wavevector along it with no diffusion. The uneven split
+thus raises an axis's limit 3.5 times and the oblique limit 1.09 times. `advance` refuses $\beta\ge23.6204$ for a field
+along an axis, and $\beta\ge5.2778$ at the peak $|\mathbf B|^2$ for a field with two or more components or one that
+varies in space, unless the field lies along the only axis with more than one cell, where no current returns. A field
+at 17° within a plane, $(0, 0.6, 2)$, has its own limit of 10.5225 (6.7498 under the even split) and is held at the
+oblique one. Measured by bisection in three dimensions with a field along an axis, the largest stable product is 23.4
+to 36 under the uneven split against 6.7 to 11 under the even one ($Ha$ 5 to 1000, channels and ducts): a mesh too
+coarse to hold the worst mode raises both. Under the even split a duct at $Ha=5$ ran to $10^{12}$ at $\beta=25$. A
+periodic $8^3$ box with $\mathbf B=3(0,\sin45°,\cos45°)$ and $\nu=10^{-4}$ holds a $10^{-12}$ disturbance for 1000
+steps at $\beta=5.27$ and grows at 5.3 (4.83 and 4.9 under the even split). Euler under the shift has no such limit on a
+periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at
+$\beta=5$ on $16^3$ at $Ha=100$ ([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
 

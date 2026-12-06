@@ -1709,24 +1709,34 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     return half_cells, total
 
 
-def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
-    """Refuse RK3 under the implicit shift at a ``dt sigma B^2 / rho`` of 23.6 or more where a current can return.
+# The dt sigma |B|^2 / rho at which RK3 under the implicit shift first grows: the stage map's least limit over every
+# wavevector and diffusion rate, for a field along an axis (23.620488, a balanced mode) and over every other direction
+# (the shift leaves the off-diagonal force explicit; least 45 degrees between two axes, 5.277899). Numerics: time.
+_SHIFT_LIMITS = (23.6204, 5.2778)
 
-    The returning current's force is explicit and the shift implicit, so a balanced mode that also diffuses grows
-    past that product (the stage map's least limit over both, 23.62; a duct at Ha 20 is stable at 23.4, grows at 24;
-    the even Crank-Nicolson split grows past 6.75). A field along the only axis with more than one cell (a 1-D
-    Hartmann channel) returns none and runs at any step.
+
+def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
+    """Refuse RK3 under the implicit shift where a current can return, at ``dt sigma |B|^2 / rho`` past its limit.
+
+    The returning current's force is explicit and the shift implicit, so a balanced mode that also diffuses grows past
+    23.62 for a field along an axis (6.75 under the even Crank-Nicolson split). The shift takes only the diagonal of
+    ``sigma (B^2 I - B B^T) / rho``, so a field with two or more components, or one that varies, is held at the least
+    limit over directions, 5.2778 (4.8287 under the even split), at its peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
     """
     field, damping = problem.magnetic_field, problem.magnetic_damping
     if scheme != RK3 or damping != "implicit" or is_traced(dt, field, problem.conductivity, problem.density):
         return
-    returns = isinstance(field, ImposedField) or any(
+    imposed = isinstance(field, ImposedField)
+    returns = imposed or any(
         cells > 1 and np.cross(np.asarray(field, float), np.eye(3)[axis]).any()
         for axis, cells in enumerate(problem.grid.shape)
     )
-    if returns and (product := float(dt) * max(problem.damping_rates)) >= 23.6:
+    limit = _SHIFT_LIMITS[int(imposed or np.count_nonzero(field) > 1)]
+    product = float(dt) * float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
+    if returns and product >= limit:
+        kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
         raise ValueError(
-            f"rk3 with the implicit damping shift needs dt * sigma B^2 / rho under 23.6, got {product:.3g}"
+            f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
         )
 
 
