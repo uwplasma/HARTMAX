@@ -101,7 +101,8 @@ jobs:
   compatibility:
     name: Python 3.11 (${{ matrix.label }})
     needs: scope
-    if: needs.scope.outputs.full == 'true' && github.event_name != 'pull_request'
+    # Also on a ready pull request: the full suite on Linux, beside the macOS regression jobs of pr-tests.
+    if: needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -158,6 +159,7 @@ jobs:
             --coverage-xml artifacts/test-evidence/${{ matrix.label }}/coverage.xml \
             --junit-xml artifacts/test-evidence/${{ matrix.label }}/junit.xml
       - name: Save covered test evidence
+        if: github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/${{ matrix.label }}
