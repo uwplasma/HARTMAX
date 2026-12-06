@@ -106,7 +106,9 @@ coarse to hold the worst mode raises both. Under the even split a duct at $Ha=5$
 periodic $8^3$ box with $\mathbf B=3(0,\sin45°,\cos45°)$ and $\nu=10^{-4}$ holds a $10^{-12}$ disturbance for 1000
 steps at $\beta=5.27$ and grows at 5.3 (4.83 and 4.9 under the even split). Euler under the shift has no such limit on a
 periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at
-$\beta=5$ on $16^3$ at $Ha=100$ ([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+$\beta=5$ on $16^3$ at $Ha=100$ ([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)). That duct
+grows under this RK3 too below its refusal, 1.98 times a step at $\beta=7$ and 35 at 20, where the even split
+decays to its own refusal (0.97 a step at 6.7), so the refusal does not bound a duct with stretched side walls.
 The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
