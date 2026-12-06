@@ -1,5 +1,6 @@
 """Fully developed pipe flow: the other geometry of the validation ladder."""
 
+import dataclasses
 from importlib.resources import files
 
 import jax
@@ -196,6 +197,9 @@ def test_a_pipe_tolerance_out_of_reach_raises():
     problem = pipe_problem(hartmann=20.0, radial=12, azimuthal=16)
     with pytest.raises(RuntimeError, match="did not converge"):
         solve_pipe(problem, tolerance=1e-30)
+    # A concrete primal under jax.grad is checked too, not returned as NaN.
+    with pytest.raises(RuntimeError, match="did not converge"):
+        jax.grad(lambda c: jnp.sum(solve_pipe(dataclasses.replace(problem, wall_conductance=c), tolerance=1e-30)[0].data))(0.1)
 
 
 def test_the_conducting_pipe_converges_to_the_reference():

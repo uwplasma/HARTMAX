@@ -274,12 +274,16 @@ def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts
     scale = jnp.max(jnp.abs(drive.data))
     remaining = jnp.max(jnp.abs(residual.data))
     # The residual is certified at 1e5 times the Krylov tolerance: 1e-6 of the drive at the default.
-    # Under a trace a miss is NaN, the only signal it can carry; outside one it is an error.
+    # Inside jit a miss is NaN, the only signal a tracer can carry.
     converged = remaining <= 1.0e5 * tolerance * jnp.maximum(scale, 1.0)
-    if not is_traced(converged) and not converged:
+    try:  # the primal under jax.grad is concrete, so a miss is an error there too
+        missed = not primal(converged, "the convergence flag")
+    except TypeError:  # abstract, inside jit
+        missed = False
+    if missed:
         raise RuntimeError(
-            f"the pipe solve did not converge: residual {float(remaining):.3e} against a drive of "
-            f"{float(scale):.3e}; raise max_restarts or resolve the wall layer"
+            f"the pipe solve did not converge: residual {primal(remaining, 'the residual'):.3e} against a drive of "
+            f"{primal(scale, 'the drive'):.3e}; raise max_restarts or resolve the wall layer"
         )
     velocity = velocity.replace_data(jnp.where(converged, velocity.data, jnp.nan))
     return velocity, _potential(velocity, problem, factorization)[0]
