@@ -1121,7 +1121,8 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
             # |sum b| <= sum |b| is exact, but a GPU may sum the two in different orders, and a one-signed round-off
             # source then failed it at 1.0 (a converged solve came back NaN). Each sum is within (n - 1) u sum |b|
-            # of exact in any order, u = eps / 2: 2 n eps is about twice the two together, conservative.
+            # of exact in any order, u = eps / 2: 2 n eps is about twice the two together, conservative. Redundant
+            # once the SOLVAX floor takes defect_rtol >= 1 as no test (SOLVAX #254): then back to 1.0.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
                 gradient=gradient,
@@ -1256,12 +1257,10 @@ def _advance_momentum(
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
     raw = -divergence(predicted).data
-    # A divergence under the field's round-off is noise, and CG started on noise can break down: zero it per cell.
-    # Zero all of it when, besides, its RMS is under that floor and no cell exceeds three times it: an error of
-    # d max|w_a| in each w_a gives at most 2 d scale per cell, so such a source is what 24 eps of the predicted
-    # velocity makes (a parallel flow's round-off peaks at 27-35 eps scale on 256^3 and 512x16x16), and its
-    # projection takes no iteration. A source in a few cells passes the RMS test but not the peak one. Written so
-    # a NaN stays: zeroed, it made a non-finite stage read as converged.
+    # Round-off is not a source (CG started on it can break down): zero it per cell under the floor, and all of it
+    # when its RMS is under the floor and no cell exceeds 3x it, so a skipped source leaves at most 48 eps scale per
+    # cell (16 per cell on the per-cell rule alone). The 3 keeps the measured round-off of a parallel flow up to
+    # 256^3; larger meshes reach it and are solved as before. A NaN is kept, so a non-finite stage is rejected.
     scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
     floor = jax.lax.stop_gradient(16 * jnp.finfo(raw.dtype).eps * scale)
     size = jnp.abs(jax.lax.stop_gradient(raw))
@@ -1785,7 +1784,7 @@ def advance(
     if finite is not None and not finite.all():  # a fixed step does not hold the last finite state
         from .solver import NumericalFailure
 
-        failure = NumericalFailure(f"the run is not finite from step {int(finite.argmin()) + 1}")
+        failure = NumericalFailure(f"the run is not finite from step {int(finite.argmin()) + 1} of this call")
         failure.trajectory = found
         raise failure
     return found
@@ -1803,7 +1802,8 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
                 velocity, problem, factorization, viscous, scheme, force, now, pressure
             )
             dt = jnp.asarray(problem.dt, now.dtype)
-            finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(f.data)) for f in updated]))
+            leaves = jax.tree.leaves((updated, pressure, potential))  # what the cfl path checks too
+            finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in leaves]))
             now = now + problem.dt
         else:  # a step that would end non-finite is not taken, nor is any after it: the run holds there
             dt = largest

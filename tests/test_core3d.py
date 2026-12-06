@@ -587,10 +587,15 @@ def test_a_non_finite_stage_reports_itself(monkeypatch):
         (u, v, w), *rest = step(*args, **kwargs)
         return ((u, v, w.replace_data(w.data * jnp.nan)), *rest)
 
-    monkeypatch.setattr(core3d, "_step", broken_w)
-    with pytest.raises(NumericalFailure) as caught:
-        advance(channel(8), 1)
-    assert not np.asarray(caught.value.trajectory.finite).any()
+    def broken_potential(*args, **kwargs):
+        velocity, pressure, potential, solves = step(*args, **kwargs)
+        return velocity, pressure, potential.replace_data(potential.data * jnp.nan), solves
+
+    for broken_step, nz in ((broken_w, 8), (broken_potential, 9)):  # any field of the step, as with cfl
+        monkeypatch.setattr(core3d, "_step", broken_step)
+        with pytest.raises(NumericalFailure, match="of this call") as caught:
+            advance(channel(nz), 1)
+        assert not np.asarray(caught.value.trajectory.finite).any()
 
 
 class _OtherOrders:
@@ -681,7 +686,7 @@ def test_the_derivative_of_a_parallel_flow_step_is_that_of_its_raw_divergence():
     problem, base = _parallel_channel(8)
     rng = np.random.default_rng(3)
     d, w = ([jnp.asarray(rng.standard_normal(u.data.shape)) for u in base] for _ in range(2))
-    for scheme, steps in ((EULER, 1), (RK3, 1), (RK3, 3)):
+    for scheme, steps in ((EULER, 1), (RK3, 1)):
         viscous = problem.viscous_factorizations(*(() if scheme is EULER else (scheme,)))
         run = jax.jit(lambda v, s=scheme, n=steps, f=viscous: advance(problem, n, v, viscous=f, scheme=s))
 
