@@ -352,6 +352,109 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
         hartmax.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
 
 
+def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path):
+    # It ran a flow_rate problem at the unit drive with no error: target 2.0, flux 0.95 after 50 Euler steps.
+    from hartmax.core3d import _flux
+
+    problem = duct(5, 8, cells_in_layer=2, flow_rate=2.0)
+    late = hartmax.solve(problem, Solver("euler", dt=1.0, steps=40))
+    assert float(_flux(late.velocity[0])) == pytest.approx(2.0, rel=1e-15) and float(late.flow_rate) == float(
+        _flux(late.velocity[0])
+    )
+    assert float(late.pressure_gradient) == pytest.approx(
+        float(hartmax.solve(problem).pressure_gradient), rel=1e-11
+    )
+    assert float(late.pressure_gradient) == float(late.history["pressure_gradient"][-1])
+    # The drive rides in the record: a run in chunks is the run in one, bit for bit.
+    solver = Solver(dt=0.01, steps=2)
+    whole, chunks = (
+        hartmax.solve(problem, solver, *o) for o in ((), (hartmax.Output(str(tmp_path), every=1),))
+    )
+    assert _same(whole.fields, chunks.fields) and whole.pressure_gradient == chunks.pressure_gradient
+
+    def run(q):
+        return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), Solver(dt=0.01, steps=1)).velocity[0].data)
+
+    central = (run(2.0 + 1e-5) - run(2.0 - 1e-5)) / 2e-5
+    assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-8)
+
+
+def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution():
+    """RK3 with central transport from a 3-D projected start, where advection is not zero."""
+    from hartmax.core3d import _flux, project, zero_velocity
+
+    problem = channel(re=100.0, ha=0.0, cells=(4, 4, 8), lengths=(2.0, 1.0), advection="central")
+    kernel = channel_kernel(problem, 0.02)[0]
+    grid = kernel.grid
+
+    def at(axis):  # the coordinates of the faces normal to ``axis``
+        return np.ix_(*(np.asarray(grid.faces[k] if k == axis else grid.centers[k]) for k in range(3)))
+
+    (x, y, z), (s, t, r) = at(0), at(1)
+    u = 1.5 * (1 - z**2) + 0.4 * np.sin(np.pi * x) * np.cos(2 * np.pi * y) * (1 - z**2)
+    v = 0.3 * np.cos(np.pi * s) * np.sin(2 * np.pi * t) * (1 - r**2)
+    rest = zero_velocity(kernel)
+    start = (rest[0].replace_data(jnp.asarray(u)), rest[1].replace_data(jnp.asarray(v)), rest[2])
+    start = project(start, kernel)[0]
+    solver = Solver("rk3", dt=0.02, steps=2)
+    one = hartmax.solve(problem, dataclasses.replace(solver, steps=4), start=start)
+    first = hartmax.solve(problem, solver, start=start)
+    again, alone = (hartmax.solve(problem, solver, start=s) for s in (first, first.velocity))
+    assert float(_flux(one.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-15)
+    assert _same(one.velocity, again.velocity)  # a Solution carries its drive and pressure
+    # A velocity alone: the drive is that of a first step held at the rate, taken again at it (it was off by 3.6e-5).
+    assert max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(one.velocity, alone.velocity)) < 1e-8
+
+
+def test_a_heated_run_in_time_refuses_a_flow_rate():
+    heated = _heated_duct()[0]
+    with pytest.raises(NotImplementedError, match="holds no flow rate: give the forcing"):
+        hartmax.solve(heated.replace(forcing=(0.0, 0.0, 0.0), flow_rate=1.0), Solver(dt=2.0e-3, steps=2))
+
+
+def _solver_table():
+    """The option x run-kind table of docs/getting_started/problem.md, as ``{option: [used, ...]}``."""
+    text = (Path(__file__).resolve().parents[1] / "docs/getting_started/problem.md").read_text()
+    rows = [
+        line.split("|")[1:-1] for line in text.splitlines() if line.startswith("| `") and "| used" in line
+    ]
+    return {row[0].strip(" `"): [cell.strip() == "used" for cell in row[1:]] for row in rows}
+
+
+def test_every_solver_option_is_read_by_a_run_or_refused():
+    # A run in time ignored tol and the heat limits (advective_cfl_limit=1e-6 ran to the end); a steady solve ignored
+    # steps, checkpoint, history, the heat limits and magnetic_damping, all without a word.
+    from hartmax.solver import _READS
+
+    kinds = list(_READS)
+    assert _solver_table() == {
+        f.name: [f.name in _READS[k] for k in kinds] for f in dataclasses.fields(Solver)
+    }
+    new, _, heated = _heated_duct()
+    cases = {
+        "steady": (duct(5, 8, cells_in_layer=2), Solver("stokes")),
+        "projection": (duct(5, 8, cells_in_layer=2), Solver(dt=0.01, steps=2)),
+        "heated euler": (new, Solver(dt=2.0e-3, steps=2)),
+        "heated rk3": (new, Solver("rk3", dt=2.0e-3, steps=2)),
+        "ThermalProblem": (heated, Solver(dt=2.0e-3, steps=2)),
+        "Q2D": (q2d(shape=(8, 8)), Solver(dt=0.01, steps=2)),
+    }
+    assert list(cases) == kinds
+    changed = dict(steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
+                   buoyancy_courant_limit=1.0, divergence_tolerance=1e-8, magnetic_damping="explicit", cfl=0.5,
+                   statistics=True)  # fmt: skip
+    for kind, (problem, solver) in cases.items():
+        for name in sorted(set(changed) - _READS[kind]):
+            with pytest.raises(ValueError, match=f"a {kind} run does not read Solver.{name},"):
+                hartmax.solve(problem, dataclasses.replace(solver, **{name: changed[name]}))
+    # A run in time without heat reads history now, as the stride of its diagnostics.
+    problem, solver = cases["projection"]
+    every, second = (
+        hartmax.solve(problem, dataclasses.replace(solver, steps=4, history=h)) for h in (None, 2)
+    )
+    assert _same(second.history, {name: series[1::2] for name, series in every.history.items()})
+
+
 def test_the_four_fields_are_pytrees_and_agree_on_a_uniform_field(tmp_path):
     base = duct(20, 32)
     reference = hartmax.solve(base).velocity[0].data
@@ -858,7 +961,7 @@ def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_
     )  # 1.5 * sqrt(3) > upwind's 0.8
     assert float(jnp.max(low.history.advective_cfl)) < 0.2 * 1.7321
     assert 0.79 < float(jnp.max(capped.history.advective_cfl)) <= 0.8
-    with pytest.raises(ValueError, match="a heated one under rk3"):
+    with pytest.raises(ValueError, match="a heated euler run does not read Solver.cfl"):
         hartmax.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
     # statistics through solve: a run in two parts is the run in one, and statistics=False drops carried sums
     counted = Solver(method="rk3", dt=2.0e-3, steps=2, statistics=True)
