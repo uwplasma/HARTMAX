@@ -28,22 +28,31 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$, which lies inside $(0,1]$ wherever
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
-- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest
-  cell is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at
-  most that in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the
-  singular pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so
-  the tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A parallel
-  flow (a Hartmann channel's $u_x(z)$) leaves no round-off near the floor, so its stages take no iteration at any
-  size measured (16$^3$ to 384$^3$, float64 and float32). The implicit viscous solve keeps a velocity component that
-  is uniform along its own periodic axis exactly uniform: on that axis it subtracts the first slice before the dense
-  transform and carries it to the constants' mode alone, whose eigenvector is set to $r/|r|$ ($r$ the square roots
-  of the axis weights), and restores that mode after the inverse transform without it. The uniform part meets the
-  transform as exact zeros, the split is exact in arithmetic, and it adds no pass over the field. The largest stage
-  divergence is then under $10^{-6}\epsilon$ times that sum where the axis's cells are equal to the bit, and under
-  $2.1\epsilon$ times that sum where they differ by round-off (`uniform_faces` at 24, 31, 48 or 384 cells), which the
-  Lorentz force's metric weights leave. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$
-  of its largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum, on which the stages
-  iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64).
+- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest cell
+  is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at most that
+  in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the singular
+  pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so the
+  tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A developed flow
+  along a periodic axis (a Hartmann channel's $u_x(z)$, a periodic duct's $u_z(x,y)$ in a transverse field) leaves no
+  round-off near the floor, so its stages take no iteration (channel: 16$^3$ to 384$^3$; duct: Ha 20 to 100, 24$^3$
+  and 32$^3$ at a stable step, CPU; float64 and float32). The implicit viscous solve keeps a velocity component that
+  is uniform along its own periodic axis exactly uniform, and the potential solve keeps a potential whose source is
+  uniform along the first periodic axis exactly uniform: along that axis each subtracts the first slice before the
+  dense transform and carries it to the constants' mode alone, whose eigenvector is set to $r/|r|$ ($r$ the square
+  roots of the axis weights), and restores that mode after the inverse transform without it. The uniform part meets
+  the transform as exact zeros and the split is exact in arithmetic, at no measurable cost. The divergence takes the
+  difference of the face velocities before it multiplies by the face area wherever that area is constant along its own
+  axis (all but a radial face), so a uniform flow differences to exact zeros. The largest stage divergence is then
+  zero where the axis's cells are equal to the bit. Where they differ by round-off (`uniform_faces` at 24, 31 or 48
+  cells over a length of 2), the metric weights of the Lorentz force leave a few $\epsilon$ times that sum (at most
+  3.2 measured), under the floor. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$ of its
+  largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum in a channel and 80 to 870 in a
+  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). A duct at $\Delta
+  t\,\sigma B^2/\rho = 20$ (Ha 100, $\Delta t = 2\times10^{-3}$) is unstable to along-flow variations (a $10^{-10}$
+  disturbance grows 14 times a step in RK3, 9.5 in Euler; at $\Delta t = 5\times10^{-4}$ it decays): there the
+  round-off of the transforms seeded that growth, so that in float32 the flow lost its divergence-free state within 10
+  steps; the exact solve leaves a developed flow on its exact state but does not stabilize the step for a flow that
+  varies along the axis.
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.
