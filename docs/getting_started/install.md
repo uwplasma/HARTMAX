@@ -73,3 +73,21 @@ HARTMAX sets no XLA flag on its own. `hartmax.configure(gpu_gemm=True)` adds
 `--xla_gpu_enable_triton_gemm=false` to `XLA_FLAGS`. This halves the GPU compile time of a steady solve and
 makes a warm solve about 10 % slower. Call it before the first array is made. A value you set yourself takes
 precedence.
+
+## Several devices and nodes
+
+The quasi-2D solve (`hartmax.q2d`) can shard its state along `x` over the devices JAX sees, and prints the route
+once, flushed: `hartmax q2d 4096x4096: 1 of 4 gpu devices, 1 process(es); HARTMAX_DEVICES=N or all uses more`.
+`HARTMAX_DEVICES=N` uses the first `N` devices (`nx` must divide by `N`) and `all` uses every device; the default is
+one device. The answer matches the single-device one to round-off. The partitioner gathers the state for each transform, so sharding does not speed up a
+grid that fits one device (see `docs/_static/device_scaling.webp`); it is for grids that do not fit. The staggered 3-D
+core runs on one device. Run independent cases on the other devices as separate processes
+(`CUDA_VISIBLE_DEVICES=1 python case.py`).
+
+- Several CPU devices: `XLA_FLAGS=--xla_force_host_platform_device_count=4 HARTMAX_DEVICES=4 python case.py`.
+- Several GPUs on one node: `HARTMAX_DEVICES=all python case.py`.
+- Several nodes: call `hartmax.configure(distributed=True)` before the first array is made, then
+  `srun --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none python case.py` with `HARTMAX_DEVICES=all`. It starts
+  `jax.distributed` from the Slurm environment, and every process runs the same script.
+
+`scripts/scaling_benchmark.py` times cold (compile included) and warm solves for strong and weak scaling and writes JSON.

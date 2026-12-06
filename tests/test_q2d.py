@@ -457,7 +457,7 @@ from hartmax.q2d import Q2DProblem, solve_q2d
 x = 2 * np.pi * np.arange(16) / 16
 problem = Q2DProblem(jnp.asarray(np.sin(x)[:, None] * np.sin(x)[None, :]), viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=10)
 decay = np.exp(-(0.02 * 2 + 0.1) * 0.1)
-for count in ("1", "2", "auto"):
+for count in ("1", "2", "all"):
     os.environ["HARTMAX_DEVICES"] = count
     result = solve_q2d(problem)
     np.testing.assert_allclose(np.asarray(result.vorticity), decay * np.asarray(problem.initial_vorticity), atol=1e-8)
@@ -478,5 +478,5 @@ else:
         env={**os.environ, "JAX_PLATFORMS": "cpu", "JAX_ENABLE_X64": "true", "XLA_FLAGS": "--xla_force_host_platform_device_count=2"},
     )
     routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
-    # One line per distinct route: the auto route of this small grid is the one device already announced.
+    # One line per distinct route: "all" on two devices is the route already announced.
     assert [line.split(": ")[1].split(" devices")[0] for line in routes] == ["1 of 2 cpu", "2 of 2 cpu"]
