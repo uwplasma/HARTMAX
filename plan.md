@@ -1561,9 +1561,16 @@ production movies and raw data as release assets with checksums.
 | `docs/_static/duct_design_law.webp` | s* against H, from `validation/duct_design_law.py` | 10 KB | release docs (#341) |
 | `docs/_static/wall_stack.webp` | The Li, AlN and 316L wall stack, its effective conductance with pinholes and the solved current, from `examples/li_aln_wall_stack_example.py` | 21 KB | release docs (#341) |
 | Stellarator channel | coil field along the channel, ΔP, wall current | ≤ 150 KB + MP4 | Phase 6.2 |
+| `docs/_static/channel_turbulence_3d.webp` | README movie: the KZB channel (Re 6667, Ha 30 along the span, tanh A = 2) on 128³, streamwise velocity less its plane mean on three faces of the box, the top face at z+ = 15, fixed camera; 64 frames 0.25 apart after 100 time units of burn-in, the last 12 cross-faded into the first 12 so the loop has no cut (52 frames shown); 0.050 s per step on one A100, 4 min 16 s for the run | 367 KiB | README movies (#395) |
+| `docs/_static/fringe_currents_3d.webp` | README movie: the ANL fringe duct, insulating, inertialess, Ha 100 to 0, 140 × 48 × 48 cells, velocity on the mid-plane and current lines traced above it, fixed camera, pulses travelling along the current lines with a period of 24 frames; 26 s for the solve on a laptop CPU | 32 KiB | README movies (#395) |
 
 `docs/_static/q2d_vortex_decay.webp` (36 KB) is tracked without a row. The
 twelve tracked WebP files total 1,179,326 bytes, 674 bytes under the budget.
+Media budget, 2026-12-06 (#395): with the two README movies, the unused
+`q2d_turbulence_256.webp` and `pipe_flow.webp` deleted (no page showed them) and
+the lossy stills re-encoded at WebP quality 70 (the generator's setting), 19
+tracked WebP files total 1,149,062 bytes. The Git media budget is now that
+measured total, 1,149,062 bytes, replacing 1.18 MB.
 
 Figure rules: resolved profiles (≥ 20 points for smooth curves), discrete
 controls drawn as points, three meshes for convergence, infeasible or failed
