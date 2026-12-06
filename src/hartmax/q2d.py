@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import partial
+import os
+from dataclasses import dataclass, replace
+from functools import cache, partial
 from math import isfinite
+
+import numpy as np
 
 import jax
 import jax.numpy as jnp
@@ -325,9 +328,48 @@ def evolve_q2d(
     )
 
 
-def solve_q2d(problem: Q2DProblem) -> Q2DResult:
-    """Evolve IFRK4 fields and enforce Courant and normalized energy-budget gates."""
+SHARD_CELLS = 2**26  # an auto route shards only a grid this large: below it one device is faster (see spread)
 
+
+@cache
+def _announce(shape, count, devices, processes, platform):
+    print(f"hartmax q2d {shape[0]}x{shape[1]}: {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N sets the count", flush=True)  # fmt: skip
+
+
+def spread(problem: Q2DProblem) -> Q2DProblem:
+    """Place the state of ``problem`` on the devices JAX sees, sharded along ``x``, and print the route (flushed, once).
+
+    ``HARTMAX_DEVICES`` chooses: ``N`` the first ``N`` of ``jax.devices()`` (``nx`` must divide by it), ``all`` every
+    device, and ``auto`` (the default) all of them for a grid of at least ``SHARD_CELLS`` cells divisible by their
+    number, else one. The partitioner gathers for the transforms, so the answer is the single-device one to round-off
+    but a grid that fits one device runs slower sharded; sharding is for grids that do not. Under ``jax.distributed``
+    (``hartmax.configure(distributed=True)``) the devices are those of every process and each process calls this with
+    the same problem.
+    """
+    from jax.sharding import Mesh, NamedSharding, PartitionSpec
+
+    choice, devices = os.environ.get("HARTMAX_DEVICES", "auto"), jax.devices()
+    shape = problem.initial_vorticity.shape
+    count = 1 if choice == "auto" and (shape[0] * shape[1] < SHARD_CELLS or shape[0] % len(devices)) else (
+        len(devices) if choice in ("auto", "all") else int(choice))  # fmt: skip
+    if not 1 <= count <= len(devices) or shape[0] % count:
+        raise ValueError(f"HARTMAX_DEVICES={choice} needs 1 <= N <= {len(devices)} dividing nx={shape[0]}")
+    _announce(shape, count, len(devices), jax.process_count(), devices[0].platform)
+    if count == 1 or isinstance(problem.initial_vorticity, jax.core.Tracer):
+        return problem
+    sharding = NamedSharding(Mesh(np.array(devices[:count]), ("x",)), PartitionSpec("x", None))
+
+    def place(array):
+        host = np.asarray(array)
+        return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
+
+    return replace(problem, initial_vorticity=place(problem.initial_vorticity), forcing=place(problem.forcing))
+
+
+def solve_q2d(problem: Q2DProblem) -> Q2DResult:
+    """Evolve IFRK4 fields and enforce Courant and normalized energy-budget gates; see :func:`spread` for devices."""
+
+    problem = spread(problem)
     shape, dtype = problem.initial_vorticity.shape, problem.initial_vorticity.dtype
     omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, decay, spacing = _setup(
         problem.initial_vorticity,

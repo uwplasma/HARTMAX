@@ -446,3 +446,37 @@ def test_q2d_model_contract_refinement_and_failures():
     for action, message in invalid:
         with pytest.raises(ValueError, match=message):
             action()
+
+
+@pytest.mark.physics
+def test_q2d_device_route_matches_single_device_and_prints_once():
+    # A Taylor-Green mode decays at exp(-(nu*|k|^2 + friction) t) with no advection, on any device count.
+    code = """
+import os, numpy as np, jax, jax.numpy as jnp, hartmax
+from hartmax.q2d import Q2DProblem, solve_q2d
+x = 2 * np.pi * np.arange(16) / 16
+problem = Q2DProblem(jnp.asarray(np.sin(x)[:, None] * np.sin(x)[None, :]), viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=10)
+decay = np.exp(-(0.02 * 2 + 0.1) * 0.1)
+for count in ("1", "2", "auto"):
+    os.environ["HARTMAX_DEVICES"] = count
+    result = solve_q2d(problem)
+    np.testing.assert_allclose(np.asarray(result.vorticity), decay * np.asarray(problem.initial_vorticity), atol=1e-8)
+os.environ["HARTMAX_DEVICES"] = "3"
+try:
+    solve_q2d(problem)
+except ValueError as error:
+    assert "dividing nx=16" in str(error)
+else:
+    raise SystemExit("an N that does not divide nx must raise")
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={**os.environ, "JAX_PLATFORMS": "cpu", "JAX_ENABLE_X64": "true", "XLA_FLAGS": "--xla_force_host_platform_device_count=2"},
+    )
+    routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
+    # One line per distinct route: the auto route of this small grid is the one device already announced.
+    assert [line.split(": ")[1].split(" devices")[0] for line in routes] == ["1 of 2 cpu", "2 of 2 cpu"]
