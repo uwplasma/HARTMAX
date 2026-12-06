@@ -8,6 +8,7 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
+import json
 
 import jax
 import jax.numpy as jnp
@@ -570,6 +571,40 @@ def test_the_last_pressure_starts_the_stage_and_a_zero_right_hand_side_drops_it(
     quiet = _advance_momentum(rest, rest, problem, viscous, pressure=pressure)
     assert bool(quiet[2].converged) and int(quiet[2].iterations) == 0
     assert all(float(jnp.max(jnp.abs(field.data))) == 0.0 for field in (*quiet[0], quiet[1]))
+
+
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_a_divergence_near_round_off_is_kept_or_dropped_whole(x64):
+    """Two x faces of a uniform flow moved by ``+-a`` give the divergence ``-a, 2a, -a`` over ``dx`` in each row.
+
+    Under the round-off level ``t = 16 eps |u| / dx`` it is dropped. At ``a / dx = 0.75 t`` the stage kept only the
+    ``2a`` cells, a one-signed right-hand side for the singular solve, and left 0.53-0.69 t of divergence (on JAX
+    0.7.2 a periodic vortex run went NaN); it is now solved whole. ``d/da`` is finite on both sides of ``t``.
+    """
+    from hartmax.core3d import _advance_momentum
+
+    # The stage and its factors are cached by grid, not by precision: a grid per precision.
+    cells = 8 if x64 else 16
+    grid = Grid(uniform_faces(cells, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(1, 0.0, 1.0))
+    with jax.enable_x64(x64) if hasattr(jax, "enable_x64") else jax.experimental.enable_x64(x64):
+        problem = ChannelProblem(grid=grid, conditions=(PERIODIC_X,) * 3, viscosity=1e-30, dt=0.01)
+        rest = zero_velocity(problem)
+        dtype = rest[0].data.dtype
+        threshold = 16 * float(jnp.finfo(dtype).eps) * cells
+
+        @jax.jit
+        def stage(a):
+            u = jnp.ones_like(rest[0].data).at[2].add(a).at[1].add(-a)
+            new, pressure, *_ = _advance_momentum((rest[0].replace_data(u), *rest[1:]), rest, problem)
+            return new, pressure
+
+        for share in (0.25, 0.75, 100.0):
+            a = jnp.asarray(share * threshold / cells, dtype)
+            new, pressure = stage(a)
+            left = float(jnp.max(jnp.abs(divergence(new).data))) / threshold
+            assert new[0].data.dtype == dtype and all(jnp.isfinite(f.data).all() for f in (*new, pressure))
+            assert left == pytest.approx(2 * share if share < 0.5 else 0.0, abs=1e-2), (share, left)
+            assert bool(jnp.isfinite(jax.grad(lambda b: jnp.sum(stage(b)[0][0].data ** 2))(a))), share
 
 
 def _vortex(problem: ChannelProblem) -> tuple[Field, Field, Field]:
@@ -1720,6 +1755,24 @@ def test_benard_convection_sets_in_at_the_critical_rayleigh_number():
     assert (
         _benard_growth(2500.0, 1.25e-3) > 0.0 > _benard_growth(2500.0, 1.25e-3, chandrasekhar=100.0, window=1)
     )
+
+
+def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch, capsys):
+    """``validation/magnetoconvection_box.py`` (plan H5.5) through its command line: the 8^3 cube at Ha 100 for
+    one chunk (a wall limit of 0 s stops it there), a finite record, and the table over that record (whose mean
+    from ``t = 50`` is empty this early)."""
+    from validation import magnetoconvection_box as box
+
+    monkeypatch.setattr("sys.argv", ["box", "8", "100", str(tmp_path), "0.4", "0"])
+    box.main()
+    path = tmp_path / "box_100_8_cfl0.4.json"
+    record = json.loads(path.read_text())
+    assert record["steps"] > 0 and record["nonfinite_steps"] == 0 and record["time"] > 0.0
+    assert all(np.isfinite(value) for value in record["nusselt"].values())
+    assert np.isfinite(box.observed(record, start=0.0)).all()
+    with pytest.warns(RuntimeWarning):
+        box.table([str(path)])
+    assert "Ha 100: phi-PICT 3.241" in capsys.readouterr().out
 
 
 def _roll_growth(field: str | None, chandrasekhar: float, damping: str, dt: float = 5e-3) -> float:
