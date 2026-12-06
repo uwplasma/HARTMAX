@@ -199,7 +199,11 @@ def test_a_pipe_tolerance_out_of_reach_raises():
         solve_pipe(problem, tolerance=1e-30)
     # A concrete primal under jax.grad is checked too, not returned as NaN.
     with pytest.raises(RuntimeError, match="did not converge"):
-        jax.grad(lambda c: jnp.sum(solve_pipe(dataclasses.replace(problem, wall_conductance=c), tolerance=1e-30)[0].data))(0.1)
+        jax.grad(
+            lambda c: jnp.sum(
+                solve_pipe(dataclasses.replace(problem, wall_conductance=c), tolerance=1e-30)[0].data
+            )
+        )(0.1)
 
 
 def test_the_conducting_pipe_converges_to_the_reference():
