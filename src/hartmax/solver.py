@@ -800,11 +800,10 @@ def ensemble(
     """
     _pin_matmul_precision()  # before the trace: a pin inside it would retrace the second call
     local = jax.local_devices()
-    if isinstance(devices, bool) or isinstance(devices, int) and not 0 < devices <= len(local):
-        raise ValueError(
-            f"devices is None, a count from 1 to {len(local)} or a list of devices, got {devices!r}"
-        )
-    pool = local[:devices] if isinstance(devices, int) else local if devices is None else list(devices)
+    integral = isinstance(devices, int | np.integer) and not isinstance(devices, bool)
+    if not (devices is None or integral and 0 < devices <= len(local) or isinstance(devices, list | tuple)):
+        raise ValueError(f"devices is None, a count 1 to {len(local)} or a list of devices, got {devices!r}")
+    pool = local[: int(devices)] if integral else local if devices is None else list(devices)
     if not pool or len(set(pool)) < len(pool):
         raise ValueError("devices lists at least one device, each once")
     if chunk is not None and (isinstance(chunk, bool) or not isinstance(chunk, int) or chunk < 1):
@@ -812,9 +811,7 @@ def ensemble(
     leaves = [members] if isinstance(members, list) else jax.tree.leaves(members)
     lengths = {len(a) if isinstance(a, list) or np.ndim(a) else None for a in leaves}
     if len(lengths) != 1 or not (count := lengths.pop()):
-        raise ValueError(
-            "an ensemble needs members: a non-empty list, or leaves holding as many along axis 0"
-        )
+        raise ValueError("an ensemble needs members: a non-empty list, or leaves with as many along axis 0")
     if not isinstance(members, list):
         return _mapped(run, None, chunk, tuple(pool[:count]))(members)
     flat = [jax.tree.flatten(member) for member in members]
@@ -823,31 +820,33 @@ def ensemble(
     columns = list(zip(*(leaves for leaves, _ in flat)))
     same = lambda a, b: a is b or not is_traced(a, b) and np.shape(a) == np.shape(b) and np.array_equal(a, b)  # noqa: E731
     varying = tuple(k for k, column in enumerate(columns) if not all(same(column[0], c) for c in column[1:]))
-    mixed = [sorted({str(jnp.result_type(c)) for c in columns[k]}) for k in varying]
-    if any(len(kinds) > 1 for kinds in mixed):
-        raise ValueError(
-            f"the members mix dtypes {[kinds for kinds in mixed if len(kinds) > 1]}: give them one"
-        )
-    shared = [None if k in varying else column[0] for k, column in enumerate(columns)]
-    # The program of a list is kept by its structure, what varies and the bytes of what does not.
-    digest = (
-        None if is_traced(shared) else hashlib.sha256(repr(jax.tree.map(_bytes, shared)).encode()).digest()
-    )
+    for kind, of in (("dtypes", lambda c: str(jnp.result_type(c))), ("shapes", np.shape)):
+        if mixed := [found for k in varying if len(found := sorted({of(c) for c in columns[k]})) > 1]:
+            raise ValueError(f"the members mix {kind} {mixed}: give them one")
+    shared, treedef = [None if k in varying else column[0] for k, column in enumerate(columns)], flat[0][1]
+    # The program of a list is kept by its structure, what varies, and the type, dtype, shape and bytes of the rest.
+    digest = None if is_traced(shared) else _digest(leaf for leaf in shared if leaf is not None)
 
     def member(call, values):
         leaves = list(shared)
         for k, value in zip(varying, values[1:], strict=True):
             leaves[k] = value
-        return call(jax.tree.unflatten(flat[0][1], leaves))
+        return call(jax.tree.unflatten(treedef, leaves))
 
-    form = None if digest is None else (flat[0][1], varying, digest)
+    form = None if digest is None else (treedef, varying, digest)
     stacked = [jnp.arange(len(members)), *(jnp.stack(columns[k]) for k in varying)]
     return _mapped(run, form, chunk, tuple(pool[:count]), member)(stacked)
 
 
-def _bytes(leaf) -> tuple:
-    value = np.asarray(leaf)
-    return value.dtype.str, value.shape, value.tobytes()
+def _digest(leaves) -> bytes | None:
+    values = [(leaf, np.ascontiguousarray(leaf)) for leaf in leaves]
+    if any(value.dtype == object for _, value in values):  # its bytes are addresses
+        return None
+    found = hashlib.sha256()
+    for leaf, value in values:
+        found.update(repr((type(leaf), getattr(leaf, "weak_type", 0), value.dtype.str, value.shape)).encode())
+        found.update(value)
+    return found.digest()
 
 
 _PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -856,20 +855,23 @@ _PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 def _mapped(run: Callable, form, chunk: int | None, devices: tuple, member: Callable | None = None):
     """``run`` (through ``member`` for a list) mapped over axis 0 on ``devices`` and compiled.
 
-    Kept while ``run`` lives, which the program reaches only through a weak reference; ``form`` None is not kept.
+    Kept while ``run`` lives (a bound method, new on each access: its instance), reached only through a weak
+    reference; ``form`` None is not kept.
     """
+    method = getattr(run, "__func__", None)
     try:
-        programs, ref = _PROGRAMS.setdefault(run, {}), weakref.ref(run)
+        programs = _PROGRAMS.setdefault(run.__self__ if method else run, {})
+        ref = (weakref.WeakMethod if method else weakref.ref)(run)
     except TypeError:  # not weakly referable (a builtin): compiled on every call
         programs, ref, form, member = {}, lambda: run, None, member or (lambda call, x: call(x))
-    key = (form, chunk, devices)
-    if key not in programs or form is None and member is not None:
+    key, keep = (method, form, chunk, devices), form is not None or member is None
+    if key not in programs or not keep:
         local = (lambda x: ref()(x)) if member is None else functools.partial(member, lambda p: ref()(p))
         mesh = jax.sharding.Mesh(np.asarray(devices), ("members",)) if len(devices) > 1 else None
         mapped = jax.jit(functools.partial(solvax.chunk_map, local, chunk_size=chunk, mesh=mesh))
         if mesh is None and devices[0] != jax.local_devices()[0]:
             mapped = functools.partial(lambda f, members: f(jax.device_put(members, devices[0])), mapped)
-        if form is None and member is not None:
+        if not keep:
             return mapped
         programs[key] = mapped
     return programs[key]

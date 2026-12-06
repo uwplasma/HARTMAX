@@ -25,7 +25,7 @@ try:
 except ImportError:  # pragma: no cover - older JAX keeps it in jax.core
     from jax.core import concrete_or_error
 
-from ._programs import is_traced
+from ._programs import host_values, is_traced
 from .core3d import ImposedField, fringe_field
 
 __all__ = ["Func", "Fringe", "Table", "Uniform", "load_tabulated_field", "write_tabulated_field_npz"]
@@ -63,11 +63,7 @@ def primal(value, what: str) -> float:
 
 def abstract(value) -> bool:
     """Whether a leaf is traced with no value on the host (under :func:`jax.vmap` or :func:`jax.jit`)."""
-    try:
-        concrete_or_error(None, value)
-    except jax.errors.ConcretizationTypeError:
-        return True
-    return False
+    return host_values(value) is None
 
 
 def split(value, what: str) -> tuple[float, object]:

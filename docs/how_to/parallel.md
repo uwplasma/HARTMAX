@@ -57,7 +57,8 @@ it is dropped.
   process per case.
 - **An explicit Lorentz force.** `Solver(magnetic_damping="explicit")` needs `dt sigma B^2 / rho` under 2. A concrete
   strength is checked at its value and raises, under `jax.grad` too; a mapped one cannot raise, so a member past the
-  bound takes no step and returns NaN fields with `finite` false at every step, while the others run.
+  bound takes no step and returns NaN fields with `finite` false at every step, while the others run. Its statistics
+  sums stay zero (the statistics it reports are NaN, over no time) and its gradient is 0, not NaN.
 - **Devices.** `devices=None` takes every local device, `devices=n` the first `n` (more than the process has raises),
   and a list those devices. A member count that does not divide them is padded with copies of the last member, which
   run and are dropped. One device is a plain `jax.vmap` with no sharding, and its results stay on the default device
@@ -106,7 +107,8 @@ first step it was 12.5 s with the compilation cache cold and 8 s warm (the table
   process of every job: `export HARTMAX_COMPILATION_CACHE=$SCRATCH/hartmax-cache`. Four processes writing the same
   programs to it at once left it readable, and the warm runs gave the same bits. A program is keyed by its shapes,
   including the members per device and the number of steps, so a short warm-up job of the same shape fills the
-  cache for the production run.
+  cache for the production run. HARTMAX's own `hartmax_shapes` directory in it is not bounded by the 2 GiB limit of
+  JAX's entries and grows with each HARTMAX or SOLVAX version; it may be deleted at any time.
 - **One process per node or one per card.** The same time to the answer within the noise: each process pays the
   start-up in parallel either way. One per node needs a quarter of the processes and no binding of cards to tasks.
 - **XLA flags.** `--xla_gpu_enable_triton_gemm=false` (`hartmax.configure(gpu_gemm=True)`) cut this compile from 4.0 to

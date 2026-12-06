@@ -973,16 +973,21 @@ def test_what_an_ensemble_cannot_take_is_refused():
     for empty in ([], jnp.zeros(0), 3.0, (1.0, 2.0), {"a": jnp.ones(2), "b": jnp.ones(3)}):
         with pytest.raises(ValueError, match="needs members"):
             hartmax.ensemble(_velocity, empty)
-    for options in (dict(devices=2), dict(devices=True), dict(devices=[]), dict(chunk=0), dict(chunk=-1)):
-        with pytest.raises(ValueError, match="devices|chunk"):
-            hartmax.ensemble(lambda x: x, jnp.ones(2), **options)
+    with pytest.raises(ValueError, match="mix shapes"):
+        hartmax.ensemble(lambda x: x, [jnp.ones(2), jnp.ones(3)])
+    for name, value in [("devices", d) for d in (2, True, [], 2.0, "cpu")] + [
+        ("chunk", c) for c in (0, -1, 1.5)
+    ]:
+        with pytest.raises(ValueError, match=name):
+            hartmax.ensemble(lambda x: x, jnp.ones(2), **{name: value})
+    assert np.asarray(hartmax.ensemble(lambda x: x, jnp.ones(2), devices=np.int64(1))).shape == (2,)
     with pytest.raises(ValueError, match="each once"):
         hartmax.ensemble(lambda x: x, jnp.ones(2), devices=jax.local_devices() * 2)
 
 
 def test_an_ensemble_program_is_kept_while_its_function_lives():
-    """A list of problems reuses its program on a second call, and a dropped function, with what it closes over, is
-    collected rather than kept by the cache."""
+    """A list of problems, and a bound method, reuse their program on a second call; a constant's Python type is part
+    of the program; a dropped function, with what it closes over, and a call's members are collected, not cached."""
     import gc
     import weakref
 
@@ -992,16 +997,34 @@ def test_an_ensemble_program_is_kept_while_its_function_lives():
         traces.append(1)
         return hartmax.solve(p, _RUN).velocity[0].data
 
+    product = lambda m: m[0] * m[1]  # noqa: E731
+    starts = [jnp.full(16, 1.0), jnp.full(16, 2.0)]
+    alive = [weakref.ref(a) for a in starts]
     for _ in range(2):
         hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (1.0, 2.0)])
+        hartmax.ensemble(product, [(a, 2.0) for a in starts])
     assert len(traces) == 1
+
+    class Model:
+        def run(self, m):
+            traces.append(1)
+            return m["a"] * m["b"][0]
+
+    model = Model()
+    for _ in range(3):
+        hartmax.ensemble(model.run, {"a": jnp.ones(2), "b": jnp.ones((2, 2))})
+    assert len(traces) == 2
+    hartmax.enable_x64()
+    for constant in (2.0, np.float64(2.0)):  # weak, then strong: the result dtype is the serial call's
+        members = [(jnp.ones(2, jnp.float32), constant)] * 2
+        assert hartmax.ensemble(product, members).dtype == product(members[0]).dtype
     data = jnp.ones(1000)
     scaled = lambda x: x * data[0]  # noqa: E731
-    alive = weakref.ref(scaled)
+    alive.append(weakref.ref(scaled))
     hartmax.ensemble(scaled, jnp.ones(2))
-    del scaled
+    del scaled, starts
     gc.collect()
-    assert alive() is None
+    assert all(a() is None for a in alive)
 
 
 def test_forward_mode_through_an_ensemble_meets_reverse_mode():

@@ -355,15 +355,16 @@ class ShapeProgram:
         # across processes is therefore compiled with that cache off.
         # JAX decides at a process's first compile whether its cache is used, and then uses it for every compile;
         # its ``enable_compilation_cache`` switch acts only on that first decision. So the decision is taken as
-        # configured, and suspended for this compile alone.
-        from jax._src import compilation_cache
+        # configured, and suspended for this compile alone. ``is_cache_used`` and ``_cache_used`` are as read in JAX
+        # 0.7.2 to 0.12.1; in a JAX without them these lines are inert and the cache is left as it is.
+        from jax._src import compilation_cache as cache
 
-        used = compilation_cache.is_cache_used(jax.devices()[0].client)
-        compilation_cache._cache_used = False
+        getattr(cache, "is_cache_used", lambda client: None)(jax.devices()[0].client)
+        used, cache._cache_used = getattr(cache, "_cache_used", None), False
         try:
             self.executable = lowered.compile()
         finally:
-            compilation_cache._cache_used = used
+            cache._cache_used = used
         self._first = (problem, values)
 
     def bind(self, problem):
