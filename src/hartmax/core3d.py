@@ -1253,9 +1253,9 @@ def _advance_momentum(
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
     source = -divergence(predicted).data
-    # A divergence under the field's round-off is noise, and CG started on noise can break down.
+    # A divergence under the field's round-off is noise, and CG started on noise can break down: drop it whole.
     scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
-    source = jnp.where(jnp.abs(source) > 16 * jnp.finfo(source.dtype).eps * scale, source, 0.0)
+    source = jnp.where(jnp.max(jnp.abs(source)) > 16 * jnp.finfo(source.dtype).eps * scale, source, 0.0)
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
     guess = (
