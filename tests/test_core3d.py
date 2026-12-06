@@ -651,6 +651,60 @@ def test_a_developed_duct_flow_takes_no_stage_iteration():
     assert float(run.kinetic_energy[-1]) > 0.0
 
 
+def _axial_duct_rate(x64, cells, conductance):
+    """Hartmann 20 duct with 4 cells along its periodic axis, marched to steady: mean velocity, its range along the axis."""
+    with jax.enable_x64(x64) if hasattr(jax, "enable_x64") else jax.experimental.enable_x64(x64):
+        faces = [
+            wall_resolving_faces(
+                cells, -1.0, 1.0, layer_thickness=1.0 / width, cells_in_layer=6, max_ratio=1.35
+            )
+            for width in (20.0, 20.0**0.5)
+        ]
+        grid = Grid(uniform_faces(4, 0.0, 1.0), *faces)
+        problem = ChannelProblem(
+            grid,
+            (PERIODIC_X, WALL, WALL),
+            magnetic_field=(0.0, 20.0, 0.0),
+            forcing=(1.0, 0.0, 0.0),
+            dt=5e-3,
+            wall_conductance=(0.0, conductance, 0.0),
+        )
+        run = advance(
+            problem, 300, viscous=problem.viscous_factorizations(), factorization=problem.factorization()
+        )
+        u, volumes = np.asarray(run.velocity[0].data)[:4], np.asarray(grid.cell_volumes())
+        assert int(jnp.max(run.stage_iterations)) == 0
+        return float((u * volumes).sum() / volumes.sum()), float(np.ptp(u, axis=0).max())
+
+
+@pytest.mark.parametrize("conductance", [0.0, 0.1], ids=["shercliff", "hunt"])
+def test_the_exact_axial_solve_meets_shercliff_and_hunt_in_both_precisions(conductance):
+    """Shercliff's (c = 0) and Hunt's duct at Ha 20 (c = 0.1, Hartmann walls thin), Chebyshev reference, through the
+    split periodic axis. The 32 resolved cells (6 in the Hartmann layer) are 1.0e-2 (c = 0) and 7.4e-3 (c = 0.1) high
+    and 64 cells 8.2e-3 and 6.5e-3: the mesh's truncation, and the existing duct tests accept 2 % there, so 1.2e-2
+    holds it. The field is uniform along the axis to the bit, float32 included, and the two precisions agree to 1e-5,
+    80 float32 eps."""
+    exact = flow_rate(20.0, 48, hartmann_wall=conductance)
+    (wide, spread), (single, single_spread) = (
+        _axial_duct_rate(x64, 32, conductance) for x64 in (True, False)
+    )
+    assert spread == 0.0 and single_spread == 0.0
+    assert abs(wide / exact - 1) < 1.2e-2
+    assert abs(single / wide - 1) < 1e-5
+
+
+def test_a_duct_march_refuses_a_step_past_the_measured_stability_limit():
+    """At dt sigma B^2 / rho = 5 a disturbance along the flow decays; at 10 to 20 it grows 1.1 to 1.7 times a step."""
+    grid = Grid(uniform_faces(8, 0.0, 1.0), uniform_faces(8, -1.0, 1.0), uniform_faces(8, -1.0, 1.0))
+    kwargs = {"conditions": (PERIODIC_X, WALL, WALL), "magnetic_field": (0.0, 10.0, 0.0)}
+    ChannelProblem(grid, dt=0.05, **kwargs).viscous_factorizations()
+    problem = ChannelProblem(grid, dt=0.1, **kwargs)  # the steady routes ignore dt
+    with pytest.raises(ValueError, match="under 10, got 10"):
+        problem.viscous_factorizations()
+    channel = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 10.0), dt=0.1)
+    channel.viscous_factorizations()
+
+
 def test_a_force_on_one_face_is_projected_however_small_its_source():
     """A source confined to one face is not round-off, though its RMS over the grid is: the stage solves it.
 
