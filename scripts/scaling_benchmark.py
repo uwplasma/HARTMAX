@@ -34,6 +34,7 @@ counts = [total] if jax.process_count() > 1 else [n for n in (1, 2, 4, 8, 16) if
 
 def run(nx, ny, count):
     """One timed solve of an nx x ny grid on the first ``count`` devices: (cold, warm median, warm samples)."""
+    jax.clear_caches()  # a cold call compiles, even for a shape an earlier row has used
     os.environ["HARTMAX_DEVICES"] = str(count)
     k = np.hypot(np.fft.fftfreq(nx)[:, None] * ny, np.fft.fftfreq(ny)[None, :] * ny)  # wavenumbers of an nx x ny grid of spacing 2 pi / ny
     phase = np.exp(2j * np.pi * np.random.default_rng(0).random((nx, ny)))

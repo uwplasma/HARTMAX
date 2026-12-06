@@ -158,7 +158,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     ax_map.set_xlabel("z / a")
     ax_map.set_ylabel("y / a")
     ax_map.set_aspect("equal")
-    fig.colorbar(image, ax=ax_map, shrink=0.85)
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label="u / max u")
     ha_values, distances = (np.array(v) for v in zip(*peaks, strict=True))
     ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, HARTMAX")
     guide = np.array([15.0, 1500.0])
@@ -170,7 +170,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
         label=r"$\propto Ha^{-1/2}$",
     )
     ax_scaling.set_xlabel("Ha")
-    ax_scaling.set_ylabel("distance of jet maximum from side wall / a")
+    ax_scaling.set_ylabel("jet distance from side wall / a")
     ax_scaling.set_title("Side-layer thickness")
     ax_scaling.legend(frameon=False)
     _save_webp(fig, STATIC / "hunt_side_layers.webp")
@@ -1246,6 +1246,9 @@ def benchmark_scaling() -> None:
     grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)")
     for axis in grid[1]:
         axis.legend(frameon=False, fontsize=7)
+        axis.set_xticks([1, 2, 4, 8])
+        axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
 
 
