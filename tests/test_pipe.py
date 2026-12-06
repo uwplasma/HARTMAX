@@ -85,6 +85,11 @@ def test_the_pipe_states_what_it_needs():
     with pytest.raises(ValueError, match="a pipe needs a polar grid"):
         PipeProblem(cartesian, 1.0)
     grid = pipe_grid(8, 8, 0.0)
+    wide = Grid(uniform_faces(8, 0.0, 2.0), grid.y, grid.z, geometry=grid.geometry)
+    with pytest.raises(ValueError, match="normalized to unit radius"):
+        PipeProblem(wide, 1.0, 0.1)
+    with pytest.raises(ValueError, match="normalized to unit radius"):
+        hartmax.solve(pipe(5, 8, 8).replace(grid=wide))
     with pytest.raises(ValueError, match="hartmann must not be negative"):
         PipeProblem(grid, -1.0)
     with pytest.raises(ValueError, match="wall conductance must not be negative"):

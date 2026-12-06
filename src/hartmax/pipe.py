@@ -99,6 +99,11 @@ class PipeProblem:
     def __post_init__(self) -> None:
         if not self.grid.is_polar:
             raise ValueError("a pipe needs a polar grid")
+        if not np.isclose(self.grid.x[-1], 1.0, rtol=1e-12, atol=0.0):
+            raise ValueError(
+                f"a pipe is normalized to unit radius, so c = sigma_w t / (sigma a) with a = 1; "
+                f"the grid ends at r = {self.grid.x[-1]:.6g}"
+            )
         if primal(self.hartmann, "the Hartmann number") < 0.0:
             raise ValueError("hartmann must not be negative")
         if (conductance := primal(self.wall_conductance, "the wall conductance")) < 0.0:
