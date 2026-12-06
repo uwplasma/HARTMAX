@@ -1,0 +1,18 @@
+# The Re = 5 inertial solve of open_duct_inertia_example.py (the script also runs the Stokes solve and Re = 10).
+# Run `hartmax examples/open_duct_inertia_example.toml`; `problem.advection="off"` is the Stokes limit.
+schema_version = 3
+name = "open_duct_inertia"
+units = "nondimensional"
+
+[problem]
+preset = "fringe_duct"
+ha = 30.0
+half_length = 3.0
+upstream = 6.0
+downstream = 3.0
+spacing = 0.5
+cells = 12
+cells_in_layer = 3
+flow_rate = 20.0
+advection = "central"
+growth = 1.0

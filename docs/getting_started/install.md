@@ -34,13 +34,39 @@ python -c "import jax; print(jax.devices())"
 ```
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
-installed, and otherwise the CPU with XLA's own threads. HARTMAX does not support
-multi-device execution yet.
+installed, and otherwise the CPU with XLA's own threads. The quasi-2D solve also runs over several
+devices; see [Several CPUs, GPUs or nodes](#several-cpus-gpus-or-nodes). The 3-D duct solves run on one device.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |
 | `JAX_PLATFORMS=cpu` | GPU when a CUDA `jaxlib` is installed | Small sections, where the CPU can beat a GPU; time your case |
 | `XLA_PYTHON_CLIENT_PREALLOCATE=false` | JAX preallocates most GPU memory | Several processes share one GPU |
+
+## Several CPUs, GPUs or nodes
+
+The quasi-2D solve (`hartmax.q2d`) shards its grid along `x` over the devices JAX sees and prints the route it
+takes, flushed, the first time it runs. `HARTMAX_DEVICES` sets the count: `N` for the first `N` devices (`nx`
+must divide by `N`), `all` for every device, and `auto` (the default) for all of them on a grid of at least
+2^26 cells and one device below that, where one device is faster. The answer is the single-device one to round-off.
+
+- **Several CPU devices on one host.** `XLA_FLAGS=--xla_force_host_platform_device_count=4 JAX_PLATFORMS=cpu
+  HARTMAX_DEVICES=4 python examples/q2d_turbulence_demo.py` makes four logical devices that share the host cores.
+- **Several GPUs on one node.** One process sees every GPU: `HARTMAX_DEVICES=all python examples/q2d_turbulence_demo.py`.
+- **Several nodes.** Start one process per GPU with `srun --ntasks=8 --gpus-per-task=1 python script.py` and call
+  `hartmax.configure(distributed=True)` before the first array is made. It starts `jax.distributed` from the Slurm
+  (or MPI, Kubernetes) environment, each process sees all devices, and every process runs the same script with the
+  same inputs.
+
+`python scripts/scaling_benchmark.py` times strong and weak scaling this way, cold (compile included) and warm.
+The 3-D solves (`duct`, `channel`, `fringe_duct`, `pipe`) use one device; run independent cases, such as a sweep in
+Hartmann number, as separate processes, one per device, with `CUDA_VISIBLE_DEVICES` choosing the device.
+
+## Python and TOML pairs
+
+Every script in `examples/` has a deck of the same name that the `hartmax` command runs, for example
+`python examples/hunt_example.py` and `hartmax examples/hunt_example.toml`. The script sets its inputs in capitals
+at the top and runs straight through; the deck builds the same problem. `hartmann_example.py` pairs with
+`hartmann_case.toml` and `heated_duct_example.py` with `heated_duct.toml`.
 
 ## From source
 
