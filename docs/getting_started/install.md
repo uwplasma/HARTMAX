@@ -15,7 +15,10 @@ hartmax --help
 `hartmax --help` lists the commands `run`, `benchmark` and `validate`. HARTMAX does
 not support JAX 0.6.2, the last release for Python 3.10, because its CUDA build
 crashes when a thermal step's compiled loop runs a second time at production
-sizes. SOLVAX's dependency equinox excludes JAX 0.7.0 and 0.7.1.
+sizes. SOLVAX's dependency equinox excludes JAX 0.7.0 and 0.7.1. JAX 0.11 and later
+need Python 3.12, so Python 3.11 stops at JAX 0.10. Under JAX 0.7.2 to 0.8.1, SOLVAX
+0.37 and later warn on import of a CPU miscompilation in those releases
+(jax-ml/jax#33479); HARTMAX's tests pass there at their usual tolerances.
 
 ## Plotting and accelerators
 
