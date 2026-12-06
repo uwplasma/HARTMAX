@@ -82,6 +82,7 @@ _READS = {
     "heated rk3": _HEATED | {"cfl"},
     "ThermalProblem": _HEATED - {"precision", "magnetic_damping"},  # its flow is built already
     "Q2D": set("method dt steps dtype history".split()),
+    "pipe": set("method tol dtype".split()),  # a polar duct, solved in the Stokes limit
 }
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
 
@@ -760,7 +761,7 @@ def solve(
     method = solver.resolve(problem)
     kind = (
         "Q2D" if isinstance(problem, Q2D) else "ThermalProblem" if isinstance(problem, ThermalProblem)
-        else None if problem.grid.is_polar else "steady" if method not in ("euler", "rk3")
+        else "pipe" if problem.grid.is_polar else "steady" if method not in ("euler", "rk3")
         else f"heated {method}" if problem.thermal is not None else "projection"
     )  # fmt: skip
     for option in dataclasses.fields(Solver) if kind else ():

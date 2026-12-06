@@ -455,9 +455,10 @@ def test_every_solver_option_is_read_by_a_run_or_refused():
         "heated rk3": (new, Solver("rk3", dt=2.0e-3, steps=2)),
         "ThermalProblem": (heated, Solver(dt=2.0e-3, steps=2)),
         "Q2D": (q2d(shape=(8, 8)), Solver(dt=0.01, steps=2)),
+        "pipe": (pipe(5, 8, 8), Solver("stokes")),
     }
     assert list(cases) == kinds
-    changed = dict(steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
+    changed = dict(dt=0.5, steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
                    buoyancy_courant_limit=1.0, divergence_tolerance=1e-8, magnetic_damping="explicit", cfl=0.5,
                    statistics=True)  # fmt: skip
     for kind, (problem, solver) in cases.items():
