@@ -12,6 +12,26 @@ solutions and run them on a CPU or a GPU. HARTMAX builds the physics, and
 HARTMAX was called LMhdX until 2.0. If you used `lmhdx`, install `hartmax` instead and read
 [Migrating from 1.x to 2.0](reference/migration.md).
 
+::::{grid} 1 2 2 2
+:gutter: 2
+
+:::{grid-item}
+```{image} _static/channel_turbulence_3d.webp
+:alt: Streamwise velocity fluctuations on three faces of a turbulent channel
+```
+A turbulent channel at Re 6667 with Ha 30 along the span, on $128^3$ cells
+(the [validation case](validation/channel_turbulence.md)).
+:::
+
+:::{grid-item}
+```{image} _static/fringe_currents_3d.webp
+:alt: Electric current loops and side-wall jets in a duct leaving a magnet
+```
+A duct leaving a magnet at Ha 100: current loops in the fringe drive jets
+along the side walls ([open ducts](physics/open_ducts.md)).
+:::
+::::
+
 ```{image} _static/validation_ladder.webp
 :alt: Hartmann-layer collapse, flow-rate error against a spectral reference, and mesh convergence
 :align: center
