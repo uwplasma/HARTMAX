@@ -1,16 +1,19 @@
 """Regenerate the README gallery assets from the public HARTMAX API.
 
 Run ``python scripts/make_showcase_figures.py``. Outputs go to ``docs/_static``:
-a 256^2 quasi-2D turbulence animation and poster, a Hunt-duct Hartmann-number
+a 256^2 quasi-2D turbulence poster, a Hunt-duct Hartmann-number
 sweep, the validation ladder of the staggered core against the spectral
-reference, the pipe, and the heat-transfer set: three benchmarks against the
+reference, and the heat-transfer set: three benchmarks against the
 literature (developed Nusselt numbers, the thermal entrance, magnetoconvection
 onset) and two 3-D movies (convection with and without a field, a heated duct).
-The duct, pipe and Q2D figures take about three minutes on a laptop CPU, the
+The duct and Q2D figures take about three minutes on a laptop CPU, the
 thermal benchmarks about eight; the convection movie takes about twelve minutes
 on a laptop GPU. The small thermal solves
 are pinned to the CPU, where they run faster than on a GPU. Sizes are kept under
-the documented Git media budget.
+the documented Git media budget. The README's two movies: ``--only turbulence``, the channel of
+``examples/channel_turbulence_example.py`` on 128^3 cells (about five minutes on one A100), and ``--only
+currents``, current loops in a duct leaving a magnet (a minute on a laptop CPU). Their runs are kept in
+``artifacts/showcase``, so a second call only redraws.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import time
 from pathlib import Path
 
 import jax
@@ -29,6 +33,7 @@ from PIL import Image
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import Normalize  # noqa: E402
+from mpl_toolkits.mplot3d.art3d import Line3DCollection  # noqa: E402
 
 import hartmax  # noqa: E402
 from hartmax.axial import open_duct  # noqa: E402
@@ -58,7 +63,7 @@ STATIC = Path(__file__).resolve().parents[1] / "docs" / "_static"
 
 
 def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int = 3) -> None:
-    """Decaying Q2D turbulence: band-limited random vorticity, weak friction."""
+    """Decaying Q2D turbulence: band-limited random vorticity, weak friction; three snapshots and the spectrum."""
     length = 2.0 * np.pi
     kx = np.fft.fftfreq(n, d=1.0 / n)[:, None]
     ky = np.fft.fftfreq(n, d=1.0 / n)[None, :]
@@ -84,23 +89,6 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     print(
         f"q2d: {result.status}, {frames.shape[0]} frames, energy defect "
         f"{float(result.diagnostics.energy_budget_residual):.2e}"
-    )
-
-    cmap = plt.get_cmap("RdBu_r")
-    images = []
-    for frame in frames[::2]:
-        rgba = cmap(0.5 + 0.5 * np.clip(frame.T[::-1] / limit, -1.0, 1.0))
-        images.append(
-            Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((320, 320), Image.LANCZOS)
-        )
-    images[0].save(
-        STATIC / "q2d_turbulence_256.webp",
-        save_all=True,
-        append_images=images[1:],
-        duration=120,
-        loop=0,
-        quality=52,
-        method=6,
     )
 
     def spectrum(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -298,79 +286,6 @@ def _reference_rate(hartmann: float, conductance: float) -> float:
     from validation.shercliff import flow_rate
 
     return flow_rate(hartmann, 48, hartmann_wall=conductance)
-
-
-def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) -> None:
-    """A circular pipe across the Hartmann range: core, layers and flow rate."""
-    from hartmax.pipe import flow_rate, pipe_problem, solve_pipe
-
-    hartmax.enable_x64()
-    profiles, rates, maps = {}, {}, None
-    for hartmann in hartmann_numbers:
-        problem = pipe_problem(hartmann=hartmann, radial=64, azimuthal=128)
-        velocity, _ = solve_pipe(problem)
-        radius = np.asarray(problem.grid.centers[0])
-        angle = np.asarray(problem.grid.centers[1])
-        values = np.asarray(velocity.data)[:, :, 0]
-        rates[hartmann] = flow_rate(velocity)
-        along = np.argmin(np.abs(angle - 0.0))
-        across = np.argmin(np.abs(angle - 0.5 * np.pi))
-        scale = np.max(values)
-        profiles[hartmann] = (radius, values[:, along] / scale, values[:, across] / scale)
-        if hartmann == hartmann_numbers[-1]:
-            maps = (
-                np.asarray(problem.grid.faces[0]),
-                np.asarray(problem.grid.faces[1]),
-                values / scale,
-            )
-        print(f"pipe Ha={hartmann:g}: Q/A = {rates[hartmann]:.6g}")
-
-    fig = plt.figure(figsize=(13.5, 4.2), constrained_layout=True)
-    grid = fig.add_gridspec(1, 3, width_ratios=[1.25, 0.95, 1.0])
-    ax_profile, ax_map, ax_rate = (fig.add_subplot(grid[index]) for index in range(3))
-    colors = plt.cm.viridis(np.linspace(0.05, 0.85, len(hartmann_numbers)))
-    for (hartmann, (radius, along, across)), color in zip(profiles.items(), colors, strict=True):
-        ax_profile.plot(radius, along, color=color, lw=1.8, label=f"Ha = {hartmann:g}")
-        ax_profile.plot(radius, across, color=color, lw=1.2, ls="--")
-    ax_profile.set_xlabel("r / a")
-    ax_profile.set_ylabel("u / max u")
-    ax_profile.set_title("Radial profiles: solid along B, dashed across it", fontsize=11)
-    ax_profile.set_xlim(0.0, 1.0)
-    ax_profile.legend(frameon=False, fontsize=9)
-
-    radial_faces, azimuthal_faces, values = maps
-    mesh_angle, mesh_radius = np.meshgrid(azimuthal_faces, radial_faces)
-    image = ax_map.pcolormesh(
-        mesh_radius * np.cos(mesh_angle),
-        mesh_radius * np.sin(mesh_angle),
-        values,
-        cmap="magma",
-        shading="flat",
-    )
-    ax_map.set_aspect("equal")
-    ax_map.set_xlabel("distance along B / a")
-    ax_map.set_ylabel("distance across B / a")
-    ax_map.set_title(f"u / max u at Ha = {hartmann_numbers[-1]:g}", fontsize=11)
-    fig.colorbar(image, ax=ax_map, shrink=0.85)
-
-    values = np.array([rates[hartmann] for hartmann in hartmann_numbers])
-    finite = np.array(hartmann_numbers) > 0.0
-    ax_rate.loglog(np.array(hartmann_numbers)[finite], values[finite], "o-", color="k", label="HARTMAX")
-    guide = np.array([10.0, 600.0])
-    reference = np.array(hartmann_numbers)[finite][1]
-    ax_rate.loglog(
-        guide,
-        values[finite][1] * (guide / reference) ** -1.0,
-        "--",
-        color="tab:red",
-        label=r"$\propto Ha^{-1}$",
-    )
-    ax_rate.axhline(0.125, color="tab:blue", ls=":", lw=1.2, label="Poiseuille, Ha = 0")
-    ax_rate.set_xlabel("Ha")
-    ax_rate.set_ylabel("Q / A")
-    ax_rate.set_title("Flow rate at fixed pressure gradient", fontsize=11)
-    ax_rate.legend(frameon=False, fontsize=9)
-    _save_webp(fig, STATIC / "pipe_flow.webp")
 
 
 # Heat transfer (hartmax.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
@@ -1358,7 +1273,7 @@ def _save_webp(fig: plt.Figure, path: Path, dpi: int = 120, palette: bool = Fals
         image = image.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
         image.save(path, lossless=True, quality=100, method=6)
     else:
-        image.save(path, quality=82, method=6)
+        image.save(path, quality=70, method=6)
     png.unlink()
     plt.close(fig)
     print(f"wrote {path.name}: {path.stat().st_size / 1024:.0f} KiB")
@@ -1532,6 +1447,189 @@ def open_ducts() -> None:
         _save_webp(fig, STATIC / "open_ducts.webp", dpi=110, palette=True)
 
 
+def _cached(name: str, compute) -> dict:
+    """The arrays a movie draws, kept beneath ``artifacts/showcase`` so a redraw skips the run."""
+    path = STATIC.parents[1] / "artifacts" / "showcase" / f"{name}.npz"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(path, **compute())
+    return dict(np.load(path))
+
+
+def _channel_planes(cells: int = 128, frames: int = 64, every: float = 0.25, burn_in: float = 100.0) -> dict:
+    """The channel of ``examples/channel_turbulence_example.py`` (Re 6667, Ha 30 along the span, tanh A = 2) on
+    ``cells``^3, run as the example runs it. After ``burn_in``, every ``every`` time units: the streamwise
+    velocity less its plane mean on the cross-section, a side plane and the plane at z+ = 15 below the top wall.
+    """
+    from hartmax.core3d import project
+    from hartmax.problem import channel_kernel
+
+    hartmax.configure(dtype="float64")
+    dt = 0.025
+    problem = hartmax.channel(
+        re=6667.0, ha=30.0, field="spanwise", cells=(cells,) * 3, stretch=dict(beta=2.0)
+    )
+    problem = problem.replace(flow_rate=None, forcing=(2.0e-3, 0.0, 0.0), advection="central")
+    solver, kernel = hartmax.Solver("rk3", dt=dt, steps=round(every / dt)), channel_kernel(problem, dt)[0]
+    dy, dz = (np.asarray(problem.grid.widths[axis]) for axis in (1, 2))
+    z = np.asarray(problem.grid.centers[2])
+    section = (dy[:, None] * dz[None, :]) / (cells * dy.sum() * dz.sum())
+    shape = jnp.asarray((1.0 - z**2) / (cells * section.sum(0) @ (1.0 - z**2)))  # unit bulk, zero at walls
+    rng, velocity = np.random.default_rng(1), list(zero_velocity(kernel))
+    for i in range(2):  # the laminar profile plus low-wavenumber noise, as in the example
+        modes = np.fft.fftn(rng.standard_normal(velocity[i].data.shape))
+        low = [np.abs(np.fft.fftfreq(n) * n) <= 4 for n in modes.shape[:2]]
+        noise = np.fft.ifftn(modes * (low[0][:, None] & low[1][None, :])[:, :, None]).real
+        start = (0.2 * noise / noise.std() + 1.5 * (1 - i)) * (1.0 - z**2)
+        velocity[i] = velocity[i].replace_data(jnp.asarray(start))
+    velocity = project(tuple(velocity), kernel)[0]
+    top = int(np.argmin(np.abs((1.0 - z) * 310.0 - 15.0)))  # Re_tau about 310 at this mesh
+    planes = {"top": [], "side": [], "end": []}
+    for chunk in range(round((burn_in + frames * every) / every)):
+        velocity = hartmax.solve(problem, solver, start=velocity).velocity
+        u = np.asarray(velocity[0].data)[:cells]
+        velocity = (
+            velocity[0].replace_data(velocity[0].data + (1.0 - np.sum(u * section)) * shape),
+            *velocity[1:],
+        )
+        if chunk == 1:  # the first chunk compiles
+            started = time.perf_counter()
+        if chunk * every >= burn_in:
+            u = u - np.einsum("xyz,y->z", u, dy)[None, None] / (cells * dy.sum())
+            for key, plane in (("top", u[:, :, top]), ("side", u[:, 0]), ("end", u[-1])):
+                planes[key].append(plane.astype(np.float16))
+    seconds = (time.perf_counter() - started) / ((chunk - 1) * solver.steps)
+    print(f"channel {cells}^3 on {jax.devices()[0].device_kind}: {seconds:.3f} s per step, z+ 15 at {top}")
+    faces = {f"faces{axis}": np.asarray(problem.grid.faces[axis]) for axis in range(3)}
+    return {**{key: np.array(value) for key, value in planes.items()}, **faces, "seconds_per_step": seconds}
+
+
+def channel_movie() -> None:
+    """Turbulence in the channel: streamwise velocity fluctuations on three faces of the box, cut open."""
+    data = _cached("channel_planes", _channel_planes)
+    x, y, z = data["faces0"], data["faces1"], data["faces2"]
+    cmap, norm = plt.get_cmap("RdBu_r"), Normalize(-0.3, 0.3)
+    frames = []
+    with plt.rc_context(PAPER):
+        for index in range(len(data["top"])):
+            fig = plt.figure(figsize=(6.4, 3.6), dpi=200)
+            axis = fig.add_axes((0.0, -0.47, 1.0, 1.8), **SOLID)  # 3-D axes are square: as wide as the figure
+            _face(axis, 1, y[0], x, z, data["side"][index].astype(float), cmap, norm)
+            _face(axis, 0, x[-1], y, z, data["end"][index].astype(float), cmap, norm)
+            _face(axis, 2, z[-1], x, y, data["top"][index].astype(float), cmap, norm)
+            axis.quiver(x[-1] + 0.3, y[0], z[0], 0.0, 1.2, 0.0, color=INK, lw=1.2, arrow_length_ratio=0.2)
+            axis.text(x[-1] + 0.3, y[0] + 1.4, z[0], r"$\mathbf{B}$", color=INK)
+            axis.quiver(x[0], y[0] - 0.3, z[0], 1.5, 0.0, 0.0, color=INK, lw=1.2, arrow_length_ratio=0.2)
+            axis.text(x[0] + 1.7, y[0] - 0.3, z[0], "flow", color=INK, fontsize=11, va="top")
+            axis.set(xlim=x[[0, -1]], ylim=y[[0, -1]], zlim=z[[0, -1]])
+            axis.set_box_aspect((x[-1] - x[0], y[-1] - y[0], z[-1] - z[0]), zoom=0.62)
+            axis.view_init(elev=30, azim=-58)
+            axis.set_axis_off()
+            fig.text(0.03, 0.95, "Turbulent channel, Re = 6667, Ha = 30", va="top")
+            fig.text(0.03, 0.87, "Streamwise velocity fluctuation; top face at $z^+ = 15$", va="top",
+                     color=MUTED, fontsize=11)  # fmt: skip
+            _colorbar(
+                fig, (0.66, 0.84, 0.3, 0.03), cmap, norm, r"$(u - \langle u\rangle)/\bar u$", (-0.3, 0, 0.3)
+            )
+            frames.append(_rgb(fig))
+    fade = np.arange(1, 13)[:, None, None, None] / 13  # the last 12 frames fade into the first 12: no cut
+    frames = [
+        ((1 - w) * a + w * b).astype(np.uint8) for w, a, b in zip(fade, frames[-12:], frames[:12])
+    ] + frames[12:-12]
+    _animate(frames, "channel_turbulence_3d", width=520, duration=80, quality=40)
+
+
+def _fringe_currents(hartmann: float = 100.0, cells: int = 48, spacing: float = 0.1) -> dict:
+    """The ANL fringe duct of :func:`hartmax.axial.fringe_duct`, insulating, inertialess, ``Ha`` 100 upstream, on
+    ``cells`` across: the velocity on the mid-plane, the field along the duct and current lines above the mid-plane."""
+    from jax.scipy.ndimage import map_coordinates
+
+    from hartmax.axial import fringe_duct, solve_open_duct
+
+    problem = fringe_duct(
+        hartmann=hartmann, upstream=4.0, downstream=4.0, spacing=spacing, cells=cells, growth=1.0
+    )
+    solution = solve_open_duct(problem)
+    faces = [np.asarray(face) for face in problem.grid.faces]
+    centres = [0.5 * (face[1:] + face[:-1]) for face in faces]
+    currents = [np.moveaxis(c.data, a, 0) for a, c in enumerate(solution.currents)]
+    currents = [np.moveaxis(0.5 * (c[1:] + c[:-1]), 0, a) for a, c in enumerate(currents)]
+
+    def sample(points):  # trilinear, on the cell centres
+        index = [np.interp(points[:, a], centres[a], np.arange(len(centres[a]))) for a in range(3)]
+        return np.stack(
+            [np.asarray(map_coordinates(c, index, order=1, mode="nearest")) for c in currents], -1
+        )
+
+    def direction(points):
+        current = sample(points)
+        return current / np.linalg.norm(current, axis=1, keepdims=True)
+
+    seeds = [(x, y, 0.0) for x in (-6.0, -4.5, *np.arange(-3.0, 3.1, 0.6)) for y in (0.25, 0.5, 0.75)]
+    lines, step, ends = [np.array(seeds)], 0.015, [face[[0, -1]] for face in faces]
+    for _ in range(600):  # midpoint steps along the current, about four loop lengths
+        middle = lines[-1] + 0.5 * step * direction(lines[-1])
+        lines.append(np.clip(lines[-1] + step * direction(middle), *np.transpose(ends)))
+    lines = np.array(lines)
+    u = np.asarray(solution.velocity[0].data)
+    middle = u.shape[1] // 2
+    return {
+        "x": faces[0],
+        "z": faces[2],
+        "velocity": 0.25 * (u[1:] + u[:-1])[:, middle - 1 : middle + 1].sum(1),
+        "field": np.asarray(solution.magnetic_field[1].data)[:, middle, middle] / hartmann,
+        "lines": lines,
+        "magnitude": np.linalg.norm(sample(lines.reshape(-1, 3)), axis=1).reshape(lines.shape[:2]),
+    }
+
+
+def fringe_movie(frames: int = 24, view: tuple[float, float] = (24.0, -52.0)) -> None:
+    """A duct leaving a magnet from a fixed view: current loops through the fringe and the side jets they drive;
+    pulses travel along the current lines and return to their start after ``frames``."""
+    data = _cached("fringe_currents", _fringe_currents)
+    x, z, lines = data["x"], data["z"], data["lines"][..., [0, 2, 1]]  # display axes: along, across, along B
+    segments = np.stack([lines[:-1], lines[1:]], 2)
+    arc = 0.015 * np.arange(len(segments))[:, None]
+    strength = np.sqrt(np.clip(0.5 * (data["magnitude"][1:] + data["magnitude"][:-1]) / 30.0, 0.0, 1.0))
+    cmap, norm, line = plt.get_cmap("viridis"), Normalize(0.0, 2.0), matplotlib.colors.to_rgb("#e0115f")
+    images = []
+    with plt.rc_context(PAPER):
+        for frame in range(frames):
+            fig = plt.figure(figsize=(6.4, 3.6), dpi=200)
+            axis = fig.add_axes((0.0, -0.4, 1.0, 1.8), **SOLID)  # 3-D axes are square: as wide as the figure
+            grey = plt.get_cmap("Greys"), Normalize(-0.2, 2.5)
+            _face(axis, 1, 1.0, x, (0.0, 1.0), data["field"][:, None], *grey)
+            _face(axis, 2, 0.0, x, z, data["velocity"], cmap, norm)
+            pulse = 0.25 + 0.75 * (0.5 + 0.5 * np.cos(2.0 * np.pi * (arc / 0.8 - frame / frames)))
+            alpha = strength * pulse
+            colors = np.concatenate([np.broadcast_to(line, (*alpha.shape, 3)), alpha[..., None]], -1)
+            axis.add_collection(
+                Line3DCollection(segments.reshape(-1, 2, 3), colors=colors.reshape(-1, 4), lw=1.3)
+            )
+            for height, side in ((0, -1), (1, -1), (1, 1), (0, 1)):
+                axis.plot(x[[0, -1]], (side, side), (height, height), color=MUTED, lw=0.5)
+            axis.set(xlim=x[[0, -1]], ylim=(-1, 1), zlim=(0, 1))
+            axis.set_box_aspect((x[-1] - x[0], 2, 1), zoom=0.9)
+            axis.view_init(*view)
+            axis.set_axis_off()
+            axis.quiver(x[0], -1.0, 0.0, 0.0, 0.0, 0.9, color=INK, lw=1.2, arrow_length_ratio=0.25)
+            axis.text(x[0], -1.0, 1.0, r"$\mathbf{B}$", color=INK)
+            axis.quiver(x[0], -1.0, 0.0, 2.5, 0.0, 0.0, color=INK, lw=1.2, arrow_length_ratio=0.15)
+            axis.text(x[0] + 2.8, -1.0, 0.0, "flow", color=INK, fontsize=11)
+            fig.text(
+                0.97, 0.95, "Duct leaving a magnet, Ha = 100 to 0, insulating walls", ha="right", va="top"
+            )
+            fig.text(0.97, 0.87, "Current lines above the mid-plane; field strength on the back wall", ha="right",
+                     va="top", color=MUTED, fontsize=11)  # fmt: skip
+            _colorbar(
+                fig, (0.05, 0.14, 0.3, 0.03), cmap, norm, r"Velocity on the mid-plane $u/\bar u$", (0, 1, 2)
+            )
+            images.append(_rgb(fig))
+    _animate(images, "fringe_currents_3d", width=520, duration=100, quality=40)
+
+
+MOVIES = {"turbulence": channel_movie, "currents": fringe_movie}
+
 NUMERICS = {"grid": numerics_grid, "shift": numerics_shift, "fringe": open_ducts}
 
 
@@ -1550,7 +1648,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--only",
-        choices=("q2d", "hunt", "ladder", "pipe", "scaling", *THERMAL, *NUMERICS),
+        choices=("q2d", "hunt", "ladder", "scaling", *THERMAL, *NUMERICS, *MOVIES),
         help="Regenerate one asset group.",
     )
     args = parser.parse_args()
@@ -1561,12 +1659,10 @@ def main() -> None:
         hunt_sweep()
     if args.only in (None, "ladder"):
         validation_ladder()
-    if args.only in (None, "pipe"):
-        pipe_sweep()
     for name, figure in THERMAL.items():
         if args.only in (None, name):
             figure()
-    for name, figure in NUMERICS.items():
+    for name, figure in (*NUMERICS.items(), *MOVIES.items()):
         if args.only in (None, name):
             figure()
     if args.only == "scaling":
