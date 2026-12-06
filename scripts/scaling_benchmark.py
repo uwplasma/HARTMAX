@@ -3,7 +3,7 @@
 Run it as it is on any machine (``python scripts/scaling_benchmark.py``); under ``srun`` with one process per GPU
 it joins ``jax.distributed`` and times the full device count. Set ``XLA_FLAGS=--xla_force_host_platform_device_count=N``
 for N logical CPU devices. Cold is the first call of a fresh program (compile included, persistent cache off); warm is
-the median of the calls after it. Strong scaling keeps the grid ``SIDE x SIDE``; weak keeps ``SIDE // MAX x SIDE``
+the median of the calls after it. Strong scaling keeps the grid ``SIDE x SIDE``; weak keeps ``WEAK_ROWS x SIDE``
 cells per device. The route is the library's own: ``HARTMAX_DEVICES`` is set per count.
 """
 
@@ -20,6 +20,7 @@ import numpy as np
 import hartmax
 
 SIDE = int(os.environ.get("SCALING_SIDE", 1024))  # strong grid is SIDE x SIDE, divisible by every count
+WEAK_ROWS = int(os.environ.get("SCALING_WEAK_ROWS", 128))  # rows of x per device in the weak series
 STEPS = int(os.environ.get("SCALING_STEPS", 20))
 REPEATS = int(os.environ.get("SCALING_REPEATS", 5))
 OUTPUT = os.environ.get("SCALING_OUTPUT", "scaling.json")
@@ -68,7 +69,7 @@ report = {
     "strong": [],
     "weak": [],
 }
-for kind, shape in (("strong", lambda n: (SIDE, SIDE)), ("weak", lambda n: (SIDE // max(counts) * n, SIDE))):
+for kind, shape in (("strong", lambda n: (SIDE, SIDE)), ("weak", lambda n: (WEAK_ROWS * n, SIDE))):
     for count in counts:
         nx, ny = shape(count)
         cold, warm, samples = run(nx, ny, count)
