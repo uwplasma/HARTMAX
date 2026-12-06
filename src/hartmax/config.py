@@ -215,6 +215,9 @@ def load(path: str | Path, *overrides: str) -> Case:
     root, base = _load_toml(path), Path(path).resolve().parent
     for item in overrides:
         _override(root, item)
+    from . import configure
+
+    configure(dtype=(root.get("solver") or {}).get("dtype", "float64"))  # before any array is built
     table = root.pop("problem", None)
     if table is None:
         raise ValueError("a case needs a [problem] table (older files: `hartmax upgrade FILE`)")

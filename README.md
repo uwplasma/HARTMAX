@@ -77,8 +77,8 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
 Each script has a deck of the same name (`hartmax examples/hunt_example.toml` is `python examples/hunt_example.py`).
-The Q2D solve runs over several CPU devices, GPUs or `srun` nodes: see
-[Several CPUs, GPUs or nodes](https://hartmax.readthedocs.io/en/latest/getting_started/install.html#several-cpus-gpus-or-nodes).
+The Q2D solve can shard over several devices or `srun` nodes, opt-in and slower than one device today: see
+[Several devices and nodes](https://hartmax.readthedocs.io/en/latest/getting_started/install.html#several-devices-and-nodes).
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and
 `python scripts/make_showcase_figures.py` regenerates the figures.

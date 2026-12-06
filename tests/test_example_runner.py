@@ -103,3 +103,9 @@ def test_open_duct_inertia_example_reports_a_small_positive_share(tmp_path: Path
 def test_a_deck_builds_the_problem_of_its_script(deck, build):
     path = Path(__file__).resolve().parents[1] / f"examples/{deck}.toml"
     assert dumps(load(path).problem) == dumps(build())
+
+
+def test_loading_a_deck_enables_float64_before_the_problem_is_built():
+    code = "import jax; from hartmax.config import load; print(load('examples/hunt_example.toml').problem is not None, jax.config.jax_enable_x64)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path(__file__).parents[1])
+    assert out.stdout.split() == ["True", "True"]

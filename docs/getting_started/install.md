@@ -35,31 +35,12 @@ python -c "import jax; print(jax.devices())"
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
 installed, and otherwise the CPU with XLA's own threads. The quasi-2D solve also runs over several
-devices; see [Several CPUs, GPUs or nodes](#several-cpus-gpus-or-nodes). The 3-D duct solves run on one device.
+devices; see [Several devices and nodes](#several-devices-and-nodes). The 3-D duct solves run on one device.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |
 | `JAX_PLATFORMS=cpu` | GPU when a CUDA `jaxlib` is installed | Small sections, where the CPU can beat a GPU; time your case |
 | `XLA_PYTHON_CLIENT_PREALLOCATE=false` | JAX preallocates most GPU memory | Several processes share one GPU |
-
-## Several CPUs, GPUs or nodes
-
-The quasi-2D solve (`hartmax.q2d`) shards its grid along `x` over the devices JAX sees and prints the route it
-takes, flushed, the first time it runs. `HARTMAX_DEVICES` sets the count: `N` for the first `N` devices (`nx`
-must divide by `N`), `all` for every device, and `auto` (the default) for all of them on a grid of at least
-2^26 cells and one device below that, where one device is faster. The answer is the single-device one to round-off.
-
-- **Several CPU devices on one host.** `XLA_FLAGS=--xla_force_host_platform_device_count=4 JAX_PLATFORMS=cpu
-  HARTMAX_DEVICES=4 python examples/q2d_turbulence_demo.py` makes four logical devices that share the host cores.
-- **Several GPUs on one node.** One process sees every GPU: `HARTMAX_DEVICES=all python examples/q2d_turbulence_demo.py`.
-- **Several nodes.** Start one process per GPU with `srun --ntasks=8 --gpus-per-task=1 python script.py` and call
-  `hartmax.configure(distributed=True)` before the first array is made. It starts `jax.distributed` from the Slurm
-  (or MPI, Kubernetes) environment, each process sees all devices, and every process runs the same script with the
-  same inputs.
-
-`python scripts/scaling_benchmark.py` times strong and weak scaling this way, cold (compile included) and warm.
-The 3-D solves (`duct`, `channel`, `fringe_duct`, `pipe`) use one device; run independent cases, such as a sweep in
-Hartmann number, as separate processes, one per device, with `CUDA_VISIBLE_DEVICES` choosing the device.
 
 ## Python and TOML pairs
 
@@ -105,8 +86,9 @@ precedence.
 The quasi-2D solve (`hartmax.q2d`) can shard its state along `x` over the devices JAX sees, and prints the route
 once, flushed: `hartmax q2d 4096x4096: 1 of 4 gpu devices, 1 process(es); HARTMAX_DEVICES=N or all uses more`.
 `HARTMAX_DEVICES=N` uses the first `N` devices (`nx` must divide by `N`) and `all` uses every device; the default is
-one device. The answer matches the single-device one to round-off. The partitioner gathers the state for each transform, so sharding does not speed up a
-grid that fits one device (see `docs/_static/device_scaling.webp`); it is for grids that do not fit. The staggered 3-D
+one device. The answer matches the single-device one to round-off. Sharding is opt-in because it is slower than one device
+today: XLA falls back to replicated execution for the sharded FFT and gathers the state for every transform (see the
+scaling figure, `docs/_static/device_scaling.webp`). Use it only for grids that do not fit one device. The staggered 3-D
 core runs on one device. Run independent cases on the other devices as separate processes
 (`CUDA_VISIBLE_DEVICES=1 python case.py`).
 
