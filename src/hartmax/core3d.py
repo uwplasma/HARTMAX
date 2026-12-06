@@ -1119,16 +1119,12 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
-            # |sum b| <= sum |b| is exact, but a GPU may sum the two in different orders, and a one-signed round-off
-            # source then failed it at 1.0 (a converged solve came back NaN). Each sum is within (n - 1) u sum |b|
-            # of exact in any order, u = eps / 2: 2 n eps is about twice the two together, conservative. Redundant
-            # once the SOLVAX floor takes defect_rtol >= 1 as no test (SOLVAX #254): then back to 1.0.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
                 gradient=gradient,
                 divergence=lambda fields: divergence(constrained(fields)).data,
                 helmholtz=inverse,
-                defect_rtol=1.0 + 2.0 * rhs.size * float(jnp.finfo(rhs.dtype).eps),
+                defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
             )
@@ -1257,17 +1253,14 @@ def _advance_momentum(
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
     raw = -divergence(predicted).data
-    # Round-off is not a source (CG started on it can break down): zero it per cell under the floor, and all of it
-    # when its RMS is under the floor and no cell exceeds 3x it, so a skipped source leaves at most 48 eps scale per
-    # cell (16 per cell on the per-cell rule alone). The 3 keeps the measured round-off of a parallel flow up to
-    # 256^3; larger meshes reach it and are solved as before. A NaN is kept, so a non-finite stage is rejected.
+    # A divergence under the field's round-off is noise, and CG started on noise can break down: drop it whole when
+    # its largest cell is under 16 eps scale, else solve it whole (cell by cell, a source near that level kept a
+    # one-signed part with no solution). The floor sets the value only, so the derivative is the raw source's (a
+    # `where` on the source zeroed the tangent), and a NaN is kept, so a non-finite stage is rejected.
     scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
     floor = jax.lax.stop_gradient(16 * jnp.finfo(raw.dtype).eps * scale)
-    size = jnp.abs(jax.lax.stop_gradient(raw))
-    rms = jnp.sqrt(jnp.mean(jnp.where(size <= floor, 0.0, size) ** 2))
-    whole = (rms <= floor) & (jnp.max(size) <= 3 * floor)
-    # The floor sets the value only: the derivative is the raw source's, round-off or not (zeroed, it was 72 % off).
-    source = raw + jax.lax.stop_gradient(jnp.where((size <= floor) | whole, -raw, 0.0))
+    skip = jnp.max(jnp.abs(jax.lax.stop_gradient(raw))) <= floor
+    source = raw + jax.lax.stop_gradient(jnp.where(skip, -raw, 0.0))
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
     guess = (
