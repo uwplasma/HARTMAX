@@ -612,7 +612,7 @@ def _parallel_channel(n):
 
 
 def test_the_viscous_solve_keeps_a_component_uniform_along_its_periodic_axis_exactly_uniform():
-    """Its dense transforms left one varying by 60-90 eps of its largest value along the axis (24 cells, whose widths
+    """Its dense transforms left one varying by 16-19 eps of its largest value along the axis (24 cells, whose widths
     differ by 12 eps): the divergence a parallel flow brought to every stage."""
     problem, _ = _parallel_channel(24)
     rng = np.random.default_rng(5)
@@ -630,6 +630,22 @@ def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free(cell
     """A Hartmann channel's u_x(z) has no divergence, so no stage solves one under the 16 eps floor. With the viscous
     solve's round-off it took 193 iterations in 10 steps at 24^3 and 63 at 32^3 (peaks of 30 and 17 eps scale)."""
     problem, _ = _parallel_channel(cells)
+    run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
+    assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def test_a_developed_duct_flow_takes_no_stage_iteration():
+    """A z-periodic duct's u_z(x, y) in a transverse field: the potential solve keeps its z-uniform source's potential
+    exactly z-uniform too, so no stage source appears. With the potential's transform round-off along z (the viscous
+    solve already exact), Ha 100 at 32^3 took 136 iterations in 10 RK3 steps (peaks of 97 eps scale)."""
+    problem = ChannelProblem(
+        Grid(tanh_faces(32, -1.0, 1.0, 2.0), tanh_faces(32, -1.0, 1.0, 3.0), uniform_faces(32, 0.0, 4.0)),
+        (WALL, WALL, PERIODIC_X),
+        magnetic_field=(0.0, 100.0, 0.0),
+        forcing=(0.0, 0.0, 1.0),
+        dt=5e-4,
+    )
     run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
     assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
     assert float(run.kinetic_energy[-1]) > 0.0
