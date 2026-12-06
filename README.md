@@ -8,6 +8,10 @@
 
 **Differentiable liquid-metal MHD in JAX, for the ducts of fusion blankets.**
 
+| ![Streamwise velocity fluctuations on three faces of a turbulent channel](docs/_static/channel_turbulence_3d.webp) | ![Electric current loops and side-wall jets in a duct leaving a magnet](docs/_static/fringe_currents_3d.webp) |
+|---|---|
+| Turbulent channel, Re 6667, Ha 30 along the span: streamwise velocity fluctuations, 128³ cells, five minutes on one A100 GPU. | Duct leaving a magnet, Ha 100 to 0, insulating walls: current loops in the fringe drive jets along the side walls. Inertialess steady solve on 140 × 48 × 48 cells, 30 s on a laptop CPU. |
+
 HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
 quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
