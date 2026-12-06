@@ -30,3 +30,10 @@ the same object.
 | `lmhdx.coreflow` | `validation/coreflow.py` (`from validation.coreflow import CoreFlow` from a checkout) |
 | root names other than `Problem`, `Solver`, `Output`, `solve`, the presets and the runtime calls (`from lmhdx import Wall, Q2DProblem, WallLayer`) | their modules: `from hartmax.problem import Wall`, `from hartmax.q2d import Q2DProblem`, `from hartmax.units import WallLayer` |
 | `lmhdx.fully_developed`, `lmhdx.cases` (`CaseSpec`, `RunConfig`), `lmhdx.io` | removed with their entry points above |
+
+## Changes in 2.0.2
+
+- `hartmax.core3d.advance` with `RK3` under the implicit damping shift raises `ValueError` for a step whose
+  `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an axis,
+  4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step grew
+  without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
