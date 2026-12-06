@@ -323,6 +323,24 @@ in float64 on one A100 per run.
   by −0.04 % on both meshes at $c_w=50$. So the data rule the edge treatment out as the cause only at $c_w=50$,
   where no edge model between the two extremes can move Nu by the +0.16 %; at $c_w=1$ a choice between them moves
   Nu by more than the offset.
+- **Tested hypothesis: phi-PICT's sheet at the first cell centres.** In Becktepe et al.'s Appendix A.1–A.2 (Eqs. 9,
+  14, 15) Walker's condition couples the first fluid cell to its tangential neighbours with no wall unknown, which
+  puts the sheet at the first cell centres and leaves out the half cell between centre and wall. A scratch run
+  (not shipped) emulated that in HARTMAX by multiplying the half-cell link between the first cell and the sheet by
+  a factor $F$ (Nu moves by under $3\times10^{-6}$ between $F=10^3$ and $10^4$). Steady Nu at $t=62.5$ on one
+  A100, production operator ($F=1$) against $F=10^4$:
+
+  | | 16³ | 32³ | 48³ |
+  |---|---|---|---|
+  | $c_w=1$ | 1.561668 → 1.552061 (−0.61 %) | 1.545181 → 1.541104 (−0.26 %) | 1.542137 → 1.539561 (−0.17 %) |
+  | $c_w=50$ | 1.407380 → 1.398924 (−0.60 %) | 1.393705 → 1.390138 (−0.26 %) | 1.391215 → 1.388963 (−0.16 %) |
+
+  It lowers Nu, by the same amount at $c_w$ 1 and 50, does nothing at $c_w=0$ (there is no sheet), and shrinks as
+  the first cell does (order 1.13 from 32³ to 48³), so on phi-PICT's 64³ mesh it would be about −0.12 %. That has
+  the sign and the size of the offset (+0.17 and +0.16 % from the extrapolated values) and accounts for about half
+  of HARTMAX's 64³ offset (+0.26 and +0.24 %). The hypothesis is consistent with the data, not established: the
+  corner treatment phi-PICT describes (corrections accumulated additively, close to the Kronecker-sum extreme
+  above) and its unreported mesh error are not separated from it.
 - **Cost.** The step costs the same as with insulating walls (30.2, 29.3, 32.1 and 33.3 ms on 96³ against 30.1).
   Building the factorization adds the setup measured in
   [thin and resolved conducting walls](../physics/numerics/grid.md).

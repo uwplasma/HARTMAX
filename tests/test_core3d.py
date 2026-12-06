@@ -1105,8 +1105,8 @@ def test_thin_wall_second_derivatives_agree_in_every_mode_with_differences_of_th
         modes = [hessian(c) for hessian in hessians]
         difference = (gradient(1.001 * c) - gradient(0.999 * c)) / (0.002 * c)
         # Measured (2026-12-06): modes within 1.3e-12 of each other on JAX 0.7.2 and 0.12.1, x86-64 Linux and arm64
-        # macOS CPUs, the same on every rerun, so the gate has a margin of 75; the differences within 2e-6 (their
-        # own truncation).
+        # macOS CPUs (8.9e-13 on an A100), the same on every rerun, so the gate has a margin of 75; the differences
+        # within 2e-6 (their own truncation).
         np.testing.assert_allclose(modes[1:], modes[0], rtol=1e-10)
         assert float(modes[0]) == pytest.approx(float(difference), rel=1e-5)
 
