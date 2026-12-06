@@ -245,7 +245,9 @@ def _after_first(factorization, axis: int) -> np.ndarray:
 
 def _split_basis(factorization, axis: int, transpose: bool) -> np.ndarray:
     """``V^T`` whose first column is ``|r|`` on the constants' mode, or ``V`` without that mode."""
-    matrix = np.array(factorization.vectors[axis].T if transpose else factorization.vectors[axis], dtype=float)
+    matrix = np.array(
+        factorization.vectors[axis].T if transpose else factorization.vectors[axis], dtype=float
+    )
     matrix[:, 0] = 0.0
     matrix[0, 0] = np.linalg.norm(factorization.scales[axis]) if transpose else 0.0
     return matrix

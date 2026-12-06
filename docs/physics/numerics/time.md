@@ -33,9 +33,17 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   most that in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the
   singular pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so
   the tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A parallel
-  flow (a Hartmann channel's $u_x(z)$) still makes a round-off divergence of 11 to 35 times $\epsilon$ times that sum
-  in float64 on $64^3$ to $512\times16\times16$, so its stages iterate on it: the implicit viscous solve's dense
-  transforms leave a field uniform along a periodic axis varying by about 12 $\epsilon$ along it.
+  flow (a Hartmann channel's $u_x(z)$) leaves no round-off near the floor, so its stages take no iteration at any
+  size measured (16$^3$ to 384$^3$, float64 and float32). The implicit viscous solve keeps a velocity component that
+  is uniform along its own periodic axis exactly uniform: on that axis it subtracts the first slice before the dense
+  transform and carries it to the constants' mode alone, whose eigenvector is set to $r/|r|$ ($r$ the square roots
+  of the axis weights), and restores that mode after the inverse transform without it. The uniform part meets the
+  transform as exact zeros, the split is exact in arithmetic, and it adds no pass over the field. The largest stage
+  divergence is then under $10^{-6}\epsilon$ times that sum where the axis's cells are equal to the bit, and under
+  $2.1\epsilon$ times that sum where they differ by round-off (`uniform_faces` at 24, 31, 48 or 384 cells), which the
+  Lorentz force's metric weights leave. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$
+  of its largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum, on which the stages
+  iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64).
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.
