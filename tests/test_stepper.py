@@ -247,6 +247,71 @@ def test_the_stepper_converges_in_time_on_the_shatrov_manufactured_flow(scheme, 
         assert float(jnp.max(runs[-1].divergence_residual)) < 1e-13
 
 
+def test_rk3_from_a_moving_start_is_second_order_in_velocity_and_first_in_pressure_and_potential():
+    """A 3-D solenoidal start between walls, central transport and an oblique field under the implicit shift, 8^3.
+
+    Self-convergence over 4 to 32 steps to ``t = 0.2``: the velocity falls at order 2.06, 2.03 (the Crank-Nicolson
+    limit; 3 with explicit viscosity); the returned pressure, the last stage's, and potential, of that stage's start,
+    at 0.98, 0.99 and 1.01, 1.00. A start that is not solenoidal costs the velocity one order.
+    """
+    grid = Grid(*(uniform_faces(8, -1.0, 1.0),) * 3)
+    problem = ChannelProblem(
+        grid,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        viscosity=0.05,
+        advection="central",
+        magnetic_field=(0.0, 0.6, 2.0),
+    )
+    p = np.pi
+    shape = (
+        lambda x, y, z: np.sin(p * y) * np.cos(p * z) + 0.6 * np.cos(p * x) * np.sin(p * z) + 0.4,
+        lambda x, y, z: 0.8 * np.sin(p * z) * np.cos(p * x) + 0.3 * np.sin(p * (x - y)),
+        lambda x, y, z: 0.7 * np.cos(p * x) * np.sin(p * y) - 0.5 * np.sin(p * (x + y)),
+    )
+    sampled = []
+    for c in range(3):
+        axes = [np.asarray(grid.faces[a] if a == c else grid.centers[a]) for a in range(3)]
+        x, y, z = np.meshgrid(*axes, indexing="ij")
+        sampled.append(Field(jnp.asarray(shape[c](x, y, z) * (1.0 - z**2)), velocity_offset(c), grid))
+    start = core3d.project(tuple(sampled), dataclasses.replace(problem, dt=0.1))[0]
+    runs = []
+    for steps in (4, 8, 16, 32):
+        stepped = dataclasses.replace(problem, dt=0.2 / steps)
+        runs.append(advance(stepped, steps, start, viscous=stepped.viscous_factorizations(RK3), scheme=RK3))
+
+    def orders(of):
+        pairs = zip(runs[:-1], runs[1:])
+        return _orders([max(float(jnp.max(jnp.abs(a - b))) for a, b in zip(of(c), of(f))) for c, f in pairs])
+
+    centred = lambda field: [field.data - jnp.mean(field.data)]  # noqa: E731
+    velocity = orders(lambda run: [v.data for v in run.velocity])
+    pressure, potential = (
+        orders(lambda run: centred(run.pressure)),
+        orders(lambda run: centred(run.potential)),
+    )
+    assert np.all((1.95 < velocity) & (velocity < 2.15)), velocity
+    assert np.all((0.9 < pressure) & (pressure < 1.1)) and np.all((0.9 < potential) & (potential < 1.1))
+
+
+def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
+    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``; a field along a 1-D channel's only axis still runs."""
+    faces = uniform_faces(4, -1.0, 1.0)
+    duct = ChannelProblem(
+        Grid(faces, faces, faces), (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=1.0
+    )
+    with pytest.raises(ValueError, match="under 6.75, got 25"):
+        advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    advance(duct, 1, viscous=duct.viscous_factorizations(), scheme=EULER)
+    line = ChannelProblem(
+        Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), faces),
+        (PERIODIC_X, PERIODIC_X, WALL),
+        magnetic_field=(0.0, 0.0, 5.0),
+        forcing=(1.0, 0.0, 0.0),
+        dt=1.0,
+    )
+    assert np.all(advance(line, 2, viscous=line.viscous_factorizations(RK3), scheme=RK3).finite)
+
+
 @pytest.mark.parametrize(
     ("scheme", "low", "high"), [(RK3, 1.95, 2.05), (EULER, 1.0, 1.2)], ids=["rk3", "euler"]
 )
