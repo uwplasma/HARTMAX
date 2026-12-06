@@ -343,12 +343,17 @@ def run_heated_zone(
     validate_thermal_inputs(thermal, state, heat, divergence_tolerance=1e-12)
     advance = jax.jit(lambda start: advance_thermal(thermal_step, start, heat, chunk, diagnostics=chunk))
     history = []
-    for _ in range(max_chunks):
+    print(f"{jax.default_backend()}: compiling a chunk of {chunk} steps", flush=True)
+    for index in range(max_chunks):
         begin = time.perf_counter()
         state, diagnostics = jax.block_until_ready(advance(state))
         history.append({name: float(np.asarray(value)[-1]) for name, value in diagnostics._asdict().items()})
         history[-1]["seconds"] = time.perf_counter() - begin
         last = history[-1]
+        print(
+            f"chunk {index + 1}/{max_chunks}: {last['seconds']:.1f} s, storage rate {last['storage_rate']:.3g}",
+            flush=True,
+        )
         if not last["finite"]:
             raise FloatingPointError("the heated zone's run is not finite")
         last["converged"] = abs(last["storage_rate"]) <= tolerance * abs(last["conductive_heat_out"])

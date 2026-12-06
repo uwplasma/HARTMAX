@@ -45,6 +45,7 @@ import platform
 import re
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -191,15 +192,18 @@ def _timing(compile_seconds: float, samples: list[float], steps: int) -> dict:
 
 def _timed(jax, call, repeats: int, warmups: int = 2) -> tuple[float, list[float], object]:
     """Return the compile time, the timed samples after the discarded warm-ups, and the result."""
+    print("  compiling", file=sys.stderr, flush=True)
     started = time.perf_counter()
     result = jax.block_until_ready(call())
     compile_seconds = time.perf_counter() - started
+    print(f"  compiled in {compile_seconds:.1f} s", file=sys.stderr, flush=True)
     samples = []
     for index in range(max(warmups, 0) + max(repeats, 1)):
         started = time.perf_counter()
         result = jax.block_until_ready(call())
         if index >= warmups:
             samples.append(time.perf_counter() - started)
+        print(f"  call {index + 1}/{max(warmups, 0) + max(repeats, 1)}", file=sys.stderr, flush=True)
     return compile_seconds, samples, result
 
 
@@ -513,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
         plan += [(_shard_case, size) for size in q2d_sizes]
     on_gpu = environment.get("platform") == "gpu"
     for builder, size in plan:
+        print(f"{environment.get('platform')}: {builder.__name__} {size}", file=sys.stderr, flush=True)
         before = _device_state(on_gpu)
         try:
             options = {"precision": arguments.precision} if builder is _core3d_case else {}
