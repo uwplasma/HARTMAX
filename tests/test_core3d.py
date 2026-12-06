@@ -8,6 +8,7 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
+import json
 
 import jax
 import jax.numpy as jnp
@@ -1514,6 +1515,24 @@ def test_benard_convection_sets_in_at_the_critical_rayleigh_number():
     assert (
         _benard_growth(2500.0, 1.25e-3) > 0.0 > _benard_growth(2500.0, 1.25e-3, chandrasekhar=100.0, window=1)
     )
+
+
+def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch, capsys):
+    """``validation/magnetoconvection_box.py`` (plan H5.5) through its command line: the 8^3 cube at Ha 100 for
+    one chunk (a wall limit of 0 s stops it there), a finite record, and the table over that record (whose mean
+    from ``t = 50`` is empty this early)."""
+    from validation import magnetoconvection_box as box
+
+    monkeypatch.setattr("sys.argv", ["box", "8", "100", str(tmp_path), "0.4", "0"])
+    box.main()
+    path = tmp_path / "box_100_8_cfl0.4.json"
+    record = json.loads(path.read_text())
+    assert record["steps"] > 0 and record["nonfinite_steps"] == 0 and record["time"] > 0.0
+    assert all(np.isfinite(value) for value in record["nusselt"].values())
+    assert np.isfinite(box.observed(record, start=0.0)).all()
+    with pytest.warns(RuntimeWarning):
+        box.table([str(path)])
+    assert "Ha 100: phi-PICT 3.241" in capsys.readouterr().out
 
 
 def _roll_growth(field: str | None, chandrasekhar: float, damping: str, dt: float = 5e-3) -> float:
