@@ -1795,10 +1795,40 @@ def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch,
     assert record["steps"] > 0 and record["nonfinite_steps"] == 0 and record["time"] > 0.0
     assert record["conductance"] == float(*walls or ("0",))
     assert all(np.isfinite(value) for value in record["nusselt"].values())
+    nusselt, last = record["nusselt"], record["history"][-1]
+    # conduction is Nu = 1 and convection only adds to it; the wall fluxes balance (the heat has nowhere else to
+    # go); the flow stays under the free-fall speed, within the step's CFL and divergence-free to round-off
+    assert nusselt["hot"] >= 1.0 and abs(nusselt["hot"] - nusselt["cold"]) < 1e-6 * nusselt["hot"]
+    assert 0.0 < last["speed"] < 1.0 and last["cfl"] <= 0.5 and last["mass"] < 1e-8
     assert np.isfinite(box.observed(record, start=0.0)).all()
     with pytest.warns(RuntimeWarning):
         box.table([str(path)])
     assert header in capsys.readouterr().out
+
+
+def test_the_magnetoconvection_box_script_aborts_when_every_step_of_a_block_is_rejected(
+    tmp_path, monkeypatch
+):
+    """A step that always ends non-finite is not taken, so the state and its time hold; the script stops with
+    an error naming that instead of waiting for a time that never comes."""
+    from validation import magnetoconvection_box as box
+
+    build = box.build_thermal_step
+
+    def poisoned(*args, **kwargs):
+        step = build(*args, **kwargs)
+
+        def nan_step(state, heat, **options):
+            new, diag = step(state, heat, **options)
+            return jax.tree.map(lambda a: a * jnp.nan, new), diag
+
+        nan_step.problem = step.problem
+        return nan_step
+
+    monkeypatch.setattr(box, "build_thermal_step", poisoned)
+    with pytest.raises(RuntimeError, match="no step of the last block was finite"):
+        box.run(8, 100.0, tmp_path, wall_limit=1.0e4)
+    assert not list(tmp_path.iterdir())
 
 
 def _roll_growth(field: str | None, chandrasekhar: float, damping: str, dt: float = 5e-3) -> float:

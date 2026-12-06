@@ -132,19 +132,30 @@ def run(cells: int, hartmann: float, out: Path, *, cfl: float = 0.4, t_min: floa
     heat = Field(jnp.zeros(problem.flow.grid.shape), (CENTER,) * 3, problem.flow.grid)
     block = 50
     advance = jax.jit(lambda s: advance_thermal(step, s, heat, block, checkpoint=False))
+    print(f"{jax.devices()[0]}: compiling a block of {block} steps", flush=True)
     started = time.perf_counter()
     state, diag = advance(state)  # compiles
     bad, stepped = int(np.sum(~np.asarray(diag.finite))), block
     compile_s = time.perf_counter() - started
+    print(f"{jax.default_backend()}: compiled in {compile_s:.1f} s", flush=True)
     history = []
     while True:
         target, cfls, masses = float(state.time) + chunk_time, [], []
         while float(state.time) < target:
+            before = float(state.time)
             state, diag = advance(state)
             stepped += block
             bad += int(np.sum(~np.asarray(diag.finite)))
+            if not float(state.time) > before:  # every step of the block was rejected: the run cannot advance
+                raise RuntimeError(
+                    f"no step of the last block was finite (t = {before:g}, {bad} non-finite steps)"
+                )
             cfls.append(float(jnp.max(diag.advective_cfl)))
             masses.append(float(jnp.max(diag.mass_residual)))
+            elapsed = time.perf_counter() - started
+            print(f"step {stepped}  t {float(state.time):.3f}  {elapsed:.0f} s", flush=True)
+            if elapsed > wall_limit:
+                break
         now = float(state.time)
         record = {"t": now, **nusselt(state, problem), "steps": stepped, "nonfinite_steps": bad,
                   "cfl": max(cfls), "mass": max(masses), "seconds": time.perf_counter() - started}  # fmt: skip
