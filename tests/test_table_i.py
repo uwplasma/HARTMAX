@@ -135,7 +135,7 @@ def test_refining_cells_alone_converges_at_second_order():
     assert 0.7 < fine / 1.744e-3 < 1.3 and held > 2.0 * fine
 
 
-# Ni, Munipalli, Huang, Morley and Abdou 2007 Part I (J. Comput. Phys. 227, 174): their published tables.
+# Ni, Munipalli, Morley, Huang and Abdou 2007 Part I (J. Comput. Phys. 227, 174): their published tables.
 #
 # Section 4 of the paper validates its consistent and conservative current scheme on
 # fully developed duct flow. HARTMAX's staggered scheme conserves charge exactly, so it
