@@ -1241,9 +1241,17 @@ def benchmark_scaling() -> None:
                 grid[1][1].semilogx(count, warm[0] / warm, "-", label=label, **style)
             grid[1][2].loglog(count, cold, ":", label=label + ", cold", **style)
             grid[1][2].loglog(count, warm, "-", **style)
-    grid[1][0].set(xlabel="devices", ylabel="seconds per solve", title="Strong scaling, fixed grid (solid warm, dotted cold)")
-    grid[1][1].set(xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, cells per device fixed")
-    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)")
+    grid[1][0].set(
+        xlabel="devices",
+        ylabel="seconds per solve",
+        title="Strong scaling, fixed grid (solid warm, dotted cold)",
+    )
+    grid[1][1].set(
+        xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, cells per device fixed"
+    )
+    grid[1][2].set(
+        xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)"
+    )
     for axis in grid[1]:
         axis.legend(frameon=False, fontsize=7)
         axis.set_xticks([1, 2, 4, 8])

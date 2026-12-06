@@ -36,7 +36,9 @@ def run(nx, ny, count):
     """One timed solve of an nx x ny grid on the first ``count`` devices: (cold, warm median, warm samples)."""
     jax.clear_caches()  # a cold call compiles, even for a shape an earlier row has used
     os.environ["HARTMAX_DEVICES"] = str(count)
-    k = np.hypot(np.fft.fftfreq(nx)[:, None] * ny, np.fft.fftfreq(ny)[None, :] * ny)  # wavenumbers of an nx x ny grid of spacing 2 pi / ny
+    k = np.hypot(
+        np.fft.fftfreq(nx)[:, None] * ny, np.fft.fftfreq(ny)[None, :] * ny
+    )  # wavenumbers of an nx x ny grid of spacing 2 pi / ny
     phase = np.exp(2j * np.pi * np.random.default_rng(0).random((nx, ny)))
     field = np.fft.ifftn(np.where(k > 0, (k / 12) ** 4 * np.exp(-2 * (k / 12) ** 2), 0) * phase).real
     field *= 4 / np.sqrt(np.mean(field**2))

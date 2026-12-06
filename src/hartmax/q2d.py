@@ -7,10 +7,9 @@ from dataclasses import dataclass, replace
 from functools import cache, partial
 from math import isfinite
 
-import numpy as np
-
 import jax
 import jax.numpy as jnp
+import numpy as np
 from solvax import (
     checkpointed_fori_loop,
     periodic_poisson_eigenvalues,
@@ -359,7 +358,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
         host = np.asarray(array)
         return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
 
-    return replace(problem, initial_vorticity=place(problem.initial_vorticity), forcing=place(problem.forcing))
+    return replace(
+        problem, initial_vorticity=place(problem.initial_vorticity), forcing=place(problem.forcing)
+    )
 
 
 def solve_q2d(problem: Q2DProblem) -> Q2DResult:

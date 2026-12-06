@@ -107,5 +107,11 @@ def test_a_deck_builds_the_problem_of_its_script(deck, build):
 
 def test_loading_a_deck_enables_float64_before_the_problem_is_built():
     code = "import jax; from hartmax.config import load; print(load('examples/hunt_example.toml').problem is not None, jax.config.jax_enable_x64)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path(__file__).parents[1])
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).parents[1],
+    )
     assert out.stdout.split() == ["True", "True"]

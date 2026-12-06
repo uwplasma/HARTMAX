@@ -475,7 +475,12 @@ else:
         capture_output=True,
         text=True,
         timeout=90,
-        env={**os.environ, "JAX_PLATFORMS": "cpu", "JAX_ENABLE_X64": "true", "XLA_FLAGS": "--xla_force_host_platform_device_count=2"},
+        env={
+            **os.environ,
+            "JAX_PLATFORMS": "cpu",
+            "JAX_ENABLE_X64": "true",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=2",
+        },
     )
     routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
     # One line per distinct route: "all" on two devices is the route already announced.

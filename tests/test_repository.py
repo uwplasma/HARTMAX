@@ -307,7 +307,10 @@ def test_shipped_example_toml_files_parse():
     decks = {path.stem for path in examples.glob("*.toml")} - {"catalog"}
     scripts = {path.stem for path in examples.glob("*.py")}
     # Every script has a deck of the same stem that the CLI loads; hartmann and heated_duct are the older names.
-    assert {s.replace("hartmann_example", "hartmann_case").replace("heated_duct_example", "heated_duct") for s in scripts} == decks
+    assert {
+        s.replace("hartmann_example", "hartmann_case").replace("heated_duct_example", "heated_duct")
+        for s in scripts
+    } == decks
     for stem in decks:
         assert load(examples / f"{stem}.toml").name
 
