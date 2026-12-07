@@ -1948,6 +1948,60 @@ def test_buoyant_and_thermocapillary_core_flow_meets_its_exact_profile_under_a_f
     assert fine < gate and np.log2(coarse / fine) > 1.9
 
 
+@pytest.mark.slow
+def test_the_thermocapillary_cavity_meets_the_published_codes():
+    """A square cavity between a hot and a cold wall under a flat free surface, with no gravity, at Prandtl
+    number 1 and Reynolds number 1e4 on the velocity ``|gamma_T| dT / mu``. As Bammou et al. (2012, Table 1)
+    tabulate them, Kuhlmann and Albensoeder (2008) on 211 x 211 points give the Nusselt number 4.363 and the
+    surface speed 304.27 nu / L at mid-length, Xu and Zebib (1998) 4.36 and 305, Carpenter and Homsy (1990)
+    4.33 and 4.36 at the two walls and 296. The run agrees within the spread of its own meshes, 0.1 to 0.4 %
+    (16 cells: 4.354 and 304.09 steady; 24: 4.366 and 305.24 at t = 0.35)."""
+    from hartmax.core3d import RK3
+    from hartmax.grid import CENTER, Field, tanh_faces
+    from hartmax.thermal import (
+        ThermalProblem,
+        advance_thermal,
+        build_thermal_step,
+        initial_thermal_state,
+        thermal_boundary,
+    )
+
+    cells, reynolds = 24, 1.0e4
+    faces = tanh_faces(cells, 0.0, 1.0, 1.5)
+    grid = Grid(faces, uniform_faces(2, 0.0, 0.1), faces)
+    x, widths = np.asarray(grid.centers[0]), np.diff(faces)
+    flow = ChannelProblem(
+        grid,
+        (WALL, PERIODIC_AXIS, WALL),
+        viscosity=1.0,
+        dt=12.5 * widths.min() / reynolds,
+        advection="central",
+        slip=((False, False), (False, False), (False, True)),
+    )
+    ends = (
+        thermal_boundary("temperature", 1.0, 0.0),
+        thermal_boundary("periodic"),
+        thermal_boundary("heat_flux", conductivity=1.0),
+    )
+    cavity = ThermalProblem(
+        flow, ends, 1.0, 1.0, 0.0, joule_heating=False, advection="central", marangoni=-reynolds
+    )
+    start = initial_thermal_state(cavity, (1.0 - x)[:, None, None] * np.ones(grid.shape))
+    step = build_thermal_step(cavity, dtype=jnp.float64, scheme=RK3, cfl=0.6)
+    still = Field(jnp.zeros(grid.shape), (CENTER,) * 3, grid)
+    end = jax.jit(lambda state: advance_thermal(step, state, still, 12000)[0])(start)
+    assert float(end.time) > 0.2  # not yet steady to better than 0.1 %: hot 4.370 at t = 0.175, 4.367 at 0.28
+    temperature, speed = np.asarray(end.temperature.data)[:, 0], np.asarray(end.velocity[0].data)[:, 0]
+    hot = np.sum((1.0 - temperature[0]) / x[0] * widths)
+    cold = np.sum(temperature[-1] / (1.0 - x[-1]) * widths)
+    assert hot == pytest.approx(4.363, rel=5e-3) and cold == pytest.approx(4.363, rel=5e-3)  # 4.368, 4.365
+    assert hot == pytest.approx(cold, rel=9e-4)  # 6.8e-4 apart at t = 0.21, closing as the run settles
+    middle = cells // 2  # the face at mid-length; the surface value follows from the stress, mu du/dz
+    slope = (temperature[middle, -1] - temperature[middle - 1, -1]) / (x[middle] - x[middle - 1])
+    surface = speed[middle, -1] - 0.5 * widths[-1] * reynolds * slope
+    assert surface == pytest.approx(304.27, rel=5e-3)  # 305.3
+
+
 def test_a_heat_source_in_time_is_taken_at_each_stage_and_the_ledger_closes():
     """RK3 integrates ``q(t)`` to third order where one sample a step would be first order."""
     from hartmax.core3d import RK3

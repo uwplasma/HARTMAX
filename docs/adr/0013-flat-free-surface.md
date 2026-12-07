@@ -38,8 +38,11 @@ inlet value is zero.
 
 Consequences:
 
-- The evidence is verification only. No experiment or second code is compared
-  until H9.4 or a pool study names one.
+- The evidence is verification only. No experiment is compared until H9.4 or a
+  pool study names one.
+- Amended by #366: the thermocapillary cavity is compared with published codes,
+  Kuhlmann and Albensoeder (2008), Xu and Zebib (1998) and Carpenter and Homsy
+  (1990) as Bammou et al. (2012) tabulate them. No experiment is compared.
 - The model applies where the deflection estimates on the thermal page are
   small against the depth, and where the imposed field dominates the current's
   own.
