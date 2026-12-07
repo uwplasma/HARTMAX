@@ -158,7 +158,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     ax_map.set_xlabel("z / a")
     ax_map.set_ylabel("y / a")
     ax_map.set_aspect("equal")
-    fig.colorbar(image, ax=ax_map, shrink=0.85, label="u / max u")
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label="u / max u", pad=0.04)
     ha_values, distances = (np.array(v) for v in zip(*peaks, strict=True))
     ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, HARTMAX")
     guide = np.array([15.0, 1500.0])
@@ -167,12 +167,15 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
         distances[1] * (guide / ha_values[1]) ** -0.5,
         "--",
         color="tab:red",
-        label=r"$\propto Ha^{-1/2}$",
+        label=rf"$\propto Ha^{{-1/2}}$, through Ha = {ha_values[1]:g}",
     )
     ax_scaling.set_xlabel("Ha")
-    ax_scaling.set_ylabel("jet distance from side wall / a")
+    ax_scaling.yaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    ax_scaling.yaxis.set_minor_formatter(matplotlib.ticker.ScalarFormatter())
+    ax_scaling.tick_params(axis="y", which="minor", labelsize=7)
+    ax_scaling.set_ylabel("jet distance from wall / a", labelpad=8)
     ax_scaling.set_title("Side-layer thickness")
-    ax_scaling.legend(frameon=False)
+    ax_scaling.legend(frameon=False, loc="lower left", fontsize=8, numpoints=1)
     _save_webp(fig, STATIC / "hunt_side_layers.webp")
 
 
@@ -248,7 +251,19 @@ def validation_ladder(
             lw=1.4,
             label=f"c = {conductance:g}" if conductance else "insulating",
         )
-    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % gate")
+    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % line")
+    worst = max(errors, key=errors.get)
+    if errors[worst] > 0.02:  # shown, not hidden: the error of the thin-wall-resolution corner of the ladder
+        axes[1].annotate(
+            f"Ha = {worst[0]:g}, c = {worst[1]:g}: {100 * errors[worst]:.1f} %,\nabove the line at {cells}² cells",
+            (worst[0], errors[worst]),
+            xytext=(0.03, 0.9),
+            textcoords="axes fraction",
+            fontsize=7,
+            arrowprops={"arrowstyle": "-", "lw": 0.6},
+        )
+    axes[1].set_xticks(hartmann_numbers, [f"{h:g}" for h in hartmann_numbers])
+    axes[1].minorticks_off()
     axes[1].set_xlabel("Ha")
     axes[1].set_ylabel("relative error in Q / A")
     axes[1].set_title(f"Flow rate vs the spectral reference, {cells}² cells", fontsize=11)
@@ -261,7 +276,9 @@ def validation_ladder(
         counts, values[0] * (counts / counts[0]) ** -2.0, "--", color="tab:red", label="second order"
     )
     axes[2].set_xlabel("cells per transverse direction")
-    axes[2].set_ylabel("relative error in Q / A")
+    axes[2].set_xticks(counts, [str(c) for c in counts])
+    axes[2].minorticks_off()
+    axes[2].set_ylabel("relative error (Ha = 20)")
     axes[2].set_title("Mesh convergence, insulating Ha = 20", fontsize=11)
     axes[2].legend(frameon=False)
     _save_webp(fig, STATIC / "validation_ladder.webp")
@@ -1218,15 +1235,19 @@ def benchmark_scaling() -> None:
     axes[2].set_xlabel("cells")
     axes[2].set_ylabel("GPU speed-up over CPU")
     axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
-    axes[2].legend(frameon=False, fontsize=8)
+    axes[2].set_ylim(top=axes[2].get_ylim()[1] * 2.0)
+    axes[2].legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
     # Second row: the quasi-2D solve over devices (scripts/scaling_benchmark.py), one line per device kind.
     runs: dict = {}
+    label_grid: dict = {}
     for path in sorted((RESULTS / "scaling").glob("*.json")):
         report = json.loads(path.read_text(encoding="utf-8"))
         label = report["machine"]
         for kind in ("strong", "weak"):
             for row in report[kind]:
                 runs.setdefault((label, kind), {})[row["devices"]] = (row["cold_s"], row["warm_s"])
+                if kind == "strong":
+                    label_grid[label] = "x".join(str(n) for n in row["shape"])
     for (label, kind), points in sorted(runs.items()):
         count = np.array(sorted(points))
         cold, warm = (np.array([points[n][i] for n in count]) for i in (0, 1))
@@ -1234,7 +1255,7 @@ def benchmark_scaling() -> None:
         style = {"color": f"C{index}", "marker": "o", "ms": 4}
         if kind == "strong":
             axes_row = grid[1][0]
-            axes_row.loglog(count, warm, "-", label=label, **style)
+            axes_row.loglog(count, warm, "-", label=f"{label}, {label_grid[label]}", **style)
             axes_row.loglog(count, cold, ":", **style)
         else:
             if count[0] == 1:
@@ -1244,7 +1265,7 @@ def benchmark_scaling() -> None:
     grid[1][0].set(
         xlabel="devices",
         ylabel="seconds per solve",
-        title="Strong scaling, fixed grid (solid warm, dotted cold)",
+        title="Strong scaling, one fixed grid per line (solid warm, dotted cold)",
     )
     grid[1][1].set(
         xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, cells per device fixed"
@@ -1253,7 +1274,8 @@ def benchmark_scaling() -> None:
         xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)"
     )
     for axis in grid[1]:
-        axis.legend(frameon=False, fontsize=7)
+        axis.margins(y=0.8)
+        axis.legend(frameon=False, fontsize=7, loc="upper left", ncol=1)
         axis.set_xticks([1, 2, 4, 8])
         axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
         axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())

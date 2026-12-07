@@ -339,22 +339,30 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
     must divide by it) and ``all`` every device. The partitioner gathers for the transforms, so the answer is the
     single-device one to round-off but a grid that fits one device runs slower sharded (``docs/_static/device_scaling.webp``);
     sharding is for grids that do not fit, which is why it is not the default. Under ``jax.distributed``
-    (``hartmax.configure(distributed=True)``) the devices are those of every process and each process calls this with
-    the same problem.
+    (``hartmax.configure(distributed=True)``) the devices are those of every process, ``all`` is the default and the
+    only choice (otherwise each process would compute its own full copy), and each process calls this with the same
+    problem. Results are global arrays: gather them with ``jax.experimental.multihost_utils.process_allgather``.
+    Under ``jit`` or ``grad`` the state gets a sharding constraint instead of being placed.
     """
     from jax.sharding import Mesh, NamedSharding, PartitionSpec
 
-    choice, devices = os.environ.get("HARTMAX_DEVICES", "1"), jax.devices()
-    shape = problem.initial_vorticity.shape
+    devices, shape = jax.devices(), problem.initial_vorticity.shape
+    choice = os.environ.get("HARTMAX_DEVICES", "all" if jax.process_count() > 1 else "1")
+    if choice != "all" and not choice.isdigit():
+        raise ValueError(f"HARTMAX_DEVICES={choice!r} must be a positive integer or 'all'")
     count = len(devices) if choice == "all" else int(choice)
     if not 1 <= count <= len(devices) or shape[0] % count:
         raise ValueError(f"HARTMAX_DEVICES={choice} needs 1 <= N <= {len(devices)} dividing nx={shape[0]}")
+    if jax.process_count() > 1 and count != len(devices):
+        raise ValueError("under jax.distributed every process's devices are used: set HARTMAX_DEVICES=all")
     _announce(shape, count, len(devices), jax.process_count(), devices[0].platform)
-    if count == 1 or isinstance(problem.initial_vorticity, jax.core.Tracer):
+    if count == 1:
         return problem
     sharding = NamedSharding(Mesh(np.array(devices[:count]), ("x",)), PartitionSpec("x", None))
 
     def place(array):
+        if isinstance(array, jax.core.Tracer):  # under jit or grad: a constraint, so the route announced is the route taken
+            return jax.lax.with_sharding_constraint(array, sharding)
         host = np.asarray(array)
         return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
 

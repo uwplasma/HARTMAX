@@ -44,10 +44,13 @@ devices; see [Several devices and nodes](#several-devices-and-nodes). The 3-D du
 
 ## Python and TOML pairs
 
-Every script in `examples/` has a deck of the same name that the `hartmax` command runs, for example
-`python examples/hunt_example.py` and `hartmax examples/hunt_example.toml`. The script sets its inputs in capitals
-at the top and runs straight through; the deck builds the same problem. `hartmann_example.py` pairs with
-`hartmann_case.toml` and `heated_duct_example.py` with `heated_duct.toml`.
+Every script in `examples/` has a deck that the `hartmax` command runs, for example `python examples/hunt_example.py`
+and `hartmax examples/hunt_example.toml`. The script sets its inputs in capitals at the top and runs straight through.
+`hartmann_example.py` pairs with `hartmann_case.toml` and `heated_duct_example.py` with `heated_duct.toml`; the other
+decks share their script's stem. Tests check that the deck builds the problem of its script for the Hartmann, Hunt,
+problem, fringe-duct and heated-duct pairs. The other decks are one run of the script's case: `q2d_turbulence_demo.toml`
+starts from a Taylor-Green mode where the script seeds a multi-scale field, `open_duct_inertia_example.toml` is the
+Re = 5 case of the script's Re = 5 and 10, and `channel_turbulence_example.toml` has no flux correction or statistics.
 
 ## From source
 
@@ -86,7 +89,7 @@ precedence.
 The quasi-2D solve (`hartmax.q2d`) can shard its state along `x` over the devices JAX sees, and prints the route
 once, flushed: `hartmax q2d 4096x4096: 1 of 4 gpu devices, 1 process(es); HARTMAX_DEVICES=N or all uses more`.
 `HARTMAX_DEVICES=N` uses the first `N` devices (`nx` must divide by `N`) and `all` uses every device; the default is
-one device. The answer matches the single-device one to round-off. Sharding is opt-in because it is slower than one device
+one device; a value that is not a positive integer or `all` is refused with a message. The answer matches the single-device one to round-off. Sharding is opt-in because it is slower than one device
 today: XLA falls back to replicated execution for the sharded FFT and gathers the state for every transform (see the
 scaling figure, `docs/_static/device_scaling.webp`). Use it only for grids that do not fit one device. The staggered 3-D
 core runs on one device. Run independent cases on the other devices as separate processes
@@ -96,6 +99,10 @@ core runs on one device. Run independent cases on the other devices as separate 
 - Several GPUs on one node: `HARTMAX_DEVICES=all python case.py`.
 - Several nodes: call `hartmax.configure(distributed=True)` before the first array is made, then
   `srun --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none python case.py` with `HARTMAX_DEVICES=all`. It starts
-  `jax.distributed` from the Slurm environment, and every process runs the same script.
+  `jax.distributed` from the Slurm environment, and every process runs the same script. Under `jax.distributed` the
+  default is `all`, and any other value is refused, since each process would otherwise compute its own full copy.
+  The result fields are global arrays spread over the processes: `np.asarray(result.vorticity)` fails on a process that
+  does not hold every shard. Gather first with `jax.experimental.multihost_utils.process_allgather(result.vorticity)`
+  and write files from process 0 (`jax.process_index() == 0`).
 
 `scripts/scaling_benchmark.py` times cold (compile included) and warm solves for strong and weak scaling and writes JSON.

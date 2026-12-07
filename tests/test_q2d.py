@@ -449,39 +449,51 @@ def test_q2d_model_contract_refinement_and_failures():
 
 
 @pytest.mark.physics
-def test_q2d_device_route_matches_single_device_and_prints_once():
-    # A Taylor-Green mode decays at exp(-(nu*|k|^2 + friction) t) with no advection, on any device count.
+def test_q2d_device_route_matches_single_device_and_shards_the_state():
+    # Several modes make J(psi, omega) nonzero, so the sharded solve must reproduce the nonlinear term too.
     code = """
-import os, numpy as np, jax, jax.numpy as jnp, hartmax
-from hartmax.q2d import Q2DProblem, solve_q2d
+import os, numpy as np, jax, jax.numpy as jnp
+from dataclasses import replace
+from hartmax.q2d import Q2DProblem, solve_q2d, spread
 x = 2 * np.pi * np.arange(16) / 16
-problem = Q2DProblem(jnp.asarray(np.sin(x)[:, None] * np.sin(x)[None, :]), viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=10)
-decay = np.exp(-(0.02 * 2 + 0.1) * 0.1)
-for count in ("1", "2", "all"):
+X, Y = np.meshgrid(x, x, indexing="ij")
+field = np.sin(X) * np.sin(Y) + 0.5 * np.cos(2 * X + Y) + 0.3 * np.sin(3 * Y)
+problem = Q2DProblem(jnp.asarray(field), viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=10)
+results = {}
+for count in ("1", "4", "all"):
     os.environ["HARTMAX_DEVICES"] = count
-    result = solve_q2d(problem)
-    np.testing.assert_allclose(np.asarray(result.vorticity), decay * np.asarray(problem.initial_vorticity), atol=1e-8)
-os.environ["HARTMAX_DEVICES"] = "3"
-try:
-    solve_q2d(problem)
-except ValueError as error:
-    assert "dividing nx=16" in str(error)
-else:
-    raise SystemExit("an N that does not divide nx must raise")
+    results[count] = solve_q2d(problem)
+reference = np.asarray(results["1"].vorticity)
+assert np.abs(reference - field).max() > 1e-2  # the field evolved, and not only by decay
+for count in ("4", "all"):
+    np.testing.assert_allclose(np.asarray(results[count].vorticity), reference, atol=1e-12)
+    assert len(results[count].spectrum.addressable_shards) == 4
+assert len(results["1"].spectrum.addressable_shards) == 1
+# Under jit the state gets a sharding constraint, so the announced route is the one taken.
+traced = jax.jit(lambda w: spread(replace(problem, initial_vorticity=w)).initial_vorticity)(problem.initial_vorticity)
+assert len(traced.addressable_shards) == 4
+for count, message in (("3", "dividing nx=16"), ("8", "1 <= N <= 4"), ("foo", "positive integer or 'all'")):
+    os.environ["HARTMAX_DEVICES"] = count
+    try:
+        solve_q2d(problem)
+    except ValueError as error:
+        assert message in str(error), str(error)
+    else:
+        raise SystemExit(f"HARTMAX_DEVICES={count} must raise")
 """
     done = subprocess.run(
         [sys.executable, "-c", code],
         check=True,
         capture_output=True,
         text=True,
-        timeout=90,
+        timeout=120,
         env={
             **os.environ,
             "JAX_PLATFORMS": "cpu",
             "JAX_ENABLE_X64": "true",
-            "XLA_FLAGS": "--xla_force_host_platform_device_count=2",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=4",
         },
     )
     routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
-    # One line per distinct route: "all" on two devices is the route already announced.
-    assert [line.split(": ")[1].split(" devices")[0] for line in routes] == ["1 of 2 cpu", "2 of 2 cpu"]
+    # One line per distinct route: "all" on four devices is the route already announced.
+    assert [line.split(": ")[1].split(" devices")[0] for line in routes] == ["1 of 4 cpu", "4 of 4 cpu"]
