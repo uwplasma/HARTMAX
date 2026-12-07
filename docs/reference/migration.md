@@ -33,26 +33,28 @@ the same object.
 
 ## Changes in 2.0.2
 
-- `hartmax.core3d.advance`, called outside a trace at a fixed step, raises `hartmax.solver.NumericalFailure` naming
-  the first non-finite step of the call (the run is the exception's `trajectory`) instead of returning a non-finite
-  run. Traced calls, and runs given `dt` or `cfl`, are unchanged; `hartmax.solve` rejects such a run as before.
-## Layer cells of `duct`, `fringe_duct` and `pipe` (after 2.0.1)
-
-Before, `duct`, `fringe_duct`, `hartmax.core3d.duct_problem`, `hartmax.axial.fringe_duct` and a TOML
-`preset = "duct"` kept 6 cells in each layer at any `cells`, and `pipe` and `pipe_grid` 6 at any `radial`. Now
-`cells_in_layer=None` is the default and means `max(6, cells // 8)` (`max(6, radial // 8)` for the pipe), so a mesh of
-56 cells or more without an explicit `cells_in_layer` gets a finer layer mesh and a slightly different, more accurate
-answer; below 56 nothing changes. To reproduce an earlier result, pass `cells_in_layer=6`. The steady certificate
-also measures its residual in the face volumes, so `Solution.residual` reads differently on graded meshes. See
-{ref}`problem-1-default-duct`.
-## Changes in 2.0.2
-
+- **A non-finite eager fixed-step run now raises.** A fixed-step `hartmax.core3d.advance` called outside a trace that
+  ends non-finite raises `hartmax.solver.NumericalFailure`, naming the first non-finite step of the call (the run is
+  the exception's `trajectory`), where 2.0.1 returned the non-finite run. A script that tests `finite` after such a
+  run now meets the exception instead. Traced calls, and runs given `dt` or `cfl`, are unchanged; `hartmax.solve`
+  rejects such a run as before. A fixed-step run's `Trajectory.finite`, all a traced call has, now covers the
+  pressure and the potential as well as the velocity. The eager check copies `finite` to the host on every call,
+  so a loop of eager calls loses its overlap with the device.
 - `hartmax.core3d.advance` with `RK3` under the implicit damping shift raises `ValueError` for a step whose
-  `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an axis,
-  4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step grew
-  without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
-- A fixed-step `hartmax.core3d.advance` called outside a trace that ends non-finite now raises
-  `hartmax.solver.NumericalFailure`, naming the first non-finite step of the call (the run is the exception's
-  `trajectory`), where it returned the non-finite run. Traced calls, and runs given `dt` or `cfl`, are unchanged;
-  `hartmax.solve` rejects such a run as before. A fixed-step run's `Trajectory.finite`, all a traced call has, now
-  covers the pressure and the potential as well as the velocity.
+  `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an
+  axis, 4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step
+  grew without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
+
+## Changes in 2.1.0
+
+HARTMAX 2.1.0 adds Marangoni stress on a flat, non-deforming free surface, driven currents with their own field, and
+a passive scalar. The surface does not move: there is no volume-of-fluid or level-set interface.
+
+- **Layer cells of `duct`, `fringe_duct` and `pipe`.** Before, `duct`, `fringe_duct`,
+  `hartmax.core3d.duct_problem`, `hartmax.axial.fringe_duct` and a TOML `preset = "duct"` kept 6 cells in each
+  layer at any `cells`, and `pipe` and `pipe_grid` 6 at any `radial`. Now `cells_in_layer=None` is the default and
+  means `max(6, cells // 8)` (`max(6, radial // 8)` for the pipe), so a duct or pipe of 56 cells or more without an
+  explicit `cells_in_layer` gets a finer layer mesh and a slightly different, more accurate answer; below 56 nothing
+  changes. To reproduce an earlier result, pass `cells_in_layer=6`. The steady certificate also measures its
+  residual in the face volumes, so `Solution.residual` reads differently on graded meshes. See
+  {ref}`problem-1-default-duct`.

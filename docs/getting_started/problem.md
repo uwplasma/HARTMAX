@@ -191,10 +191,11 @@ derivative leaves that part out. On a short fringe duct (upstream length 2 half-
 derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
 A longer upstream length makes the difference smaller.
 
-A thermal run takes `jax.grad`, `jax.jacrev` and `jax.jvp`, but `jax.jacfwd` and `jax.hessian` fail
+A thermal run takes `jax.grad`, `jax.jacrev`, `jax.jvp` and Hessian-vector products (`jax.jvp` of `jax.grad`),
+but `jax.jacfwd` and `jax.hessian` fail
 ([issue #365](https://github.com/uwplasma/HARTMAX/issues/365)). The pressure solve is SOLVAX's PCG, a
 `custom_linear_solve` with a transpose solve that returns its diagnostics as aux; under `vmap` of `jvp`, JAX
 batches that aux, and the step's convergence mask carries it into the primal state. A forward Jacobian is a
 `vmap` over the tangent alone, `jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`, which a test
-checks against `jax.grad`. The second-derivative failure is JAX's `custom_linear_solve` meeting a symbolic
+checks against `jax.grad`. The `jax.jacfwd` and `jax.hessian` failure is JAX's `custom_linear_solve` meeting a symbolic
 zero tangent.
