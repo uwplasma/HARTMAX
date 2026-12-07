@@ -65,6 +65,12 @@ the spectral column, the definition of Nu and that command, beside the readings.
 **HARTMAX against the spectral solve.**
 - They agree within 0.06 % in all three conditions.
 - The 128-cell value at Ha 100 is converged to 0.02 % (128 against 192 cells).
+- The meshes keep 6 cells in each layer (`cells_in_layer=6`), as they did when the table was made. Nu is the wall
+  flux of a temperature that spans the whole section, so at a fixed 128 cells the core's cells count for more than
+  the layer's. With the default `max(6, cells // 8)` (16 layer cells) the 128-cell values are 0.07–0.15 % low. They
+  then converge from below at second order, at Ha 100 in H1 −0.066, −0.029 and −0.016 % on 128, 192 and 256 cells.
+  With 6 layer cells the error changes sign (+0.029, +0.006, −0.004 %), so the close agreement at 128 cells is
+  partly a cancellation (2026-12-04).
 - At Ha 0 the spectral solve gives the exact series in H1 and H2 (3.60795
   and 3.08738, `validation.thermal`), and 2.97753 in T, where Shah & London
   list 2.976.
