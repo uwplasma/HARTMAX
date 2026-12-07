@@ -38,8 +38,8 @@ inlet value is zero.
 
 Consequences:
 
-- The evidence is verification, and the thermocapillary cavity is compared with published codes (see the
-  amendment below). No experiment is compared until H9.4 or a pool study names one.
+- The evidence is verification only. No experiment is compared until H9.4 or a
+  pool study names one.
 - Amended by #366: the thermocapillary cavity is compared with published codes,
   Kuhlmann and Albensoeder (2008), Xu and Zebib (1998) and Carpenter and Homsy
   (1990) as Bammou et al. (2012) tabulate them. No experiment is compared.

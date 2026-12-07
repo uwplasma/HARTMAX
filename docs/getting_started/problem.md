@@ -150,7 +150,7 @@ peak taken from `memory_stats()` and the 256³ value quoted):
 The values at 192³ and 256³ agree within 8 %. At 128³ they are up to 50 % higher, because fixed buffers weigh more, so
 use the table from about 128³ up. A cube of `n³` cells needs about `n³` times the bytes per cell; leave 10 % of the
 card for the compiler and for what the host copies back. The largest cube that fits, rounded down to a multiple of 10
-(ADR 0014 quotes 512³ in float64, which fits, and 768³ in float32, which needs 97 % of a 40 GiB card and leaves no margin). Card sizes are in GiB (2³⁰ bytes):
+(ADR 0014: 512³ in float64 fits a 40 GiB card, 768³ in float32 takes 97 % of it with no margin; GiB is 2³⁰ bytes):
 
 | Card | `euler` float64 | `euler` float32 | `rk3` float64 | `rk3` float32 |
 |---|---|---|---|---|
