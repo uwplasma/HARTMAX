@@ -1575,7 +1575,10 @@ def test_a_moving_walled_flow_steps_as_the_flow_does_and_feels_only_the_fluids_b
     pushed = build_thermal_step(passive, dtype=jnp.float64, force=lambda t: push)
     start, still = initial_thermal_state(passive, 300.0, velocity), _cells(passive, 0.0)
     moved = pushed(start, still)[0]
-    expected, pressure, _ = step(velocity, flow, flow.factorization(), viscous, force=lambda t: push)
+    # Use the same explicit zero guess on both paths to compile the same pressure solve.
+    expected, pressure, _ = step(
+        velocity, flow, flow.factorization(), viscous, force=lambda t: push, pressure=start.pressure
+    )
     assert all(np.array_equal(a.data, b.data) for a, b in zip(moved.velocity, expected))
     assert np.array_equal(moved.pressure.data, pressure.data) and np.ptp(np.asarray(pressure.data)) > 0.1
     leaves = jax.tree_util.tree_leaves
