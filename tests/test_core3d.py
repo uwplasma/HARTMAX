@@ -1911,8 +1911,9 @@ def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch,
     assert record["conductance"] == float(*walls or ("0",))
     assert all(np.isfinite(value) for value in record["nusselt"].values())
     nusselt, last = record["nusselt"], record["history"][-1]
-    # conduction is Nu = 1 and convection only adds to it; the wall fluxes balance (the heat has nowhere else to
-    # go); the flow stays under the free-fall speed, within the step's CFL and divergence-free to round-off
+    # Convection raises Nu above the conductive value of 1. Reflection in z and reversal of the temperature
+    # deviation leave the box and its conductive start symmetric, so the wall fluxes agree during the transient.
+    # The flow stays under the free-fall speed, within the step's CFL and divergence-free to round-off.
     assert nusselt["hot"] >= 1.0 and abs(nusselt["hot"] - nusselt["cold"]) < 1e-6 * nusselt["hot"]
     assert 0.0 < last["speed"] < 1.0 and last["cfl"] <= 0.5 and last["mass"] < 1e-8
     assert np.isfinite(box.observed(record, start=0.0)).all()
