@@ -31,7 +31,8 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       targeted: ${{ steps.scope.outputs.targeted }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &full-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -55,6 +56,14 @@ jobs:
             echo "targeted=false" >> "$GITHUB_OUTPUT"
           fi
 
+  standards:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *full-checkout
+      - uses: uwplasma/uwplasma-standards@99cdfb7c0024144745cf91c9a4cefa6c520bb6f6
+
   quality:
     name: Metadata and architecture
     needs: scope
@@ -62,7 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-hartmax
@@ -82,10 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - *full-checkout
       - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.11"
@@ -133,9 +140,7 @@ jobs:
           - label: api
             shard: "api api_gradients"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.11"
@@ -170,9 +175,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.13"
@@ -268,9 +271,7 @@ jobs:
             budget: 1500
             mac: true
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-hartmax
         id: setup
         with:
