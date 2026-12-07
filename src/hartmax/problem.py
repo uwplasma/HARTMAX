@@ -461,14 +461,17 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
     )
 
 
-def _cross_section(ha: float, cells: int, cells_in_layer: int):
+def _cross_section(ha: float, cells: int, cells_in_layer: int | None):
     """The y and z faces of the unit-half-width section, resolving the Hartmann (``1/Ha``) and side (``1/sqrt(Ha)``) layers.
 
     A layer as thick as the half-width (``Ha <= 1``) is no layer, and its axis is uniform; a layer is spanned with
-    the gentlest stretching that reaches it (``max_ratio=None``), not the finest available.
+    the gentlest stretching that reaches it (``max_ratio=None``), not the finest available. ``None`` puts
+    ``max(6, cells // 8)`` cells in each layer, so refining ``cells`` alone refines the layers with the core: six
+    up to 55 cells, then an eighth of them, which converges at second order (a fixed count stalls at its layer error).
     """
     if ha < 0.0:
         raise ValueError("ha must not be negative")
+    cells_in_layer = max(6, cells // 8) if cells_in_layer is None else cells_in_layer
     layers = (1.0 / ha, 1.0 / sqrt(ha)) if ha else (np.inf, np.inf)
     wall = dict(cells_in_layer=cells_in_layer, max_ratio=None)
     return [axis(cells, -1.0, 1.0, **(wall | {"layer_thickness": t} if t < 1.0 else {})) for t in layers]
@@ -479,7 +482,7 @@ def duct(
     cells: int = 48,
     *,
     wall_conductance: float = 0.0,
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
     walls: dict[str, Bc] | None = None,
     flow_rate: float | None = None,
     **fields: object,
@@ -487,7 +490,7 @@ def duct(
     """A square duct of unit half-width at Hartmann number ``ha``, field along y, periodic in x, as :func:`duct_problem`.
 
     The section resolves the layers that exist, ``1/Ha`` at the Hartmann walls (y) and ``1/sqrt(Ha)``
-    at the others, in ``cells_in_layer`` cells each. ``wall_conductance`` is the thin conductance of the
+    at the others, in ``cells_in_layer`` cells each (default ``max(6, cells // 8)``). ``wall_conductance`` is the thin conductance of the
     Hartmann walls; ``walls=dict(y=Wall(...), z=...)`` replaces ``bc`` entries (resolved Hunt walls). The
     drive is a unit pressure gradient unless ``flow_rate`` (the volumetric flux) is given. Any other
     :class:`Problem` field is a keyword.
@@ -606,7 +609,7 @@ def fringe_duct(
     downstream: float = 10.0,
     spacing: float = 0.25,
     cells: int = 24,
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
     flow_rate: float = 4.0,
     solenoidal: bool = False,
     advection: str = "off",
@@ -640,7 +643,7 @@ def pipe(
     azimuthal: int = 64,
     *,
     wall_conductance: float = 0.0,
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
     forcing: float = 1.0,
 ) -> Problem:
     """A circular pipe of unit radius in a transverse field of strength ``ha``, as :func:`hartmax.pipe.pipe_problem`."""

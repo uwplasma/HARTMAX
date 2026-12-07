@@ -43,8 +43,8 @@ for problem in (insulating, hunt):
 ```
 
 ```text
-Q 0.154647, residual 5.1e-09
-Q 0.0915996, residual 1.3e-08
+Q 0.154647, residual 1.9e-09
+Q 0.0915996, residual 5.9e-09
 ```
 
 The conducting walls carry part of the current, so the same drive pushes less

@@ -226,6 +226,22 @@ def test_a_pipe_is_written_as_a_structured_grid_at_its_true_points(tmp_path):
     assert np.allclose(arrays["velocity"], np.transpose(found.velocity[0].data).ravel(), rtol=1e-12)
 
 
+def test_a_non_finite_transient_chunk_is_rejected_at_its_first_step_with_its_state(tmp_path):
+    """The kernel raises on a non-finite fixed-step run; the solver takes the run from it and rejects the chunk.
+
+    Without that, the chunk was rejected at its last step (4, not 1) from the kernel's message, with no state.
+    """
+    from hartmax.core3d import zero_velocity
+    from hartmax.solver import _timed_kernel
+
+    problem, solver = duct(5, 12, cells_in_layer=3), Solver(dt=0.01, steps=8)
+    start = zero_velocity(_timed_kernel(problem, solver)[0])
+    start = (start[0], start[1].replace_data(start[1].data + jnp.nan), start[2])
+    with pytest.raises(NumericalFailure, match="rejected at step 1: \\['not finite'\\]"):
+        hartmax.solve(problem, solver, Output(str(tmp_path), every=4), start=start)
+    assert (tmp_path / "run_000004_rejected.npz").exists()
+
+
 def test_a_rejected_chunk_stops_the_run_and_keeps_the_chunk_before(tmp_path):
     problem, solver = _heated_duct()[0], Solver(dt=2.0e-3, steps=40, advective_cfl_limit=4.0e-5)
     with pytest.raises(NumericalFailure, match="rejected at step") as caught:

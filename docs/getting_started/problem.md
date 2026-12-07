@@ -59,8 +59,9 @@ Each preset has a kernel counterpart for the advanced layer, built from the same
 takes the bulk Reynolds number `re`, or `R = U0 delta / nu` of Boeck, Krasnov
 and Zienicke, a wall-normal or spanwise `field`, and the domain of their Table 1
 or of Krasnov, Zikanov and Boeck 2011. HARTMAX builds a Hartmann channel, with
-the field normal to the walls, but `solve` refuses it, because no kernel imposes
-the zero net spanwise current it needs.
+the field normal to the walls, and `solve` solves it: the steady drive of
+`channel(re=100, ha=10)` converges at second order to the exact open-circuit
+value.
 
 ## Solvers
 
@@ -86,12 +87,18 @@ reach the same root and derivative to 1e-6.
 Three things to know about a `Solver`:
 
 - `tol` is relative to the drive and `Solution.residual` is the absolute norm, so compare the residual with
-  `tol` times the drive. A steady solve that misses `tol` raises.
+  `tol` times the drive. A duct's steady residual is measured in the face volumes (its discrete L2 norm, scaled to
+  the plain norm on a uniform mesh), so cells thinner than the rest do not dominate it. A steady solve that misses `tol` raises.
 - `solve` applies `Solver.dtype`, which defaults to `"float64"`. For a float32 run pass
   `Solver(dtype="float32")`; `hartmax.configure(dtype="float32")` alone does not give one.
-- To refine `duct`, raise `cells` and `cells_in_layer` together. With `cells_in_layer` left at 6 the layers stop
-  improving and the error stalls (Shercliff's duct at Ha 100: 0.70 % at 48 cells, 0.43 % at 96). Refining both
-  keeps second order.
+- To refine `duct`, raise `cells`. Left at `None`, `cells_in_layer` is `max(6, cells // 8)`, so above 55 cells each
+  layer gets an eighth of the cells and refines with the core at second order (Shercliff's duct at Ha 100: 0.70 %
+  at 48 cells, 0.174 % at 96, 0.044 % at 192). A fixed `cells_in_layer` stalls at that layer's error (with 6: 0.43 %
+  at 96 cells, 0.35 % at 192), so refine a count you set yourself with `cells`.
+- Changed on 2026-12-04: before, `duct` and `fringe_duct` (and a TOML `preset = "duct"`) kept 6 layer cells at any
+  `cells`. A script or TOML file with `cells` of 56 or more and no `cells_in_layer` now gets a finer layer mesh and a
+  slightly different, more accurate answer. `pipe` likewise puts `max(6, radial // 8)` cells in its layer. To
+  reproduce an earlier result, pass `cells_in_layer = 6`.
 
 Each kind of run reads only some options. `solve` refuses any other option set
 away from its default, so none is silently ignored. *steady* is a periodic or
