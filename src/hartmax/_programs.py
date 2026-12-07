@@ -505,7 +505,8 @@ def _code_stamp() -> str:
 
 def _store_path(key, suffix: str) -> Path | None:
     directory = jax.config.jax_compilation_cache_dir
-    if not directory or cpu_fingerprint() is None:
+    # A stored single-device executable cannot run inside a multi-device trace.
+    if not directory or jax.device_count() != 1 or cpu_fingerprint() is None:
         return None
     try:
         blob = pickle.dumps(key, protocol=4)

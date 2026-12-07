@@ -1094,7 +1094,7 @@ def test_an_explicit_lorentz_force_is_checked_at_each_member_s_field():
         assert np.isnan(np.asarray(velocity[1])).all()
 
 
-def test_an_ensemble_over_four_devices_is_the_one_device_ensemble():
+def test_an_ensemble_over_four_devices_is_the_one_device_ensemble(tmp_path):
     """Four CPU devices, forced in a child process before JAX starts: five members (padded to eight), two devices,
     chunks of one, and the gradient through the sharded map all give the one-device answer to round-off; members on
     other devices (an ensemble's output, part of it, members on device 1) are moved onto the mesh."""
@@ -1121,16 +1121,24 @@ placed = [x[:3], x, jax.device_put(jnp.arange(6.0), jax.local_devices()[1])]
 for members, devices in zip(placed, (None, 2, None)):
     assert np.array_equal(hartmax.ensemble(lambda v: 2 * v, members, devices=devices), 2 * np.asarray(members))
 """
-    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0", "JAX_PLATFORMS": "cpu"}
-    env.pop("JAX_COMPILATION_CACHE_DIR", None)
+    env = {
+        **os.environ,
+        "JAX_PLATFORMS": "cpu",
+        "JAX_COMPILATION_CACHE_DIR": str(tmp_path),
+        "JAX_ENABLE_COMPILATION_CACHE": str(not hartmax._cache_read_unsafe()).lower(),
+    }
     # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
     env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
-    child = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
-    assert child.returncode == 0, child.stderr[-4000:]
-    found = __import__("json").loads(child.stdout.splitlines()[-1])
-    assert found["devices"] == 4 and found["spread"] == 4
-    assert max(found[k] for k in ("four", "two", "chunk")) < 1e-14
-    assert found["grad"][1] == pytest.approx(found["grad"][0], rel=1e-12)
+    # A fresh process must still work with the compilation cache populated.
+    for _ in range(2):
+        child = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300
+        )
+        assert child.returncode == 0, child.stderr[-4000:]
+        found = __import__("json").loads(child.stdout.splitlines()[-1])
+        assert found["devices"] == 4 and found["spread"] == 4
+        assert max(found[k] for k in ("four", "two", "chunk")) < 1e-14
+        assert found["grad"][1] == pytest.approx(found["grad"][0], rel=1e-12)
 
 
 def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
