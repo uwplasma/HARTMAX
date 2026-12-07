@@ -89,10 +89,23 @@ the tabulated $2.66441\times10^{-3}$.
 ## Step control
 
 `courant_step` takes a fraction of the RK3 limit $C=\sqrt3$. The explicit Lorentz force below is stable while
-$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, at
-$\Delta t\,\lambda<6.75$: the current a potential returns is explicit, and a balanced mode that also diffuses grows
-past that product. A duct at $Ha=5$ ran to $10^{12}$ at $\Delta t\,\lambda=25$. `advance` refuses such a step unless
-the field lies along the only axis with more than one cell, where no current returns. Euler is not bounded there. The open-duct march takes the smaller of a Courant step and a
+$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, in
+$\beta=\Delta t\,\sigma|\mathbf B|^2/\rho$: the current a potential returns is explicit, and so is the off-diagonal part
+of $\sigma(B^2I-\mathbf B\mathbf B^{\mathsf T})/\rho$, since the shift takes only its diagonal. The step's amplification
+on a periodic Fourier mode is a 3 × 3 map of the field's direction, the wavevector's and $\Delta t\,\nu k^2$. For a field
+along an axis its worst mode is a balanced one across the field, which first grows at $\beta=6.749767$ with
+$\Delta t\,\nu k^2=5.670$. In other directions the off-diagonal force can grow sooner; over every direction, wavevector
+and diffusion rate the least limit is $\beta=4.828713$, for a field 45° between two axes and a wavevector along it
+($\Delta t\,\nu k^2=2.229$). `advance` refuses $\beta\ge6.74976$ for a field along an axis, and $\beta\ge4.8287$ at the
+peak $|\mathbf B|^2$ for a field with two or more components or one that varies in space, unless the field lies along
+the only axis with more than one cell, where no current returns. A field at 17° within a plane, $(0, 0.6, 2)$, has an
+axis's own limit and is held at the oblique one. A duct at $Ha=5$ ran to $10^{12}$ at $\beta=25$; a periodic $8^3$ box
+with $\mathbf B=3(0,\sin45°,\cos45°)$ grew from round-off to $2\times10^{9}$ in 100 steps at $\beta=6$, holds a
+$10^{-12}$ disturbance for 1000 steps at 4.83 and grows at 4.9. Euler under the shift has no such limit on a
+periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at $\beta=5$ on
+$16^3$ at $Ha=100$
+([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
 

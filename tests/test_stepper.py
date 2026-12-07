@@ -294,13 +294,17 @@ def test_rk3_from_a_moving_start_is_second_order_in_velocity_and_first_in_pressu
 
 
 def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
-    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``; a field along a 1-D channel's only axis still runs."""
+    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``, and one at Ha 100 grows 14 times a step at 20 (32^3, #389);
+    a field along a 1-D channel's only axis still runs."""
     faces = uniform_faces(4, -1.0, 1.0)
     duct = ChannelProblem(
         Grid(faces, faces, faces), (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=1.0
     )
-    with pytest.raises(ValueError, match="under 6.75, got 25"):
+    with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 25"):
         advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    hartmann = dataclasses.replace(duct, magnetic_field=(0.0, 100.0, 0.0), dt=2e-3)
+    with pytest.raises(ValueError, match="got 20"):
+        advance(hartmann, 1, viscous=hartmann.viscous_factorizations(RK3), scheme=RK3)
     advance(duct, 1, viscous=duct.viscous_factorizations(), scheme=EULER)
     line = ChannelProblem(
         Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), faces),
@@ -310,6 +314,68 @@ def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
         dt=1.0,
     )
     assert np.all(advance(line, 2, viscous=line.viscous_factorizations(RK3), scheme=RK3).finite)
+
+
+def _stage_map_radius(scheme, product, field, wave, diffusion):
+    """The spectral radius of one step of ``scheme`` under the shift on a periodic Fourier mode (continuous symbols).
+
+    ``product`` is ``dt sigma |B|^2 / rho``, ``wave`` the unit wavevector and ``diffusion`` ``dt nu k^2``. The force
+    ``(P(u x B)) x B`` is explicit with the shift's diagonal returned to it; the shift and diffusion are implicit.
+    """
+    b = np.asarray(field, float) / np.linalg.norm(field)
+    k = np.asarray(wave, float) / np.linalg.norm(wave)
+    cross = np.array([[0.0, -b[2], b[1]], [b[2], 0.0, -b[0]], [-b[1], b[0], 0.0]])
+    shift = product * (1.0 - b**2)
+    explicit = product * cross @ (np.eye(3) - np.outer(k, k)) @ cross + np.diag(shift)
+    u, previous = np.eye(3), np.zeros((3, 3))
+    for a, c, w in zip(scheme.explicit, scheme.carried, scheme.implicit, strict=True):
+        h = 1.0 + w * (shift + diffusion)
+        rhs = u + a * explicit @ u + c * explicit @ previous - (a + c - w) * (shift + diffusion)[:, None] * u
+        x, pull = rhs / h[:, None], k / h
+        previous, u = u, x - np.outer(pull / (k @ pull), k @ x)
+    return float(np.max(np.abs(np.linalg.eigvals(u))))
+
+
+def test_the_shift_limits_are_where_the_stage_map_first_grows():
+    """An axis's limit is a balanced mode's (wave across the field, ``dt nu k^2 = 5.670``); the least over directions
+    lies 45 degrees between two axes, wave along the field, ``dt nu k^2 = 2.229``. The search over wavevector, diffusion
+    and direction is in the docs; here the two crossings, and the 17 degree field of the order test above, whose own
+    limit is an axis's (the balanced mode with ``u`` across the field's plane), though it is held at the oblique one."""
+    axis, oblique = core3d._SHIFT_LIMITS
+    s = np.sqrt(0.5)
+    for product, grows in ((axis, False), (6.74977, True)):
+        assert (_stage_map_radius(RK3, product, (0, 0, 1), (0.2219, 0.9751, 0), 5.6702) > 1.0) is grows
+    for product, grows in ((oblique, False), (4.8288, True)):
+        assert (_stage_map_radius(RK3, product, (s, s, 0), (s, s, 0), 2.229) > 1.0) is grows
+    tilted = (0.0, 0.6, 2.0)
+    wave = (0.0, 2.0, -0.6)
+    assert (
+        _stage_map_radius(RK3, axis, tilted, wave, 5.6702)
+        <= 1.0
+        < _stage_map_radius(RK3, 6.74977, tilted, wave, 5.6702)
+    )
+
+
+def test_rk3_under_the_implicit_shift_holds_an_oblique_field_at_the_least_limit_over_directions():
+    """The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``. A periodic 8^3 box with
+    ``B = 3 (0, sin 45, cos 45)`` and ``nu = 1e-4`` grew from round-off to 2e9 in 100 steps at
+    ``dt sigma |B|^2 / rho = 6``, which an axis's limit passed; it holds a 1e-12 disturbance for 1000 steps just
+    under 4.8287 (2.5e-14 at 4.83) and grows past it (0.28 at 4.9, 1e25 at 5)."""
+    grid = Grid(*(uniform_faces(8, 0.0, 1.0),) * 3)
+    s = 3.0 * np.sqrt(0.5)
+    box = ChannelProblem(grid, (PERIODIC_X,) * 3, viscosity=1e-4, magnetic_field=(0.0, s, s))
+    rng = np.random.default_rng(0)
+    start = tuple(
+        u.replace_data(jnp.asarray(1e-12 * rng.standard_normal(u.data.shape))) for u in zero_velocity(box)
+    )
+    start = core3d.project(start, box)[0]
+    for product in (4.83, 6.0):
+        refused = dataclasses.replace(box, dt=product / 9.0)
+        with pytest.raises(ValueError, match="under 4.8287 for an oblique or varying field"):
+            advance(refused, 1, start, viscous=refused.viscous_factorizations(RK3), scheme=RK3)
+    held = dataclasses.replace(box, dt=4.82 / 9.0)
+    run = advance(held, 1000, start, viscous=held.viscous_factorizations(RK3), scheme=RK3)
+    assert max(float(jnp.max(jnp.abs(u.data))) for u in run.velocity) < 1e-12
 
 
 @pytest.mark.parametrize(

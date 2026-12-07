@@ -45,3 +45,9 @@ Before, `duct`, `fringe_duct`, `hartmax.core3d.duct_problem`, `hartmax.axial.fri
 answer; below 56 nothing changes. To reproduce an earlier result, pass `cells_in_layer=6`. The steady certificate
 also measures its residual in the face volumes, so `Solution.residual` reads differently on graded meshes. See
 {ref}`problem-1-default-duct`.
+## Changes in 2.0.2
+
+- `hartmax.core3d.advance` with `RK3` under the implicit damping shift raises `ValueError` for a step whose
+  `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an axis,
+  4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step grew
+  without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
