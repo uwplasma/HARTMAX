@@ -292,6 +292,8 @@ def _pipe(problem: Problem, solver: Solver) -> Solution:
     if rate is not None and any(primal(f, "the forcing") for f in problem.forcing):
         raise ValueError("give forcing or flow_rate, not both")
     ends = problem.ends(0)
+    if any(wall.slip or wall.grounded for wall in ends):
+        raise NotImplementedError("a pipe wall is a wall: it takes no free surface or electrode")
     pipe = PipeProblem(
         problem.grid,
         problem.B.strength * float(np.hypot(bx, by)),  # an axial field exerts no force on an axial flow

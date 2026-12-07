@@ -40,7 +40,7 @@ result reports:
 | Field | Meaning |
 |---|---|
 | `grid` | A `hartmax.grid.Grid`; an axis is `hartmax.grid.axis(cells, lower, upper)` with `beta=` (tanh), `ratio=` (geometric), `layer_thickness=` (wall-resolving) or `blend=` (the sine blend of Krasnov, Zikanov and Boeck, `z = a sin(pi xi/2) + (1 - a) xi`). |
-| `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
+| `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=, slip=, grounded=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
 | `B` | From `hartmax.fields`: `Uniform(bx, by, bz)`, `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
 | `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. A run in time without heat holds `flow_rate` at every step and reports the drive in `pressure_gradient` (each step's in `history["pressure_gradient"]`); a heated run takes a forcing. |
@@ -180,8 +180,21 @@ raises an error instead of returning a zero. HARTMAX builds the factorizations o
 the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
 
+A time run of `hartmax.solve` differentiates in the heat source, the initial temperature, the wall numbers
+and, for Q2D, the state and coefficients. It refuses a traced forcing or field amplitude ("an unsteady run
+takes a concrete drive and field"): those derivatives are the steady solve's. The kernels go further:
+`build_thermal_step` takes a traced `ChannelProblem.forcing`, `marangoni` and `boundary_current`.
+
 One limit on an `Open` axis: the derivative with respect to the field amplitude holds the inlet profile at its
 solved value. The inlet is the developed flow in the field at the inlet, so it does follow the amplitude, and the
 derivative leaves that part out. On a short fringe duct (upstream length 2 half-widths, Ha 10) the pressure drop's
 derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
 A longer upstream length makes the difference smaller.
+
+A thermal run takes `jax.grad`, `jax.jacrev` and `jax.jvp`, but `jax.jacfwd` and `jax.hessian` fail
+([issue #365](https://github.com/uwplasma/HARTMAX/issues/365)). The pressure solve is SOLVAX's PCG, a
+`custom_linear_solve` with a transpose solve that returns its diagnostics as aux; under `vmap` of `jvp`, JAX
+batches that aux, and the step's convergence mask carries it into the primal state. A forward Jacobian is a
+`vmap` over the tangent alone, `jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`, which a test
+checks against `jax.grad`. The second-derivative failure is JAX's `custom_linear_solve` meeting a symbolic
+zero tangent.
