@@ -1289,8 +1289,12 @@ def benchmark_scaling() -> None:
     grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling, fixed slab")
     grid[1][1].axhline(1.0, color="0.6", linestyle=":", linewidth=1)
     grid[1][1].set_ylim(bottom=0)
-    for axis in grid[1]:
-        axis.legend(**legend)
+    timing_key = "Solid line, filled markers = warm\nDotted line, open markers = cold (first call)"
+    grid[1][0].yaxis.set_major_locator(matplotlib.ticker.LogLocator(subs=(1, 2, 5)))
+    grid[1][0].yaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    grid[1][0].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    for index, axis in enumerate(grid[1]):
+        axis.legend(**legend, title=timing_key if index != 1 else None, title_fontsize=8)
         axis.set_xticks([1, 2, 4, 8])
         axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
         axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
