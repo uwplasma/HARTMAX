@@ -107,8 +107,11 @@ def test_kzb_2012_table_2_laminar_columns(ha):
 
 @pytest.mark.parametrize("ha, expected", [(300, 31.65782), (500, 52.08406), (1000, 102.86971)])
 def test_shercliff_pressure_gradient_of_ni_2007(ha, expected):
-    """Ni et al. 2007 I-III, plan T2: Shercliff's series at Re 10, flow rate 4; 127 cells are 1.6-1.9e-3 low.
-    Ni's printed 31.662 / 52.106 / 102.88 are 1.0e-4 to 4.2e-4 above the series."""
+    """Plan T2: Shercliff's series at Re 10, flow rate 4; 127 cells are 1.6-1.9e-3 low.
+
+    Ni et al. 2007 print 31.662 at Ha 300 (Part II, Sec. 5.1.1) and 102.88 at Ha 1000 (Part I, Sec. 4.1), 1.3e-4
+    and 1.0e-4 above the series. 52.106 at Ha 500, 4.2e-4 above it, is in neither part; Part III (Ni and Li
+    2012) was not checked, so its source is unconfirmed and the gate is the series, not that number."""
     found = hartmax.solve(_duct(ha, 127, viscosity=0.1))
     assert float(found.pressure_gradient) == pytest.approx(expected, rel=2e-3)
     assert float(found.flow_rate) == pytest.approx(4.0, rel=1e-12)
@@ -118,14 +121,16 @@ def test_shercliff_pressure_gradient_of_ni_2007(ha, expected):
     "ha, conductance, expected", [(300, 0.05, 374.95663), (300, 0.1, 585.71789), (500, 0.05, 953.50434)]
 )
 def test_hunt_pressure_gradient_of_ni_2007(ha, conductance, expected):
-    """Ni et al. 2007, plan T3: Hunt's series at Re 10; 127 cells are 5.8e-4 to 7.9e-4 low.
-    Ni's printed 374.897 / 585.4302 / 953.14475 are 1.6e-4 to 4.9e-4 below the series."""
+    """Plan T3: Hunt's series at Re 10; 127 cells are 5.8e-4 to 7.9e-4 low.
+
+    Ni et al. 2007 print 374.897 (Part II, Table 1), 585.4302 and 953.14475 (Part I, Tables 3 and 4), 1.6e-4 to
+    4.9e-4 below the series."""
     found = hartmax.solve(_duct(ha, 127, conductance=conductance, viscosity=0.1))
     assert float(found.pressure_gradient) == pytest.approx(expected, rel=1e-3)
 
 
 def test_the_inertia_free_pressure_gradient_scales_with_the_inverse_reynolds_number():
-    """Ni et al. 2007 Tables 3-4: Hunt, Ha 300, c 0.05 at Re 10-1000; Hunt's series gives Re dp/dx = 3749.5663."""
+    """Ni et al. 2007 Part II, Table 1: Hunt, Ha 300, c 0.05 at Re 10-1000; Hunt's series gives Re dp/dx = 3749.5663."""
     for reynolds in (10, 100, 500, 1000):
         found = hartmax.solve(_duct(300, 127, conductance=0.05, viscosity=1.0 / reynolds))
         assert reynolds * float(found.pressure_gradient) == pytest.approx(3749.5663, rel=1e-3)
@@ -176,7 +181,7 @@ def test_the_friction_error_falls_with_the_cells_in_the_hartmann_layer_at_second
 def test_the_hunt_wall_derivative_meets_ni_2007_and_the_spectral_duct():
     """T35: d(dp/dx)/dc of Hunt's duct (Ha 300, Re 10) against Ni's two tables and an independent spectral solve.
 
-    Ni et al. 2007 give dp/dx 374.897 at c 0.05 and 585.4302 at c 0.1: a secant of 4210.6 per unit c. The
+    Ni et al. 2007 give dp/dx 374.897 at c 0.05 (Part II) and 585.4302 at c 0.1 (Part I): a secant of 4210.6 per unit c. The
     derivative at the midpoint differs from a secant by the curvature of dp/dx (1.15 % here, the same in the
     spectral duct), so the table is met after that correction, and the automatic derivative of the 127-cell
     solve is held to the spectral derivative at the mesh error of the pressure gradient itself (plan T3: 1.2e-3
@@ -259,6 +264,44 @@ def test_spectral_reference_takes_an_aspect_ratio():
 _CONDUCTING = WallLayer("hartmann wall", 1.0, 0.1, 8)
 
 
+def _sheet(conductance, thickness):
+    """A wall ``thickness`` thick in 8 cells whose conductivity keeps its conductance ratio at ``conductance``."""
+    return Wall(layers=(WallLayer("hartmann wall", conductance / thickness, thickness, 8),))
+
+
+def test_a_resolved_wall_tends_to_the_thin_wall_at_second_order_in_its_thickness():
+    """Hunt Ha 20, c = sigma_w t / (sigma a) = 0.1 held as t halves, against the code's own thin-wall route.
+
+    A limit between two routes, not a closed form. On 32 cells the resolved walls are 1.24e-3 and 3.12e-4 above
+    the thin walls on the same mesh (t 0.05 and 0.025, order 1.99; macOS arm64 and Linux x86-64), and the thin
+    walls meet Hunt's series in the tests above.
+    """
+    thin = _mean(hartmax.solve(duct(20, 32, wall_conductance=0.1)))
+    excess = [
+        _mean(hartmax.solve(duct(20, 32, walls=dict(y=_sheet(0.1, t))))) / thin - 1.0 for t in (0.05, 0.025)
+    ]
+    assert 1.9 < np.log2(excess[0] / excess[1]) < 2.1
+    assert 0.0 < excess[1] < 4.0e-4
+
+
+def test_one_conducting_hartmann_wall_meets_the_spectral_duct_at_second_order():
+    """``Sides``: the wall at y = -1 conducting (c 0.1, a 0.0125-thick resolved wall), y = 1 insulating, Ha 20.
+
+    The reference, not a closed form, is the full-domain Chebyshev solve of ``validation.shercliff`` with the two
+    Hartmann walls' ratios apart, good to about 4e-5 (64 points; 48 agree to 4e-5). Measured on 32 and 64 cells, with 6 and 12 cells per layer:
+    +7.04e-3 and +1.81e-3 (order 1.96), the same on macOS arm64 and Linux x86-64; the thin-wall limit of the
+    resolved wall is 5e-5 of that.
+    """
+    exact = flow_rate(20.0, 64, hartmann_wall=(0.1, 0.0))
+    walls = dict(y=Sides(_sheet(0.1, 0.0125), Wall()))
+    coarse, fine = (
+        _mean(hartmax.solve(duct(20, cells, cells_in_layer=layer, walls=walls))) / exact - 1.0
+        for cells, layer in ((32, 6), (64, 12))
+    )
+    assert 1.85 < np.log2(coarse / fine) < 2.1
+    assert 0.0 < fine < 2.4e-3
+
+
 @pytest.mark.parametrize(
     ("y", "fine", "cell_centred"),
     [
@@ -268,7 +311,11 @@ _CONDUCTING = WallLayer("hartmann wall", 1.0, 0.1, 8)
     ids=["both Hartmann walls", "lower Hartmann wall"],
 )
 def test_walls_resolved_in_cells_converge_to_the_cell_centred_answer(y, fine, cell_centred):
-    """Hunt Ha 20, c = 0.1 as a 0.1-thick wall of the fluid's conductivity in 8 cells.
+    """Hunt Ha 20, c = 0.1 as a 0.1-thick wall of the fluid's conductivity in 8 cells: a regression pin.
+
+    The values are those of this route on finer meshes and of the retired cell-centred solver, not an
+    independent solution; the two tests above check resolved walls against the thin-wall route's limit and
+    ``Sides`` against a Chebyshev solve.
 
     Office, float64, mean velocity on 32/64/96/128 cells: both Hartmann walls resolved
     0.017346/0.017288/0.017267/0.017260 (cell-centred 32/64/96 0.017425/0.017310/0.017265);
@@ -281,7 +328,10 @@ def test_walls_resolved_in_cells_converge_to_the_cell_centred_answer(y, fine, ce
 
 
 def test_resolved_walls_on_both_axes_match_the_cell_centred_corners():
-    """Hartmann walls 4x and side walls 0.5x the fluid's conductivity, 0.05 thick in 8 cells.
+    """Hartmann walls 4x and side walls 0.5x the fluid's conductivity, 0.05 thick in 8 cells: a regression pin.
+
+    No exact or published value is compared: the spectral duct converges too slowly with conducting side walls
+    (48 and 64 points 2.4e-3 apart) to anchor it.
 
     Office, float64, mean velocity at Ha 20, core 32/64/96/128 0.0123907/0.0123487/0.0123297/0.0123234,
     cell-centred 32/64/96 0.0123993/0.0123538/0.0123333. Thin walls of the same conductance sit 0.16 %
@@ -314,7 +364,7 @@ def test_a_varying_field_converges_to_the_cell_centred_answer():
 
     mean = _mean(hartmax.solve(duct(20, 32).replace(B=Func(sheared, 20.0))))
     assert mean == pytest.approx(0.0387386, rel=0.007)
-    assert mean == pytest.approx(0.0391165, rel=0.01)
+    assert mean == pytest.approx(0.0391165, rel=0.004)  # measured 3.07e-3
 
 
 def test_an_axial_field_component_leaves_the_fully_developed_flow_alone():
@@ -328,7 +378,9 @@ def test_an_odd_mesh_is_as_accurate_as_its_even_neighbours():
     """An odd cell count keeps one geometric centre cell; measured against the spectral mean velocity.
 
     Office, float64, Ha 20: 15 / 16 cells +10.9 % / +7.7 %, 31 / 32 +0.94 % / +0.89 %,
-    63 / 64 +0.45 % / +0.44 % (the cell-centred solver on 31 cells: +2.7 %).
+    63 / 64 +0.45 % / +0.44 % with 6 layer cells (the cell-centred solver on 31 cells: +2.7 %). The default
+    puts 7 layer cells in 63 cells and 8 in 64 and 65: +0.376 / +0.308 / +0.305 % (2026-12-06), so an odd mesh
+    matches the even neighbour with the same layer count, and 63 is further off than 64 by its coarser layers.
     """
     exact = flow_rate(20.0, 48)
     errors = {}

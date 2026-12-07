@@ -70,13 +70,15 @@ a stretched mesh; ``"limited"`` adds the van Leer blend that keeps the thin side
 layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
-*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, the low-storage
-IMEX scheme of Spalart, Moser and Rogers with Crank-Nicolson viscous and damping terms:
+*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
+scheme: the explicit weights of Spalart, Moser and Rogers and an even Crank-Nicolson split of
+each stage for the viscous and damping terms, as in Rai and Moin and Verzicco and Orlandi:
 each stage is the constrained stage above with the weights of its :class:`Tableau`, so
 the rest state and the divergence constraint hold at every stage. Forward Euler with
 central transport is unstable at every Courant number; the RK3 stage map is stable to
 ``sqrt 3`` (:func:`courant_step`). RK3 is third order for transport and second order
 for the implicit terms, which is what the manufactured and linear-growth tests measure.
+The pressure and potential a step returns are its last stage's, first order in time.
 
 Run the projection step as one compiled trajectory.
 
@@ -195,6 +197,9 @@ _ADVECTION = ("off", "central", "limited")
 
 class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
+
+    :data:`RK3` takes their explicit weights and ``implicit = (explicit + carried) / 2``, the even
+    Crank-Nicolson split of Rai and Moin (1991), not their uneven implicit pair.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -
     implicit) L(u_old) + implicit L(u_new))``: ``R`` is transport and the force that is not damping,
@@ -935,7 +940,7 @@ def duct_problem(
     wall_conductance: float = 0.0,
     forcing: float = 1.0,
     advection: str = "off",
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
 ) -> ChannelProblem:
     """The :class:`ChannelProblem` of the preset :func:`hartmax.duct`: a square insulating or Hunt duct.
 
@@ -1045,6 +1050,7 @@ def step(
     tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
     on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
     ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
+    The pressure returned is the last stage's and the potential that of the last stage's start: first order in time.
     """
     return _step(velocity, problem, factorization, viscous, scheme, force, time, pressure)[:3]
 
@@ -1075,9 +1081,9 @@ def _step(velocity, problem, factorization, viscous, scheme, force, time, pressu
         )
         solves.append(info)
         time = time + (weights[0] + weights[1]) * (problem.dt if dynamic is None else dynamic[0])
-    iterations, residual = (
-        jnp.stack([getattr(i, name) for i in solves]) for name in ("iterations", "residual")
-    )
+    iterations = jnp.stack([i.iterations for i in solves])
+    # A rejected stage solve reads NaN: its iterations and residual alone looked converged.
+    residual = jnp.stack([jnp.where(i.converged, i.residual, jnp.nan) for i in solves])
     return velocity, pressure, potential, (jnp.sum(iterations), jnp.max(residual))
 
 
@@ -1255,10 +1261,15 @@ def _advance_momentum(
             )
         predicted.append(inverse[axis](right))
     predicted = constrained(predicted)
-    source = -divergence(predicted).data
-    # A divergence under the field's round-off is noise, and CG started on noise can break down: drop it whole.
+    raw = -divergence(predicted).data
+    # A divergence under the field's round-off is noise, and CG started on noise can break down: drop it whole when
+    # its largest cell is under 16 eps scale, else solve it whole (cell by cell, a source near that level kept a
+    # one-signed part with no solution). The floor sets the value only, so the derivative is the raw source's (a
+    # `where` on the source zeroed the tangent), and a NaN is kept, so a non-finite stage is rejected.
     scale = sum(jnp.max(jnp.abs(w.data)) / np.min(grid.widths[a]) for a, w in enumerate(predicted))
-    source = jnp.where(jnp.max(jnp.abs(source)) > 16 * jnp.finfo(source.dtype).eps * scale, source, 0.0)
+    floor = jax.lax.stop_gradient(16 * jnp.finfo(raw.dtype).eps * scale)
+    skip = jnp.max(jnp.abs(jax.lax.stop_gradient(raw))) <= floor
+    source = raw + jax.lax.stop_gradient(jnp.where(skip, -raw, 0.0))
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
     guess = (
@@ -1703,6 +1714,37 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     return half_cells, total
 
 
+# The dt sigma |B|^2 / rho at which RK3 under the implicit shift first grows: the stage map's least limit over every
+# wavevector and diffusion rate, for a field along an axis (6.749767, a balanced mode) and over every other direction
+# (the shift leaves the off-diagonal force explicit; least 45 degrees between two axes, 4.82871). Numerics: time.
+_SHIFT_LIMITS = (6.74976, 4.8287)
+
+
+def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
+    """Refuse RK3 under the implicit shift where a current can return, at ``dt sigma |B|^2 / rho`` past its limit.
+
+    The returning current's force is explicit and the shift Crank-Nicolson, so a balanced mode that also diffuses grows
+    past 6.7498 for a field along an axis. The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``, so a
+    field with two or more components, or one that varies, is held at the least limit over directions, 4.8287, at its
+    peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
+    """
+    field, damping = problem.magnetic_field, problem.magnetic_damping
+    if scheme != RK3 or damping != "implicit" or is_traced(dt, field, problem.conductivity, problem.density):
+        return
+    imposed = isinstance(field, ImposedField)
+    returns = imposed or any(
+        cells > 1 and np.cross(np.asarray(field, float), np.eye(3)[axis]).any()
+        for axis, cells in enumerate(problem.grid.shape)
+    )
+    limit = _SHIFT_LIMITS[int(imposed or np.count_nonzero(field) > 1)]
+    product = float(dt) * float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
+    if returns and product >= limit:
+        kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
+        raise ValueError(
+            f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
+        )
+
+
 def advance(
     problem: ChannelProblem,
     steps: int,
@@ -1728,7 +1770,10 @@ def advance(
     ``viscous`` and ``force(t)`` are those of :func:`step`. ``pressure``, a run's last (zero if omitted),
     starts the first solve: with it a run in chunks is the run in one, bit for bit.
 
-    Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step. A passed
+    Without ``dt`` or ``cfl`` the run is compiled at the problem's fixed step and takes every step; outside a
+    trace, one that ends non-finite raises :class:`~hartmax.solver.NumericalFailure` naming its first non-finite
+    step, with the run as its ``trajectory`` (traced, ``Trajectory.finite`` records it). That check copies
+    ``finite`` to the host, which waits for the device, so a loop of such calls does not overlap them. A passed
     ``dt`` is an argument of the compiled run, so a new step does not compile again, and the factorizations
     are reshifted to it in the trace. With ``cfl`` each step
     is ``min(dt, courant_step(velocity, scheme, cfl))``: ``cfl`` is the fraction of the scheme's
@@ -1756,6 +1801,7 @@ def advance(
     dt = problem.dt if dt is None and dynamic else dt
     if dt is not None and not is_traced(dt):
         problem._check_explicit_damping(dt)
+    _check_shifted_damping(problem, scheme, problem.dt if dt is None else dt)
     kept = force is None
     try:
         hash(problem)
@@ -1768,7 +1814,15 @@ def advance(
     if statistics is True:
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
-    return run(velocity, time, pressure, dt, statistics or None)
+    found = run(velocity, time, pressure, dt, statistics or None)
+    finite = None if dynamic or is_traced(found.finite) else np.asarray(found.finite)  # a copy, not a program
+    if finite is not None and not finite.all():  # a fixed step does not hold the last finite state
+        from .solver import NumericalFailure
+
+        failure = NumericalFailure(f"the run is not finite from step {int(finite.argmin()) + 1} of this call")
+        failure.trajectory = found
+        raise failure
+    return found
 
 
 def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic=False, cfl=None):
@@ -1782,7 +1836,9 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
             updated, pressure, potential, solves = _step(
                 velocity, problem, factorization, viscous, scheme, force, now, pressure
             )
-            dt, finite = jnp.asarray(problem.dt, now.dtype), jnp.all(jnp.isfinite(updated[0].data))
+            dt = jnp.asarray(problem.dt, now.dtype)
+            leaves = jax.tree.leaves((updated, pressure, potential))  # what the cfl path checks too
+            finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in leaves]))
             now = now + problem.dt
         else:  # a step that would end non-finite is not taken, nor is any after it: the run holds there
             dt = largest
