@@ -43,6 +43,17 @@ Core references used by the implemented models and validation contracts include:
   of Fluid Mechanics* 404, 2000, 211–250,
   [doi:10.1017/S0022112099007144](https://doi.org/10.1017/S0022112099007144) —
   the braked return flow as a jet in the Hartmann layer at the surface.
+- L. Bammou, K. El Omari, S. Blancher, Y. Le Guer, B. Benhamou, and T. Mediouni,
+  “A numerical study of the longitudinal thermoconvective rolls in a mixed
+  convection flow in a horizontal channel with a free surface,”
+  [arXiv:1206.1398](https://arxiv.org/abs/1206.1398), 2012, Table 1, which
+  tabulates H. C. Kuhlmann and S. Albensoeder, *Physical Review E* 77, 2008,
+  036303 (surface speed -304.27, Nusselt number 4.363 on 211 x 211 points),
+  J. Xu and A. Zebib, *Journal of Fluid Mechanics* 364, 1998, 187–209 (-305,
+  4.36), and B. M. Carpenter and G. M. Homsy, *Physics of Fluids A* 2, 1990,
+  137–149 (-296, 4.33 and 4.36) — the Nusselt number and surface speed of the
+  thermocapillary square cavity at Prandtl number 1 and Reynolds number 1e4,
+  which the free surface is compared with.
 - A. Zebib, G. M. Homsy, and E. Meiburg, “High Marangoni number convection in a
   square cavity,” *Physics of Fluids* 28, 1985, 3467–3476,
   [doi:10.1063/1.865300](https://doi.org/10.1063/1.865300) — the flat surface
@@ -53,8 +64,18 @@ Core references used by the implemented models and validation contracts include:
   and V. Bojarevičs, J. A. Freibergs, E. I. Shilova, and E. V. Shcherbinin,
   *Electrically Induced Vortical Flows*, Kluwer, 1989,
   [doi:10.1007/978-94-009-1163-5](https://doi.org/10.1007/978-94-009-1163-5) —
-  the flow a current drives through its own field, which the driven-current
-  model leaves out.
+  the flow a current drives through its own field, the field
+  `core3d.self_field` returns.
+- J. R. Clem, “Field and current distributions and ac losses in superconducting
+  strips,” [arXiv:0909.1351](https://arxiv.org/abs/0909.1351), 2009, Appendix B —
+  the field of a uniform current in a bar of rectangular section, which the
+  self-field of a uniform current reproduces.
+- N. Weber, V. Galindo, F. Stefani, T. Weier, and T. Wondrak, “Numerical
+  simulation of the Tayler instability in liquid metals,” *New Journal of
+  Physics* 15, 2013, 043034,
+  [doi:10.1088/1367-2630/15/4/043034](https://doi.org/10.1088/1367-2630/15/4/043034) —
+  a Biot-Savart solver for a cuboid of liquid metal; the instability needs the
+  induced field, which is left out here.
 - W. Herreman, C. Nore, P. Ziebell Ramos, L. Cappanera, J.-L. Guermond, and
   N. Weber, “Numerical simulation of electrovortex flows in cylindrical fluid
   layers and liquid metal batteries,” *Physical Review Fluids* 4, 2019, 113702,
