@@ -99,7 +99,7 @@ for the full FFT. The staggered 3-D core runs on one device. Run independent cas
 - Several nodes: call `hartmax.configure(distributed=True)` before the first array is made, then
   `srun --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none python case.py` with `HARTMAX_DEVICES=all`. It starts
   `jax.distributed` from the Slurm environment, and every process runs the same script. Under `jax.distributed` the
-  default is `all`, and any other value is refused, since each process would otherwise compute its own full copy.
+  default is `all`, and the device count must include every process's devices.
   The result fields are global arrays spread over the processes: `np.asarray(result.vorticity)` fails on a process that
   does not hold every shard. Gather first with `jax.experimental.multihost_utils.process_allgather(result.vorticity)`
   and write files from process 0 (`jax.process_index() == 0`).

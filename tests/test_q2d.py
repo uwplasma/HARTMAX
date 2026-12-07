@@ -466,7 +466,7 @@ for count in ("1", "4", "all"):
 reference = np.asarray(results["1"].vorticity)
 assert np.abs(reference - field).max() > 1e-2  # the field evolved, and not only by decay
 for count in ("4", "all"):
-    np.testing.assert_allclose(np.asarray(results[count].vorticity), reference, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(results[count].vorticity), reference, rtol=0, atol=1e-12)
     assert len(results[count].spectrum.addressable_shards) == 4
 assert len(results["1"].spectrum.addressable_shards) == 1
 # Under jit the state gets a sharding constraint, so the announced route is the one taken.

@@ -339,9 +339,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
     must divide by it) and ``all`` every device. The partitioner gathers for the transforms, so the answer is the
     single-device one to round-off. Sharding is slower in the measured cases and replicated FFTs still need
     full-grid memory on each device. Under ``jax.distributed``
-    (``hartmax.configure(distributed=True)``) the devices are those of every process, ``all`` is the default and the
-    only choice (otherwise each process would compute its own full copy), and each process calls this with the same
-    problem. Results are global arrays: gather them with ``jax.experimental.multihost_utils.process_allgather``.
+    (``hartmax.configure(distributed=True)``) the devices span every process. The count must include every device
+    and defaults to ``all``. Each process calls this with the same problem. Gather global results with
+    ``jax.experimental.multihost_utils.process_allgather``.
     Under ``jit`` or ``grad`` the state gets a sharding constraint instead of being placed.
     """
     from jax.sharding import Mesh, NamedSharding, PartitionSpec
