@@ -108,7 +108,10 @@ def test_a_deck_builds_the_problem_of_its_script(deck, build):
 @pytest.mark.parametrize(("dtype", "x64"), (("float64", "True"), ("float32", "False")))
 def test_loading_a_deck_applies_its_precision_before_the_problem_is_built(tmp_path, dtype, x64):
     deck = tmp_path / "deck.toml"
-    deck.write_text((Path(__file__).parents[1] / "examples/hunt_example.toml").read_text() + f'\n[solver]\ndtype = "{dtype}"\n')
+    deck.write_text(
+        (Path(__file__).parents[1] / "examples/hunt_example.toml").read_text()
+        + f'\n[solver]\ndtype = "{dtype}"\n'
+    )
     code = f"import jax; from hartmax.config import load; print(load({str(deck)!r}).problem is not None, jax.config.jax_enable_x64)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["True", x64]
@@ -117,5 +120,10 @@ def test_loading_a_deck_applies_its_precision_before_the_problem_is_built(tmp_pa
 def test_the_heated_duct_script_builds_the_problem_of_its_deck():
     root = Path(__file__).resolve().parents[1] / "examples"
     namespace: dict = {}
-    exec(compile((root / "heated_duct_example.py").read_text().split("# Run:")[0], "heated_duct_example.py", "exec"), namespace)
+    exec(
+        compile(
+            (root / "heated_duct_example.py").read_text().split("# Run:")[0], "heated_duct_example.py", "exec"
+        ),
+        namespace,
+    )
     assert dumps(load(root / "heated_duct.toml").problem) == dumps(namespace["problem"])

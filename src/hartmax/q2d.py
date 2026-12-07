@@ -361,7 +361,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
     sharding = NamedSharding(Mesh(np.array(devices[:count]), ("x",)), PartitionSpec("x", None))
 
     def place(array):
-        if isinstance(array, jax.core.Tracer):  # under jit or grad: a constraint, so the route announced is the route taken
+        if isinstance(
+            array, jax.core.Tracer
+        ):  # under jit or grad: a constraint, so the route announced is the route taken
             return jax.lax.with_sharding_constraint(array, sharding)
         host = np.asarray(array)
         return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
