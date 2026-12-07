@@ -1,4 +1,4 @@
-"""One verb, ``solve(problem, solver=None, start=None, output=None)``, over the kernels that exist.
+"""One verb, ``solve(problem, solver=None, output=None, start=None)``, over the kernels that exist.
 
 :func:`solve` reads a :class:`hartmax.problem.Problem` (or :class:`~hartmax.problem.Q2D`) and calls
 the kernel it describes, so a concrete problem gives that kernel's result bit for bit.

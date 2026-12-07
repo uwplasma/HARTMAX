@@ -59,8 +59,9 @@ Each preset has a kernel counterpart for the advanced layer, built from the same
 takes the bulk Reynolds number `re`, or `R = U0 delta / nu` of Boeck, Krasnov
 and Zienicke, a wall-normal or spanwise `field`, and the domain of their Table 1
 or of Krasnov, Zikanov and Boeck 2011. HARTMAX builds a Hartmann channel, with
-the field normal to the walls, but `solve` refuses it, because no kernel imposes
-the zero net spanwise current it needs.
+the field normal to the walls, and `solve` solves it: the steady drive of
+`channel(re=100, ha=10)` converges at second order to the exact open-circuit
+value.
 
 ## Solvers
 
