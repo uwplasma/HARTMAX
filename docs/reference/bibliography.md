@@ -94,7 +94,7 @@ Core references used by the implemented models and validation contracts include:
   *Nuclear Fusion* 65, 2025, 116006,
   [doi:10.1088/1741-4326/ae0800](https://doi.org/10.1088/1741-4326/ae0800) —
   the heated conducting duct of the [Mistrangelo benchmark](../validation/mistrangelo.md).
-- S. Molokov and A. Politis, “Parametric study of liquid metal flows in conducting circular ducts in a strong
+- S. Molokov and G. Politis, “Parametric study of liquid metal flows in conducting circular ducts in a strong
   nonuniform magnetic field,” *Fusion Engineering and Design* 209, 2024, 114688,
   [doi:10.1016/j.fusengdes.2024.114688](https://doi.org/10.1016/j.fusengdes.2024.114688)
   — the core-flow model of a circular pipe.

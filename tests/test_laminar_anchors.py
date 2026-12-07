@@ -270,10 +270,11 @@ def _sheet(conductance, thickness):
 
 
 def test_a_resolved_wall_tends_to_the_thin_wall_at_second_order_in_its_thickness():
-    """Hunt Ha 20, c = sigma_w t / (sigma a) = 0.1 held as t halves: the anchor is the thin-wall limit itself.
+    """Hunt Ha 20, c = sigma_w t / (sigma a) = 0.1 held as t halves, against the code's own thin-wall route.
 
-    On 32 cells the resolved walls are 1.24e-3 and 3.12e-4 above the thin walls on the same mesh (t 0.05 and
-    0.025, order 1.99; macOS arm64 and Linux x86-64), and the thin walls meet Hunt's series in the tests above.
+    A limit between two routes, not a closed form. On 32 cells the resolved walls are 1.24e-3 and 3.12e-4 above
+    the thin walls on the same mesh (t 0.05 and 0.025, order 1.99; macOS arm64 and Linux x86-64), and the thin
+    walls meet Hunt's series in the tests above.
     """
     thin = _mean(hartmax.solve(duct(20, 32, wall_conductance=0.1)))
     excess = [
@@ -286,8 +287,8 @@ def test_a_resolved_wall_tends_to_the_thin_wall_at_second_order_in_its_thickness
 def test_one_conducting_hartmann_wall_meets_the_spectral_duct_at_second_order():
     """``Sides``: the wall at y = -1 conducting (c 0.1, a 0.0125-thick resolved wall), y = 1 insulating, Ha 20.
 
-    The reference is the full-domain Chebyshev solve of ``validation.shercliff`` with the two Hartmann walls'
-    ratios apart (64 points; 48 agree to 4e-5). Measured on 32 and 64 cells, with 6 and 12 cells per layer:
+    The reference, not a closed form, is the full-domain Chebyshev solve of ``validation.shercliff`` with the two
+    Hartmann walls' ratios apart, good to about 4e-5 (64 points; 48 agree to 4e-5). Measured on 32 and 64 cells, with 6 and 12 cells per layer:
     +7.04e-3 and +1.81e-3 (order 1.96), the same on macOS arm64 and Linux x86-64; the thin-wall limit of the
     resolved wall is 5e-5 of that.
     """
@@ -313,7 +314,8 @@ def test_walls_resolved_in_cells_converge_to_the_cell_centred_answer(y, fine, ce
     """Hunt Ha 20, c = 0.1 as a 0.1-thick wall of the fluid's conductivity in 8 cells: a regression pin.
 
     The values are those of this route on finer meshes and of the retired cell-centred solver, not an
-    independent solution; the two tests above anchor resolved walls and ``Sides`` to exact limits.
+    independent solution; the two tests above check resolved walls against the thin-wall route's limit and
+    ``Sides`` against a Chebyshev solve.
 
     Office, float64, mean velocity on 32/64/96/128 cells: both Hartmann walls resolved
     0.017346/0.017288/0.017267/0.017260 (cell-centred 32/64/96 0.017425/0.017310/0.017265);
