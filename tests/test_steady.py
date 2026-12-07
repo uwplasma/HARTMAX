@@ -353,11 +353,12 @@ def test_a_varying_field_certifies_at_the_default_tolerance(hartmann, conductanc
     measured 122 / 794 / 2886 iterations here, with the certificate at 0.90 / 0.60 / 0.81 of its bound;
     the varying-field damping rate of 2b.4 takes them to 83 / 346 / 977.
     """
-    from hartmax.steady import _norm
+    from hartmax.steady import _volume_norm
 
     problem = _varying_duct(hartmann, conductance)
     solution = solve_steady_state(problem, pseudo_step=1.0e3)
-    scale = float(_norm(steady_residual(zero_velocity(problem), problem)))
+    scale = float(_volume_norm(steady_residual(zero_velocity(problem), problem), problem))  # as `_finish`
+    assert float(solution.initial_residual_norm) == pytest.approx(scale, rel=1e-12)
     assert float(solution.residual_norm) <= 10.0 * 1.0e-9 * scale and _mean(problem, solution.velocity) > 0.0
     # The reported pressure is what the residual removes from the axial momentum terms (#227); it was ~1e-16.
     terms = momentum_terms(solution.velocity, problem, problem.factorization())[0].data

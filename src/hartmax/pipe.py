@@ -133,8 +133,9 @@ class PipeProblem:
         )
 
 
-def pipe_grid(radial: int, azimuthal: int, hartmann: float, *, cells_in_layer: int = 6) -> Grid:
-    """Return a polar grid whose radial cells resolve the ``1/Ha`` wall layer."""
+def pipe_grid(radial: int, azimuthal: int, hartmann: float, *, cells_in_layer: int | None = None) -> Grid:
+    """Return a polar grid whose radial cells resolve the ``1/Ha`` wall layer, ``max(6, radial // 8)`` by default."""
+    cells_in_layer = max(6, radial // 8) if cells_in_layer is None else cells_in_layer
     if hartmann > 1.0:
         faces = wall_resolving_faces(
             2 * radial,
