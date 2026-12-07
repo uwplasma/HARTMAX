@@ -41,7 +41,8 @@ def hartmax_nusselt(hartmann: float, cells: int = 128) -> dict[str, float]:
     from hartmax.thermal import ThermalProblem, developed_heat, developed_wall_temperature, thermal_boundary
 
     hartmax.enable_x64()
-    flow = duct_problem(hartmann=hartmann, cells=cells)
+    # Six layer cells, the mesh of the page's table: see the page for why (the default scales them with cells).
+    flow = duct_problem(hartmann=hartmann, cells=cells, cells_in_layer=6)
     velocity = solve_steady_state(flow, pseudo_step=1.0e3, linear_restart=600).velocity
     zero = Field(jnp.zeros(flow.grid.shape), (CENTER,) * 3, flow.grid)
     held, flux = thermal_boundary("temperature"), thermal_boundary("heat_flux", -1.0, -1.0, conductivity=1.0)
