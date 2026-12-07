@@ -89,10 +89,9 @@ precedence.
 The quasi-2D solve (`hartmax.q2d`) can shard its state along `x` over the devices JAX sees, and prints the route
 once, flushed: `hartmax q2d 4096x4096: 1 of 4 gpu devices, 1 process(es); HARTMAX_DEVICES=N or all uses more`.
 `HARTMAX_DEVICES=N` uses the first `N` devices (`nx` must divide by `N`) and `all` uses every device; the default is
-one device; a value that is not a positive integer or `all` is refused with a message. The answer matches the single-device one to round-off. Sharding is opt-in because it is slower than one device
-today: XLA falls back to replicated execution for the sharded FFT and gathers the state for every transform (see the
-scaling figure, `docs/_static/device_scaling.webp`). Use it only for grids that do not fit one device. The staggered 3-D
-core runs on one device. Run independent cases on the other devices as separate processes
+one device. Sharded results agree with the single-device results to round-off. In the measured cases, XLA gathers the
+state for each FFT and runs the transform on every device. This slows the solve and each device still needs memory
+for the full FFT. The staggered 3-D core runs on one device. Run independent cases on other devices as separate processes
 (`CUDA_VISIBLE_DEVICES=1 python case.py`).
 
 - Several CPU devices: `XLA_FLAGS=--xla_force_host_platform_device_count=4 HARTMAX_DEVICES=4 python case.py`.

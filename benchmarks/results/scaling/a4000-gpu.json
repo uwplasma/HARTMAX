@@ -1,6 +1,5 @@
 {
- "machine": "NVIDIA RTX A4000",
- "host": "pop-os",
+ "machine": "RTX A4000",
  "platform": "gpu",
  "device_kind": "NVIDIA RTX A4000",
  "devices": 1,

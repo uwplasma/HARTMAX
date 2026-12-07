@@ -1,6 +1,5 @@
 {
- "machine": "Apple M3 Max CPU, 4 host devices",
- "host": "Rogerios-MacBook-Pro.local",
+ "machine": "Apple M3 Max",
  "platform": "cpu",
  "device_kind": "cpu",
  "devices": 4,

@@ -1,6 +1,5 @@
 {
- "machine": "AMD EPYC 7763 CPU, 4 host devices",
- "host": "nid001900",
+ "machine": "AMD EPYC 7763",
  "platform": "cpu",
  "device_kind": "cpu",
  "devices": 4,

@@ -337,8 +337,8 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
 
     ``HARTMAX_DEVICES`` chooses: ``1`` (the default) one device, ``N`` the first ``N`` of ``jax.devices()`` (``nx``
     must divide by it) and ``all`` every device. The partitioner gathers for the transforms, so the answer is the
-    single-device one to round-off but a grid that fits one device runs slower sharded (``docs/_static/device_scaling.webp``);
-    sharding is for grids that do not fit, which is why it is not the default. Under ``jax.distributed``
+    single-device one to round-off. Sharding is slower in the measured cases and replicated FFTs still need
+    full-grid memory on each device. Under ``jax.distributed``
     (``hartmax.configure(distributed=True)``) the devices are those of every process, ``all`` is the default and the
     only choice (otherwise each process would compute its own full copy), and each process calls this with the same
     problem. Results are global arrays: gather them with ``jax.experimental.multihost_utils.process_allgather``.

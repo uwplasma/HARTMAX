@@ -217,12 +217,13 @@ def load(path: str | Path, *overrides: str) -> Case:
         _override(root, item)
     from . import configure
 
-    configure(dtype=(root.get("solver") or {}).get("dtype", Solver.dtype))  # before any array is built
     table = root.pop("problem", None)
     if table is None:
         raise ValueError("a case needs a [problem] table (older files: `hartmax upgrade FILE`)")
     if not isinstance(table, dict):
         raise ValueError("problem must be a table")
+    solver, start, name, output = _build(_file, root, "", base)
+    configure(dtype=Solver.dtype if solver is None else solver.dtype)
     preset = table.pop("preset", None)
     if preset is not None and preset not in _PRESETS:
         raise ValueError(f"[problem] preset must be one of {sorted(_PRESETS)}, got {preset!r}")
@@ -230,7 +231,7 @@ def load(path: str | Path, *overrides: str) -> Case:
         problem = _build(_PRESETS[preset], table, "problem", base)
     else:
         problem = _convert(Problem | Q2D, table, "problem", base)
-    return Case(problem, *_build(_file, root, "", base))
+    return Case(problem, solver, start, name, output)
 
 
 def _tree(obj):

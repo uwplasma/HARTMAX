@@ -1175,7 +1175,7 @@ def benchmark_scaling() -> None:
             key = (entry["case"], environment["platform"].upper(), mode)
             series.setdefault(key, {})[entry["cells"]] = (median, low, high)
 
-    fig, grid = plt.subplots(2, 3, figsize=(14.0, 8.2), constrained_layout=True)
+    fig, grid = plt.subplots(2, 3, figsize=(14.0, 9.2), constrained_layout=True)
     axes = grid[0]
     styles = {"fp64": "-", "fp32": "--", "mixed": ":"}
     colors = {"CPU": "tab:blue", "GPU": "tab:red"}
@@ -1227,7 +1227,15 @@ def benchmark_scaling() -> None:
     axes[2].set_ylim(min(low, 5.0), max(high, 30.0))
     for target, name in ((10.0, "3-D core target"), (20.0, "Q2D target")):
         axes[2].axhline(target, color="k", ls=":", lw=1)
-        axes[2].annotate(name, (axes[2].get_xlim()[0], target), fontsize=7, va="bottom")
+        axes[2].annotate(
+            name,
+            (0, target),
+            xycoords=("axes fraction", "data"),
+            xytext=(6, 2),
+            textcoords="offset points",
+            fontsize=7,
+            va="bottom",
+        )
     plain = matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}x")
     axes[2].yaxis.set_major_formatter(plain)
     axes[2].yaxis.set_minor_formatter(plain)
@@ -1237,45 +1245,37 @@ def benchmark_scaling() -> None:
     axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
     axes[2].set_ylim(top=axes[2].get_ylim()[1] * 2.0)
     axes[2].legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
-    # Second row: the quasi-2D solve over devices (scripts/scaling_benchmark.py), one line per device kind.
-    runs: dict = {}
-    label_grid: dict = {}
-    for path in sorted((RESULTS / "scaling").glob("*.json")):
+    # Each report is a separate hardware configuration and has its own one-device baseline.
+    reports = sorted((RESULTS / "scaling").glob("*.json"))
+    for index, path in enumerate(reports):
         report = json.loads(path.read_text(encoding="utf-8"))
         label = report["machine"]
-        for kind in ("strong", "weak"):
-            for row in report[kind]:
-                runs.setdefault((label, kind), {})[row["devices"]] = (row["cold_s"], row["warm_s"])
-                if kind == "strong":
-                    label_grid[label] = "x".join(str(n) for n in row["shape"])
-    for (label, kind), points in sorted(runs.items()):
-        count = np.array(sorted(points))
-        cold, warm = (np.array([points[n][i] for n in count]) for i in (0, 1))
-        index = sorted({name for name, _ in runs}).index(label)
         style = {"color": f"C{index}", "marker": "o", "ms": 4}
-        if kind == "strong":
-            axes_row = grid[1][0]
-            axes_row.loglog(count, warm, "-", label=f"{label}, {label_grid[label]}", **style)
-            axes_row.loglog(count, cold, ":", **style)
-        else:
-            if count[0] == 1:
-                grid[1][1].semilogx(count, warm[0] / warm, "-", label=label, **style)
-            grid[1][2].loglog(count, cold, ":", label=label + ", cold", **style)
-            grid[1][2].loglog(count, warm, "-", **style)
-    grid[1][0].set(
-        xlabel="devices",
-        ylabel="seconds per solve",
-        title="Strong scaling, one fixed grid per line (solid warm, dotted cold)",
-    )
+        for kind in ("strong", "weak"):
+            rows = sorted(report[kind], key=lambda row: row["devices"])
+            if not rows:
+                continue
+            counts = [row["devices"] for row in rows]
+            cold = [row["cold_s"] for row in rows]
+            cold_style = {**style, "markerfacecolor": "none"}
+            warm = np.array([row["warm_s"] for row in rows])
+            if kind == "strong":
+                shape = "×".join(str(n) for n in rows[0]["shape"])
+                grid[1][0].loglog(counts, warm, "-", label=f"{label}, {shape}", **style)
+                grid[1][0].loglog(counts, cold, ":", **cold_style)
+            else:
+                if counts[0] == 1 and len(counts) > 1:
+                    grid[1][1].semilogx(counts, warm[0] / warm, "-", label=label, **style)
+                grid[1][2].loglog(counts, cold, ":", **cold_style)
+                grid[1][2].loglog(counts, warm, "-", label=label, **style)
+    grid[1][0].set(xlabel="devices", ylabel="seconds per solve", title="Strong scaling, fixed grid")
     grid[1][1].set(
-        xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, cells per device fixed"
+        xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, fixed cells per device"
     )
-    grid[1][2].set(
-        xlabel="devices", ylabel="seconds per solve", title="Weak scaling time (solid warm, dotted cold)"
-    )
+    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling time")
+    grid[1][1].set_ylim(bottom=0)
     for axis in grid[1]:
-        axis.margins(y=0.8)
-        axis.legend(frameon=False, fontsize=7, loc="upper left", ncol=1)
+        axis.legend(frameon=False, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
         axis.set_xticks([1, 2, 4, 8])
         axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
         axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())

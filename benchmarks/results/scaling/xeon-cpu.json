@@ -1,6 +1,5 @@
 {
- "machine": "Intel Xeon CPU, 8 host devices",
- "host": "pop-os",
+ "machine": "Intel Xeon",
  "platform": "cpu",
  "device_kind": "cpu",
  "devices": 8,

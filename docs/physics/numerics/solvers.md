@@ -6,7 +6,10 @@
 :align: center
 ```
 
-*Top: time per step against problem size for the 3-D core and Q2D, on a CPU and one GPU, in both precisions, with the G4 targets drawn. Bottom: the Q2D solve over devices, cold (compile included) and warm, for a fixed grid (strong) and a fixed number of cells per device (weak); the 8-device A100 point spans two nodes.*
+*Top panels show time per step against problem size on a CPU and one GPU, with G4 speed targets. Bottom panels
+show Q2D solve times for a fixed grid (strong) and fixed cells per device (weak). Open markers show the first solve, including compile time.
+Filled markers show the median of subsequent solves. Weak efficiency uses the one-device time from the same run.
+The eight-device A100 run spans two nodes and has no matching one-device baseline.*
 
 HARTMAX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
 methods elsewhere. The operators come from [the staggered grid](grid.md). SOLVAX supplies the generic algorithms.

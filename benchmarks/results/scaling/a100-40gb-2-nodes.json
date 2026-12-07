@@ -1,6 +1,5 @@
 {
- "machine": "NVIDIA A100",
- "host": "nid001289",
+ "machine": "A100 40 GB, two nodes",
  "platform": "gpu",
  "device_kind": "NVIDIA A100-SXM4-40GB",
  "devices": 8,
