@@ -21,7 +21,9 @@ Spatial domain decomposition of one run (G5b, the slab or pencil decomposition
 of step 2.4b) is dropped. Measured:
 
 - Size: 512³ in float64 and 768³ in float32 (channel, Euler step) fit on one
-  40 GB card, so no run of the plan's sizes needs a second card.
+  40 GB card, so no run of the plan's sizes needs a second card. The largest run on a 16 or 24 GB
+  card is smaller; `docs/getting_started/problem.md` (Sizing a run) gives the memory per cell, so a run can be sized for
+  any card.
 - One run sharded along an axis reaches an efficiency of 0.18 to 0.36; the
   only speed-up is 1.15× at 256³ on four cards. The sharded Q2D run is slower
   than one card in every case (efficiency 0.10 to 0.28), with bitwise identical
@@ -53,21 +55,37 @@ reachable without dropping Q2D (`q2d.py`, 425 lines), the pipe path (`pipe.py`,
 (≤ 1.2×) stays as written; at 12,000 source lines it means at most 14,400 test
 lines, 2,531 below the 16,931 at `1c1185c`.
 
-**DR4. Layer refinement by default.** The duct presets refine the boundary
-layers with the cell count, `cells_in_layer = max(6, cells // 8)`, as the
-default. It is implemented by #371 (plan row H3.2a), which carries the
-evidence.
+**DR4. Layer refinement by default.** The duct presets (`duct`, `fringe_duct`) and the pipe (`pipe`,
+`pipe_grid`) refine the boundary layers with the cell count, `cells_in_layer = max(6, cells // 8)` (`radial // 8` for
+the pipe), as the default. It is implemented by #371 (plan row H3.2a), which carries the evidence. It is a change of
+behaviour: below 56 cells along the layer axis the count stays 6 and nothing moves; from 56 cells it is 7 or more, so
+the same call returns a finer mesh and a different, more accurate number than in 2.0.x. The release notes of the
+release that ships #371 (2.1.0) list it under changes of behaviour and give `cells_in_layer=6` as the way to
+reproduce an earlier result.
 
-**DR5. Releases.** A 2.0.2 patch release carries the fix for the silent
-non-finite RK3 stage on GPUs (#372) once the matching SOLVAX release is out.
-2.1.0 follows the free-surface pull requests (#364, #366), with the README's
-differentiability sentence corrected (#368).
+**DR5. Releases.** A 2.0.2 patch release carries the fix for the silent non-finite RK3 stage on GPUs (#372) once the
+matching SOLVAX release is out. The fix is also a change of behaviour: an eager fixed-step `advance` that ends
+non-finite raises `NumericalFailure`, where 2.0.1 returned the non-finite run, so a script that tests `finite` after
+the run breaks on the upgrade. The 2.0.2 notes list that raise first, before every other item.
+
+2.1.0 follows the free-surface pull requests (#364, #366), with the README's differentiability sentence corrected
+(#368). Its notes open by saying what ships and what does not: Marangoni stress on a flat, non-deforming free surface
+(the surface does not move, and there is no volume-of-fluid or level-set interface), driven currents with their own
+field, and a passive scalar. They then list the layer-refinement default of DR4 as a change of behaviour.
 
 **DR6. CI.** Every pull request that runs the full test tiers also runs the
 whole suite on Linux (the Ubuntu `compatibility` matrix of `ci.yml`, Python
 3.11, JAX 0.7.2, SOLVAX 0.36.2, hosted runners, in parallel with the macOS
 regression jobs); a draft defers it as it defers the other numerical jobs. A
 scheduled lane tests the newest JAX (#370).
+
+**DR7. Platform floor.** HARTMAX supports Python 3.11 to 3.13 and JAX 0.7.2
+or newer. Python 3.10 is out: SOLVAX and current JAX need 3.11. JAX 0.6.2 is
+out because its CUDA build crashes on the thermal step (#305); 0.7.2 is the
+oldest release that passes the whole suite. CI tests the floor (Python 3.11,
+JAX 0.7.2) in the `compatibility` matrix and the newest JAX (Python 3.13,
+unpinned) in the `newest-jax` job, which runs the physics and API shards, so a
+break from either side shows on the pull request that causes it.
 
 Consequences:
 

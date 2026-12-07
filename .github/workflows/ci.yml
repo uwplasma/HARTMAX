@@ -165,6 +165,26 @@ jobs:
           path: artifacts/test-evidence/${{ matrix.label }}
           key: hartmax-test-evidence-${{ github.run_id }}-${{ matrix.label }}
 
+  newest-jax:
+    name: Newest JAX (physics and API)
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hartmax
+        with:
+          python-version: "3.13"
+          cache-suffix: newest-jax
+      - name: Run the physics and API shards on the newest JAX
+        run: |
+          uv pip list --python "$RUNNER_TEMP/venv/bin/python" | grep -Ei '^(jax|jaxlib|solvax) '
+          python scripts/run_full_test_suite.py --budget-seconds 1500 --test-timeout-seconds 600 \
+            --no-coverage --shard physics --shard api --shard api_gradients
+
   coverage:
     name: Combined branch coverage
     needs: [scope, compatibility]

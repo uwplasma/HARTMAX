@@ -136,6 +136,32 @@ is built already. The pipe is not in the table.
 | `cfl` | refused | used | refused | used | refused | refused |
 | `statistics` | refused | used | used | used | used | refused |
 
+## Sizing a run
+
+A run keeps its fields on one device, so the card sets the largest mesh. The peak device memory per cell, measured on
+an RTX A4000 (JAX 0.7.2, `channel` at Re 6667 and Ha 30 with a spanwise field, a two-step run from rest,
+peak taken from `memory_stats()` and the 256³ value quoted):
+
+| Step | float64 | float32 |
+|---|---|---|
+| `euler` | 192 bytes per cell | 92 bytes per cell |
+| `rk3` | 289 bytes per cell | 128 bytes per cell |
+
+The values at 192³ and 256³ agree within 8 %. At 128³ they are up to 50 % higher, because fixed buffers weigh more, so
+use the table from about 128³ up. A cube of `n³` cells needs about `n³` times the bytes per cell; leave 10 % of the
+card for the compiler and for what the host copies back. The largest cube that fits, rounded down to a multiple of 10
+(ADR 0014 quotes 512³ in float64 and 768³ in float32 for a 40 GB card, which is the fit with no margin):
+
+| Card | `euler` float64 | `euler` float32 | `rk3` float64 | `rk3` float32 |
+|---|---|---|---|---|
+| 16 GB | 430³ | 550³ | 370³ | 490³ |
+| 24 GB | 490³ | 630³ | 430³ | 560³ |
+| 40 GB | 580³ | 740³ | 510³ | 670³ |
+
+Wall layers, a heated run, an `Output` with statistics and a derivative through the run add arrays and are not in
+these numbers: measure a short run of the real problem with `jax.devices()[0].memory_stats()["peak_bytes_in_use"]`
+before a long one.
+
 ## Derivatives
 
 You can differentiate with respect to:
