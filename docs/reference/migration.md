@@ -38,3 +38,13 @@ the same object.
   `trajectory`), where it returned the non-finite run. Traced calls, and runs given `dt` or `cfl`, are unchanged;
   `hartmax.solve` rejects such a run as before. A fixed-step run's `Trajectory.finite`, all a traced call has, now
   covers the pressure and the potential as well as the velocity.
+
+## Layer cells of `duct`, `fringe_duct` and `pipe` (after 2.0.1)
+
+Before, `duct`, `fringe_duct`, `hartmax.core3d.duct_problem`, `hartmax.axial.fringe_duct` and a TOML
+`preset = "duct"` kept 6 cells in each layer at any `cells`, and `pipe` and `pipe_grid` 6 at any `radial`. Now
+`cells_in_layer=None` is the default and means `max(6, cells // 8)` (`max(6, radial // 8)` for the pipe), so a mesh of
+56 cells or more without an explicit `cells_in_layer` gets a finer layer mesh and a slightly different, more accurate
+answer; below 56 nothing changes. To reproduce an earlier result, pass `cells_in_layer=6`. The steady certificate
+also measures its residual in the face volumes, so `Solution.residual` reads differently on graded meshes. See
+{ref}`problem-1-default-duct`.
