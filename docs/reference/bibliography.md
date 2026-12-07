@@ -98,9 +98,18 @@ Core references used by the implemented models and validation contracts include:
   nonuniform magnetic field,” *Fusion Engineering and Design* 209, 2024, 114688,
   [doi:10.1016/j.fusengdes.2024.114688](https://doi.org/10.1016/j.fusengdes.2024.114688)
   — the core-flow model of a circular pipe.
-- S. Smolentsev et al., “An approach to verification and validation of MHD
-  codes for fusion applications,” *Fusion Engineering and Design*,
-  [doi:10.1016/j.fusengdes.2014.04.049](https://doi.org/10.1016/j.fusengdes.2014.04.049).
+- S. Smolentsev, S. Badia, R. Bhattacharyay, L. Bühler, L. Chen et al., “An
+  approach to verification and validation of MHD codes for fusion
+  applications,” *Fusion Engineering and Design* 100, 2015, 65–72,
+  [doi:10.1016/j.fusengdes.2014.04.049](https://doi.org/10.1016/j.fusengdes.2014.04.049)
+  — benchmark Problem 1, the Shercliff and Hunt ducts of Table I.
+- C. Alberghi, L. Candido, R. Testoni, M. Utili, and M. Zucchetti,
+  “Verification and validation of COMSOL magnetohydrodynamic models for liquid
+  metal breeding blankets technologies,” *Energies* 14, 2021, 5413,
+  [doi:10.3390/en14175413](https://doi.org/10.3390/en14175413) — open access;
+  its Table 1 reprints Problem 1's analytic flow rates (Ha 500 to 15,000, Hunt
+  at c 0.01) with Q̃ = 4 μ u / (b² (−∂p/∂x)), b the half-length of the Hartmann
+  wall.
 - S. Smolentsev, R. Moreau, L. Bühler, and C. Mistrangelo, “MHD thermofluid
   issues of liquid-metal blankets: Phenomena and advances,” *Fusion Engineering and Design* 85, 2010, 1196–1205,
   [doi:10.1016/j.fusengdes.2010.02.038](https://doi.org/10.1016/j.fusengdes.2010.02.038).

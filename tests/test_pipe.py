@@ -105,7 +105,7 @@ SPECTRAL_FLOW_RATE = {
     (20.0, 0.1): 0.015286900,
 }
 # Error of the insulating pipe against it, measured on macOS arm64 and Linux x86-64; the gates are 1.3 times it.
-PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 3.18e-3}
+PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 2.02e-3}
 
 
 @pytest.mark.parametrize(("hartmann", "radial", "azimuthal"), [(0.0, 48, 32), (5.0, 48, 64), (20.0, 48, 64)])

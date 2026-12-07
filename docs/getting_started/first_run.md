@@ -40,7 +40,7 @@ print(f"residual {float(solution.residual):.2e}, flow rate {float(solution.flow_
 ```
 
 ```text
-residual 4.89e-09, flow rate 0.193358
+residual 2.22e-09, flow rate 0.193358
 ```
 
 The printed residual comes from the certified solve. The iterative residual
