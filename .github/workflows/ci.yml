@@ -235,12 +235,12 @@ jobs:
     name: PR ${{ matrix.tier }}${{ (matrix.label || matrix.shard) && format(' ({0})', matrix.label || matrix.shard) || '' }}
     needs: scope
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.scope.outputs.full == 'true'
-    # The three regression jobs run on the uwplasma Macs (mac-1, mac-2, mac-3) for same-repository pull
-    # requests; fork pull requests and every other job stay on hosted runners.
+    # Same-repository PRs run the longer regression shards on macOS. The API shard runs on
+    # hosted Linux with the newest compatible JAX and SOLVAX to catch platform-specific regressions.
     runs-on: ${{ matrix.mac && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","macOS"]') || 'ubuntu-latest' }}
     env:
       UV_SYSTEM_PYTHON: "0"
-    timeout-minutes: 28
+    timeout-minutes: ${{ matrix.latest && 8 || 28 }}
     strategy:
       fail-fast: false
       matrix:
@@ -263,10 +263,15 @@ jobs:
             budget: 1500
             mac: true
           - tier: regression
-            shard: "support api api_gradients walls"
+            shard: "support api_gradients walls"
             label: regression-c
             budget: 1500
             mac: true
+          - tier: regression
+            shard: "api"
+            label: linux-api
+            budget: 300
+            latest: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -274,9 +279,9 @@ jobs:
       - uses: ./.github/actions/setup-hartmax
         id: setup
         with:
-          python-version: "3.11"
-          jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          python-version: ${{ matrix.latest && '3.13' || '3.11' }}
+          jax-version: ${{ !matrix.latest && '0.7.2' || '' }}
+          solvax-version: ${{ !matrix.latest && '0.36.2' || '' }}
           cache-suffix: ${{ matrix.cache || format('pr-{0}{1}', matrix.tier, matrix.label || matrix.shard) }}
       - name: Run uncovered evidence tier
         env:
