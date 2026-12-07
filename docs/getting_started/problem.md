@@ -43,7 +43,7 @@ result reports:
 | `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
 | `B` | From `hartmax.fields`: `Uniform(bx, by, bz)`, `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
-| `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
+| `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. A run in time without heat holds `flow_rate` at every step and reports the drive in `pressure_gradient` (each step's in `history["pressure_gradient"]`); a heated run takes a forcing. |
 | `advection`, `thermal` | `"off"`, `"central"` or `"limited"` transport; a `Thermal(...)` adds heat transport. |
 
 Each preset has a kernel counterpart for the advanced layer, built from the same code:
@@ -99,6 +99,30 @@ Three things to know about a `Solver`:
   `cells`. A script or TOML file with `cells` of 56 or more and no `cells_in_layer` now gets a finer layer mesh and a
   slightly different, more accurate answer. `pipe` likewise puts `max(6, radial // 8)` cells in its layer. To
   reproduce an earlier result, pass `cells_in_layer = 6`.
+
+Each kind of run reads only some options. `solve` refuses any other option set
+away from its default, so none is silently ignored. *steady* is a periodic or
+open duct or channel under `stokes`, `newton` or `march`; *projection* a run in
+time without heat; *heated* a run in time with `Problem.thermal`, under `euler`
+or `rk3`; `ThermalProblem` a heated kernel given to `solve` directly, whose flow
+is built already; *pipe* a polar `pipe` problem, solved in the Stokes limit.
+
+| option | steady | projection | heated euler | heated rk3 | `ThermalProblem` | `Q2D` | `pipe` |
+|---|---|---|---|---|---|---|---|
+| `method` | used | used | used | used | used | used | used |
+| `dt` | used | used | used | used | used | used | refused |
+| `steps` | refused | used | used | used | used | used | refused |
+| `tol` | used | refused | refused | refused | refused | refused | used |
+| `precision` | used | used | used | used | refused | refused | refused |
+| `dtype` | used | used | used | used | used | used | used |
+| `checkpoint` | refused | used | used | used | used | refused | refused |
+| `history` | refused | used | used | used | used | used | refused |
+| `advective_cfl_limit` | refused | refused | used | used | used | refused | refused |
+| `buoyancy_courant_limit` | refused | refused | used | used | used | refused | refused |
+| `divergence_tolerance` | refused | refused | used | used | used | refused | refused |
+| `magnetic_damping` | refused | used | used | used | refused | refused | refused |
+| `cfl` | refused | used | refused | used | refused | refused | refused |
+| `statistics` | refused | used | used | used | used | refused | refused |
 
 ## Derivatives
 

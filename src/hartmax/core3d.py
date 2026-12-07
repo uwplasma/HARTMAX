@@ -765,8 +765,10 @@ def face_currents(
     current included (it heats, it exerts no force); the field at cell centres, scaled by ``field_scale`` (may be
     traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
     inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
-    net current through each section is zero. ``factorization`` is the potential solve of insulating and thin
-    walls; solid walls solve on their own extended grid and do not read it.
+    net current through each section is zero. ``factorization`` is the pressure's (:meth:`ChannelProblem.factorization`),
+    read as the potential's only where the two operators coincide: insulating walls and no open axis. A thin
+    conducting wall, an open axis and solid walls change the potential's operator, and their solve is
+    :meth:`ChannelProblem.potential_factorization` or the solid walls' own, whatever is passed.
     """
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale)
     if problem.has_solid_walls:
@@ -1447,6 +1449,7 @@ class Trajectory:
     ``dt`` is each step's time step and ``finite`` whether it ended finite; a run given ``dt`` or
     ``cfl`` keeps the last finite state after the first step that is not, so ``time`` is where it stopped.
     ``statistics`` holds the time integrals of :func:`plane_averages`, and their span as ``"time"``.
+    ``drive`` is each step's drive along x under a held ``flow_rate``.
     """
 
     velocity: tuple[Field, Field, Field]
@@ -1460,6 +1463,7 @@ class Trajectory:
     finite: jnp.ndarray | None = None
     time: jnp.ndarray | None = None
     statistics: dict | None = None
+    drive: jnp.ndarray | None = None
 
     @property
     def steps(self) -> int:
@@ -1760,6 +1764,8 @@ def advance(
     dt: float | jnp.ndarray | None = None,
     cfl: float | None = None,
     statistics: dict | bool = False,
+    flow_rate: float | jnp.ndarray | None = None,
+    drive: float | jnp.ndarray | None = None,
 ) -> Trajectory:
     """Run ``steps`` steps of ``scheme`` as one compiled scan, from ``time``.
 
@@ -1786,6 +1792,18 @@ def advance(
     run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are
     plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
     a variance is far below its mean squared. The integral starts with the run, at its first step.
+
+    ``flow_rate`` holds the flux through the first x face at that value after every step, an argument
+    of the compiled run (so it may be traced): the drive along x replaces the problem's ``forcing[0]`` and is a
+    variable, ``drive`` at the start (default, or NaN, the drive that holds the first step at the rate: that step is
+    taken twice). Each step is taken at the previous step's drive, then
+    the multiple of the step's response from rest to a unit drive that meets the flux is added to its velocity,
+    pressure and potential, and to the drive. A step affine in its drive (Euler, or RK3 without advection) is then
+    exactly the step at the new drive; with advection RK3's later stages do not carry the increment, which is the
+    drive's change over one step, so the step is the scheme's to that order.
+    The response is computed once per run at a fixed step, and each step only under a ``cfl`` that varies it.
+    Under a ``cfl`` with advection the first drive is that of the largest step, so the first step, which may be
+    shorter, is held at the rate to the scheme's order and not exactly.
 
     The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
     ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
@@ -1814,7 +1832,9 @@ def advance(
     if statistics is True:
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
-    found = run(velocity, time, pressure, dt, statistics or None)
+    if flow_rate is not None and drive is None:
+        drive = jnp.nan
+    found = run(velocity, time, pressure, dt, statistics or None, flow_rate, drive)
     finite = None if dynamic or is_traced(found.finite) else np.asarray(found.finite)  # a copy, not a program
     if finite is not None and not finite.all():  # a fixed step does not hold the last finite state
         from .solver import NumericalFailure
@@ -1825,17 +1845,54 @@ def advance(
     return found
 
 
+def _flux(axial: Field) -> jnp.ndarray:
+    """The volumetric flux of an axial velocity through its first x face."""
+    return jnp.sum(axial.data[0] * jnp.asarray(axial.grid.face_areas(0)[0], axial.data.dtype))
+
+
+def _body(problem: ChannelProblem, values) -> tuple[Field, Field, Field]:
+    """A uniform body force on the velocity faces, one number per axis, broadcast where the step adds it."""
+    return tuple(Field(jnp.asarray(v), velocity_offset(a), problem.grid) for a, v in enumerate(values))
+
+
 def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic=False, cfl=None):
     """The run of ``steps`` steps as a function of the starting velocity, time and, if ``dynamic``, step."""
     factorization = problem.factorization() if factorization is None else factorization
     limit = None if cfl is None or problem.advection == "off" else cfl * scheme.limit
 
-    def single(carry, _):
-        velocity, pressure, potential, now, largest, good, sums = carry
-        if largest is None:
-            updated, pressure, potential, solves = _step(
-                velocity, problem, factorization, viscous, scheme, force, now, pressure
+    def response(now, dynamic=None):
+        """The step from rest under a unit drive along x alone: what a unit change of the drive adds to a step."""
+        rest, alone = (
+            zero_velocity(problem),
+            _body(problem, [float(a == 0) - f for a, f in enumerate(problem.forcing)]),
+        )
+        return _step(rest, problem, factorization, viscous, scheme, lambda t: alone, now, None, dynamic)
+
+    def stepped(velocity, pressure, now, rate, drive, unit, dynamic=None):
+        """One step; under a ``rate``, at ``drive`` and then held at the rate by the ``unit`` response (from rest)."""
+        if rate is None:
+            return (
+                *_step(velocity, problem, factorization, viscous, scheme, force, now, pressure, dynamic),
+                drive,
             )
+        extra = _body(problem, (drive - problem.forcing[0], 0.0, 0.0))
+
+        def pushed(t):  # the caller's force, if any, and the drive in place of forcing[0]
+            return (
+                extra
+                if force is None
+                else tuple(f.replace_data(f.data + e.data) for f, e in zip(force(t), extra))
+            )
+
+        out = _step(velocity, problem, factorization, viscous, scheme, pushed, now, pressure, dynamic)
+        unit = unit or response(now, dynamic)
+        change = (rate - _flux(out[0][0])) / _flux(unit[0][0])
+        return (*jax.tree.map(lambda a, b: a + change * b, out[:3], unit[:3]), out[3], drive + change)
+
+    def single(carry, _, rate=None, unit=None):
+        velocity, pressure, potential, now, largest, good, sums, drive = carry
+        if largest is None:
+            updated, pressure, potential, solves, drive = stepped(velocity, pressure, now, rate, drive, unit)
             dt = jnp.asarray(problem.dt, now.dtype)
             leaves = jax.tree.leaves((updated, pressure, potential))  # what the cfl path checks too
             finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in leaves]))
@@ -1846,15 +1903,19 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
                 dt = jnp.minimum(largest, limit * advective_step_limit(velocity))
 
             def taken():
-                out = _step(
-                    velocity, problem, factorization, viscous, scheme, force, now, pressure, (dt, 1.0, None)
-                )
-                return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)))
+                out = stepped(velocity, pressure, now, rate, drive, unit, (dt, 1.0, None))
+                return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)), out[4])
 
-            held = (velocity, pressure, potential, (jnp.zeros((), jnp.int32), jnp.zeros((), now.dtype)))
+            held = (
+                velocity,
+                pressure,
+                potential,
+                (jnp.zeros((), jnp.int32), jnp.zeros((), now.dtype)),
+                drive,
+            )
             out = jax.lax.cond(good, taken, lambda: held)
             finite = good & jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in jax.tree.leaves(out[:3])]))
-            updated, pressure, potential, solves = jax.tree.map(
+            updated, pressure, potential, solves, drive = jax.tree.map(
                 lambda a, b: jnp.where(finite, a, b), out, held
             )
             now, good = now + jnp.where(finite, dt, 0.0), finite
@@ -1864,21 +1925,33 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
             sums = jax.tree.map(
                 lambda a, b: a + weight * b, sums, plane_averages(updated, problem) | {"time": 1.0}
             )
-        return (updated, pressure, potential, now, largest, good, sums), history
+        return (updated, pressure, potential, now, largest, good, sums, drive), (history, drive)
 
-    def run(velocity, time, pressure=None, dt=None, sums=None):
+    def run(velocity, time, pressure=None, dt=None, sums=None, rate=None, drive=None):
         # The last pressure and potential ride in the carry: stacked as scan outputs they cost two
         # cell fields per step (3.1 GiB over 100 steps at 128^3 in float64) to return the last one.
         real = velocity[0].dtype
         cell = Field(jnp.zeros(problem.grid.shape, real), (CENTER,) * 3, problem.grid)
         largest = jnp.asarray(dt, real) if dynamic else None
         start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, real), largest)
-        start = (*start, jnp.asarray(True), sums)
-        body = jax.checkpoint(single) if checkpoint else single
-        (final, pressure, potential, now, *_, sums), history = jax.lax.scan(
+        unit, fixed = None, (largest, 1.0, None) if dynamic else None
+        # A fixed step (no Courant control of transport) takes the unit response once per run.
+        if rate is not None and (not dynamic or limit is None):
+            unit = response(start[3], fixed)
+        if (
+            rate is not None
+        ):  # an unknown (NaN) drive is that of the first step held at the rate, taken again at it
+            drive = jnp.asarray(drive, real)
+            guess = jnp.asarray(problem.forcing[0], real)
+            held = lambda: stepped(velocity, start[1], start[3], rate, guess, unit, fixed)[-1]  # noqa: E731
+            drive = jax.lax.cond(jnp.isnan(drive), held, lambda: drive)
+        start = (*start, jnp.asarray(True), sums, drive)
+        body = functools.partial(single, rate=rate, unit=unit)
+        body = jax.checkpoint(body) if checkpoint else body
+        (final, pressure, potential, now, *_, sums, _), (history, drives) = jax.lax.scan(
             body, start, xs=None, length=steps
         )
-        return Trajectory(final, pressure, potential, *history, now, sums)
+        return Trajectory(final, pressure, potential, *history, now, sums, drives)
 
     return run
 

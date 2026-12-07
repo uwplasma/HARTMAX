@@ -617,6 +617,7 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
         r"make_(?:hartmann|shercliff|hunt)_case|solve_fully_developed|CaseSpec|RunConfig"
         r"|hartmax\.(?:cases|io|fully_developed|coreflow)\b|load_run_config|write_solution_outputs"
         r"|hartmann_validation|MagneticFieldSpec|HARTMAX_XLA_DEFAULTS"
+        r"|StreamingSolverLogger|SolverStepRecord|LoggingSpec|RestartLogInfo"
     )
     allowed = (
         "plan.md",
