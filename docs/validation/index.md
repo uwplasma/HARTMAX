@@ -260,9 +260,13 @@ Ha 15,000 from 192 cells, although the solve was accurate. At Ha 10,000 on 256 c
 digits at `tol` $10^{-8}$, $10^{-9}$ and $10^{-12}$, and with two passes of iterative refinement, and its +0.0629 % is
 the second-order continuation of 192 cells. The residual is now measured in the face volumes
 (`steady._volume_norm`, the discrete $L_2$ norm, scaled to equal the plain norm on a uniform mesh). In that norm the
-thinnest cells weigh by their volume, and every mesh in the table is certified. The new norm is never the stricter one. Over 355 certified solves in the steady, problem, Table I,
+thinnest cells weigh by their volume, and every mesh in the table is certified. Over 355 certified solves in the steady, problem, Table I,
 design, TOML, core3d and output tests, the ratio of the two relative residuals runs from 0.008 to 1: it is 1 on
-uniform meshes and smallest on the most graded. No solve passes under one norm and fails under the other. The
+uniform meshes and smallest on the most graded. No solve passes under one norm and fails under the other. That
+the new norm was never the stricter one holds for those solves, whose residual sits in the layers, and not in
+general: a residual confined to the core reads larger in it. Placed in one core row of the default Ha 1000 and
+Ha 10,000 ducts (48 and 96 cells) it reads 2.8 to 3.3 times the plain relative value, in one core face 5.3 to 7.7
+times, so a solve near the bound with its residual in the core can now be refused. The
 largest relative residual in either norm is the float32 solve's, $8.9\times10^{-6}$ against $7.1\times10^{-6}$. The
 open duct (`hartmax.axial`) keeps the plain norm. It reports that norm and is certified by its own CG and march
 criteria, which did not hit this floor on the meshes it runs. Before this change the

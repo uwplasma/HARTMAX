@@ -377,7 +377,8 @@ def test_an_odd_mesh_is_as_accurate_as_its_even_neighbours():
 
     Office, float64, Ha 20: 15 / 16 cells +10.9 % / +7.7 %, 31 / 32 +0.94 % / +0.89 %,
     63 / 64 +0.45 % / +0.44 % with 6 layer cells (the cell-centred solver on 31 cells: +2.7 %). The default
-    puts 7 and 8 layer cells in 63 and 64 cells: +0.38 % / +0.31 % (2026-12-04).
+    puts 7 layer cells in 63 cells and 8 in 64 and 65: +0.376 / +0.308 / +0.305 % (2026-12-06), so an odd mesh
+    matches the even neighbour with the same layer count, and 63 is further off than 64 by its coarser layers.
     """
     exact = flow_rate(20.0, 48)
     errors = {}
