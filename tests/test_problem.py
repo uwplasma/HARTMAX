@@ -72,6 +72,12 @@ def _fresh(code: str) -> str:
     ).stdout
 
 
+def _near(first, second, rel=1e-13) -> bool:
+    """Equal to ``rel`` of each leaf's largest magnitude: the round-off of the same steps compiled differently."""
+    leaves = zip(jax.tree.leaves(first), jax.tree.leaves(second), strict=True)
+    return all(np.max(np.abs(np.subtract(a, b))) <= rel * np.max(np.abs(a)) for a, b in leaves)
+
+
 def test_importing_the_facade_changes_no_jax_configuration():
     """The new modules flip no x64, pin no precision and open no cache; ``configure`` does it, explicitly."""
     code = """
@@ -376,12 +382,20 @@ def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path
         float(hartmax.solve(problem).pressure_gradient), rel=1e-11
     )
     assert float(late.pressure_gradient) == float(late.history["pressure_gradient"][-1])
-    # The drive rides in the record: a run in chunks is the run in one, bit for bit.
-    solver = Solver(dt=0.01, steps=2)
-    whole, chunks = (
-        hartmax.solve(problem, solver, *o) for o in ((), (hartmax.Output(str(tmp_path), every=1),))
+    # The drive rides from chunk to chunk: one-step chunks are the run continued from each step's Solution, the same
+    # one-step program on the same state, so bit for bit on any platform.
+    solver = Solver(dt=0.01, steps=1)
+    second = hartmax.solve(problem, solver, start=hartmax.solve(problem, solver))
+    chunks = hartmax.solve(
+        problem, dataclasses.replace(solver, steps=2), hartmax.Output(str(tmp_path), every=1)
     )
-    assert _same(whole.fields, chunks.fields) and whole.pressure_gradient == chunks.pressure_gradient
+    assert _same(chunks.fields, second.fields) and chunks.pressure_gradient == second.pressure_gradient
+    # The run in one program is the same steps, compiled as a two-step scan: XLA rounds a one-step program's last
+    # bits differently, held or not (an unheld Euler duct in one-step chunks differs by 1.1e-16 on macOS arm64).
+    # Measured on Linux x86-64: 1.1e-16 in the potential; over 200 steps in one-step pieces, 7 ulps of the
+    # velocity and 1.3e-14 of the drive at most, not growing. A drive lost at a boundary is 6.5e-9 (the RK3 test).
+    whole = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
+    assert _near(whole.fields, chunks.fields) and _near(whole.pressure_gradient, chunks.pressure_gradient)
 
     def run(q):
         return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), Solver(dt=0.01, steps=1)).velocity[0].data)
@@ -390,7 +404,7 @@ def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path
     assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-8)
 
 
-def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution():
+def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution(tmp_path):
     """RK3 with central transport from a 3-D projected start, where advection is not zero."""
     from hartmax.core3d import _flux, project, zero_velocity
 
@@ -412,7 +426,11 @@ def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution()
     first = hartmax.solve(problem, solver, start=start)
     again, alone = (hartmax.solve(problem, solver, start=s) for s in (first, first.velocity))
     assert float(_flux(one.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-15)
-    assert _same(one.velocity, again.velocity)  # a Solution carries its drive and pressure
+    # A Solution carries its drive and pressure, and so does a chunk of an Output: the same two-step programs.
+    chunks = hartmax.solve(
+        problem, dataclasses.replace(solver, steps=4), hartmax.Output(str(tmp_path), every=2), start=start
+    )
+    assert _same(chunks.fields, again.fields) and _near(one.velocity, again.velocity)
     # A velocity alone: the drive is that of a first step held at the rate, taken again at it (it was off by 3.6e-5).
     assert max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(one.velocity, alone.velocity)) < 1e-8
 
@@ -449,9 +467,10 @@ def test_every_solver_option_is_read_by_a_run_or_refused():
         "heated rk3": (new, Solver("rk3", dt=2.0e-3, steps=2)),
         "ThermalProblem": (heated, Solver(dt=2.0e-3, steps=2)),
         "Q2D": (q2d(shape=(8, 8)), Solver(dt=0.01, steps=2)),
+        "pipe": (pipe(5, 8, 8), Solver("stokes")),
     }
     assert list(cases) == kinds
-    changed = dict(steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
+    changed = dict(dt=0.5, steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
                    buoyancy_courant_limit=1.0, divergence_tolerance=1e-8, magnetic_damping="explicit", cfl=0.5,
                    statistics=True)  # fmt: skip
     for kind, (problem, solver) in cases.items():
@@ -1049,6 +1068,10 @@ def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_
     assert 0.79 < float(jnp.max(capped.history.advective_cfl)) <= 0.8
     with pytest.raises(ValueError, match="a heated euler run does not read Solver.cfl"):
         hartmax.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
+    with pytest.raises(
+        TypeError, match="a Solution has no thermal state"
+    ):  # not handed on to the thermal start
+        hartmax.solve(new, Solver(dt=2.0e-3, steps=2), start=plain)
     # statistics through solve: a run in two parts is the run in one, and statistics=False drops carried sums
     counted = Solver(method="rk3", dt=2.0e-3, steps=2, statistics=True)
     whole = hartmax.solve(new, dataclasses.replace(counted, steps=4)).statistics

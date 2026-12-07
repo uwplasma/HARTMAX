@@ -117,24 +117,24 @@ away from its default, so none is silently ignored. *steady* is a periodic or
 open duct or channel under `stokes`, `newton` or `march`; *projection* a run in
 time without heat; *heated* a run in time with `Problem.thermal`, under `euler`
 or `rk3`; `ThermalProblem` a heated kernel given to `solve` directly, whose flow
-is built already. The pipe is not in the table.
+is built already; *pipe* a polar `pipe` problem, solved in the Stokes limit.
 
-| option | steady | projection | heated euler | heated rk3 | `ThermalProblem` | `Q2D` |
-|---|---|---|---|---|---|---|
-| `method` | used | used | used | used | used | used |
-| `dt` | used | used | used | used | used | used |
-| `steps` | refused | used | used | used | used | used |
-| `tol` | used | refused | refused | refused | refused | refused |
-| `precision` | used | used | used | used | refused | refused |
-| `dtype` | used | used | used | used | used | used |
-| `checkpoint` | refused | used | used | used | used | refused |
-| `history` | refused | used | used | used | used | used |
-| `advective_cfl_limit` | refused | refused | used | used | used | refused |
-| `buoyancy_courant_limit` | refused | refused | used | used | used | refused |
-| `divergence_tolerance` | refused | refused | used | used | used | refused |
-| `magnetic_damping` | refused | used | used | used | refused | refused |
-| `cfl` | refused | used | refused | used | refused | refused |
-| `statistics` | refused | used | used | used | used | refused |
+| option | steady | projection | heated euler | heated rk3 | `ThermalProblem` | `Q2D` | `pipe` |
+|---|---|---|---|---|---|---|---|
+| `method` | used | used | used | used | used | used | used |
+| `dt` | used | used | used | used | used | used | refused |
+| `steps` | refused | used | used | used | used | used | refused |
+| `tol` | used | refused | refused | refused | refused | refused | used |
+| `precision` | used | used | used | used | refused | refused | refused |
+| `dtype` | used | used | used | used | used | used | used |
+| `checkpoint` | refused | used | used | used | used | refused | refused |
+| `history` | refused | used | used | used | used | used | refused |
+| `advective_cfl_limit` | refused | refused | used | used | used | refused | refused |
+| `buoyancy_courant_limit` | refused | refused | used | used | used | refused | refused |
+| `divergence_tolerance` | refused | refused | used | used | used | refused | refused |
+| `magnetic_damping` | refused | used | used | used | refused | refused | refused |
+| `cfl` | refused | used | refused | used | refused | refused | refused |
+| `statistics` | refused | used | used | used | used | refused | refused |
 
 ## Sizing a run
 

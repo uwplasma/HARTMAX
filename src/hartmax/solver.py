@@ -83,6 +83,7 @@ _READS = {
     "heated rk3": _HEATED | {"cfl"},
     "ThermalProblem": _HEATED - {"precision", "magnetic_damping"},  # its flow is built already
     "Q2D": set("method dt steps dtype history".split()),
+    "pipe": set("method tol dtype".split()),  # a polar duct, solved in the Stokes limit
 }
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
 
@@ -635,6 +636,10 @@ def _heated(
     if isinstance(start, ThermalState):
         state = _with_pressure(start)
     else:
+        if isinstance(start, Solution):
+            raise TypeError(
+                'a heated run starts from None, "steady" or a ThermalState: a Solution has no thermal state'
+            )
         if flow.open_axis is None:
             velocity = solve_steady_state(flow).velocity if start == "steady" else None
         else:  # an open duct's flow evolves from its steady state, or from the inlet profile carried along it
@@ -770,7 +775,7 @@ def solve(
 
     ``start`` is the initial state of an unsteady run: for a thermal run ``None`` (rest, at the
     problem's initial temperature), ``"steady"`` (the steady flow, temperature at rest) or a
-    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity or ``None``; for either
+    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity, a :class:`Solution` or ``None``; for either
     the path of a record, or a :class:`~hartmax.output.Start`, which resumes the run that wrote it (bit for bit)
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.
@@ -809,7 +814,7 @@ def solve(
     method = solver.resolve(problem)
     kind = (
         "Q2D" if isinstance(problem, Q2D) else "ThermalProblem" if isinstance(problem, ThermalProblem)
-        else None if problem.grid.is_polar else "steady" if method not in ("euler", "rk3")
+        else "pipe" if problem.grid.is_polar else "steady" if method not in ("euler", "rk3")
         else f"heated {method}" if problem.thermal is not None else "projection"
     )  # fmt: skip
     for option in dataclasses.fields(Solver) if kind else ():
