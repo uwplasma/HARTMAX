@@ -20,11 +20,9 @@ Basis:
 Spatial domain decomposition of one run (G5b, the slab or pencil decomposition
 of step 2.4b) is dropped. Measured:
 
-- Size: 512³ in float64 (192 bytes per cell, 24 GiB) fits on one 40 GiB card, so no run of the plan's
-  sizes in float64 needs a second card. 768³ in float32 (92 bytes per cell, 39 GiB) is 97 % of the card and
-  leaves no margin; with 10 % free the largest float32 Euler cube is 740³. The largest run on a 16 or 24 GiB
-  card is smaller; `docs/getting_started/problem.md` (Sizing a run) gives the memory per cell, so a run can be
-  sized for any card.
+- Size: 512³ in float64 fits one 40 GiB card (24 GiB), so no float64 run of the plan needs a second card;
+  768³ in float32 takes 97 % of it, with no margin. The largest run on a 16 or 24 GiB
+  card is smaller; `docs/getting_started/problem.md` (Sizing a run) gives the memory per cell.
 - One run sharded along an axis reaches an efficiency of 0.18 to 0.36; the
   only speed-up is 1.15× at 256³ on four cards. The sharded Q2D run is slower
   than one card in every case (efficiency 0.10 to 0.28), with bitwise identical
