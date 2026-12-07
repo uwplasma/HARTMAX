@@ -8,8 +8,8 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
-import json
 import functools
+import json
 
 import jax
 import jax.numpy as jnp
