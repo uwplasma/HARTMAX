@@ -486,15 +486,20 @@ def cpu_fingerprint() -> str | None:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _store_device() -> jax.Device:
+    """The single device that compiles these programs, including an explicit host CPU for stencil probes."""
+    device = jax.config.jax_default_device
+    return jax.local_devices(backend=device)[0] if device is None or isinstance(device, str) else device
+
+
 @functools.cache
-def _code_stamp() -> str:
+def _code_stamp(device: jax.Device) -> str:
     """The source of every package a solve traces, and the JAX that traced it."""
     import jaxlib
 
-    device = jax.devices()[0]
     flags = os.environ.get("XLA_FLAGS", "")
     stamp = (_STORE_FORMAT, jax.__version__, jaxlib.__version__, device.platform, device.device_kind, flags)
-    stamp += (cpu_fingerprint(),)
+    stamp += (cpu_fingerprint(), device.id)
     digest = hashlib.sha256(repr(stamp).encode() + device.client.platform_version.encode())
     for package in ("hartmax", "solvax"):
         root = Path(importlib.import_module(package).__file__).parent
@@ -505,15 +510,14 @@ def _code_stamp() -> str:
 
 def _store_path(key, suffix: str) -> Path | None:
     directory = jax.config.jax_compilation_cache_dir
-    # A stored single-device executable cannot run inside a multi-device trace.
-    if not directory or jax.device_count() != 1 or cpu_fingerprint() is None:
+    if not directory or cpu_fingerprint() is None:
         return None
     try:
         blob = pickle.dumps(key, protocol=4)
     except (pickle.PicklingError, AttributeError, TypeError):
         return None
     flags = repr((jax.config.jax_enable_x64, jax.config.jax_default_matmul_precision))
-    digest = hashlib.sha256((_code_stamp() + flags).encode() + blob).hexdigest()
+    digest = hashlib.sha256((_code_stamp(_store_device()) + flags).encode() + blob).hexdigest()
     return Path(directory) / "hartmax_shapes" / f"{digest}.{suffix}"
 
 
@@ -549,7 +553,11 @@ class _StoredProgram:
         from jax.experimental.serialize_executable import deserialize_and_load
 
         self.keys, self.signature, self.skeleton = keys, signature, skeleton
-        self.call = deserialize_and_load(*pickle.loads(serialized))
+        # JAX defaults to every device on the backend, but the stored executable uses one.
+        device = _store_device()
+        self.call = deserialize_and_load(
+            *pickle.loads(serialized), backend=device.client, execution_devices=[device]
+        )
         self.path, self.broken = None, False
 
     def bind(self, problem, fallback):

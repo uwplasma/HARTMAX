@@ -120,8 +120,9 @@ first step it was 12.5 s with the compilation cache cold and 8 s warm (the table
   process of every job: `export HARTMAX_COMPILATION_CACHE=$SCRATCH/hartmax-cache`. Four processes writing the same
   programs to it at once left it readable, and the warm runs gave the same bits. A program is keyed by its shapes,
   including the members per device and the number of steps, so a short warm-up job of the same shape fills the
-  cache for the production run. HARTMAX's own `hartmax_shapes` directory in it is not bounded by the 2 GiB limit of
-  JAX's entries and grows with each HARTMAX or SOLVAX version; it may be deleted at any time.
+  cache for the production run. A single-device solve also reuses its cached shape programs when the process
+  sees several devices. HARTMAX's own `hartmax_shapes` directory in it is not bounded by the 2 GiB limit of JAX's
+  entries and grows with each HARTMAX or SOLVAX version; it may be deleted at any time.
 - **One process per node or one per card.** The same time to the answer within the noise: each process pays the
   start-up in parallel either way. One per node needs a quarter of the processes and no binding of cards to tasks.
 - **XLA flags.** `--xla_gpu_enable_triton_gemm=false` (`hartmax.configure(gpu_gemm=True)`) cut this compile from 4.0 to

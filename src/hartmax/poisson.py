@@ -317,7 +317,7 @@ def _probe(
         return jax.vmap(lambda data: apply(Field(data, offset, grid)).data)
 
     program = (key, line.shape, line.geometry, offset, tuple(map(tuple, positions)), "cpu")
-    with jax.default_device(jax.devices("cpu")[0]):
+    with jax.default_device(jax.local_devices(backend="cpu")[0]):
         # One program per stencil shape, the line's metric its arguments: a new mesh is not traced (2b.1).
         applied = grid_program(program, build, line, jax.ShapeDtypeStruct(units.shape, units.dtype))(units)
     return np.asarray(applied).reshape(len(positions), -1)[:, selection].T
