@@ -721,7 +721,7 @@ def solve_steady_state(
 
     # At rest the velocity terms vanish exactly, and so does the potential solve they feed.
     initial = residual(start) if velocity is not None else _rest_residual(problem, factorization, forcing)
-    scale = _norm(initial)
+    scale = _volume_norm(initial, problem)
 
     precond = _preconditioner(
         problem, factorization, viscous, host_scalar(problem, _pseudo_step, pseudo_step)
@@ -900,7 +900,7 @@ def _shared(key, problem: ChannelProblem, build, arguments):
 
 def _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing) -> SteadySolution:
     """Certify the root on the residual both routes share, then report its fields."""
-    final = _norm(residual(root))
+    final = _volume_norm(residual(root), problem)
     accepted = (
         jnp.isfinite(final) & jnp.isfinite(scale) & (final <= 10.0 * tolerance * jnp.maximum(scale, 1.0))
     )
@@ -967,6 +967,17 @@ def _dot(first: tuple[Field, Field, Field], second: tuple[Field, Field, Field]):
 
 def _norm(velocity: tuple[Field, Field, Field]):
     return jnp.sqrt(sum(jnp.sum(field.data**2) for field in velocity))
+
+
+def _volume_norm(velocity: tuple[Field, Field, Field], problem: ChannelProblem):
+    """The residual's norm in the face volumes, scaled to equal :func:`_norm` on a uniform mesh.
+
+    The plain norm counts a cell 5e-7 thick like one 1e-2 thick, so on graded meshes its
+    float64 floor (the residual's own rounding) reaches the certified 10 tol.
+    """
+    weights = _face_weights(problem)
+    total = sum(w.data.size for w in weights) / sum(jnp.sum(w.data) for w in weights)
+    return jnp.sqrt(total * sum(jnp.sum(w.data * f.data**2) for f, w in zip(velocity, weights, strict=True)))
 
 
 # Fully developed duct design at fixed field, materials and geometry: flow is linear in the drive, Q = G f.

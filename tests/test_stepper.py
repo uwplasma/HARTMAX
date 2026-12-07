@@ -247,6 +247,137 @@ def test_the_stepper_converges_in_time_on_the_shatrov_manufactured_flow(scheme, 
         assert float(jnp.max(runs[-1].divergence_residual)) < 1e-13
 
 
+def test_rk3_from_a_moving_start_is_second_order_in_velocity_and_first_in_pressure_and_potential():
+    """A 3-D solenoidal start between walls, central transport and an oblique field under the implicit shift, 8^3.
+
+    Self-convergence over 4 to 32 steps to ``t = 0.2``: the velocity falls at order 2.06, 2.03 (the Crank-Nicolson
+    limit; 3 with explicit viscosity); the returned pressure, the last stage's, and potential, of that stage's start,
+    at 0.98, 0.99 and 1.01, 1.00. A start that is not solenoidal costs the velocity one order.
+    """
+    grid = Grid(*(uniform_faces(8, -1.0, 1.0),) * 3)
+    problem = ChannelProblem(
+        grid,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        viscosity=0.05,
+        advection="central",
+        magnetic_field=(0.0, 0.6, 2.0),
+    )
+    p = np.pi
+    shape = (
+        lambda x, y, z: np.sin(p * y) * np.cos(p * z) + 0.6 * np.cos(p * x) * np.sin(p * z) + 0.4,
+        lambda x, y, z: 0.8 * np.sin(p * z) * np.cos(p * x) + 0.3 * np.sin(p * (x - y)),
+        lambda x, y, z: 0.7 * np.cos(p * x) * np.sin(p * y) - 0.5 * np.sin(p * (x + y)),
+    )
+    sampled = []
+    for c in range(3):
+        axes = [np.asarray(grid.faces[a] if a == c else grid.centers[a]) for a in range(3)]
+        x, y, z = np.meshgrid(*axes, indexing="ij")
+        sampled.append(Field(jnp.asarray(shape[c](x, y, z) * (1.0 - z**2)), velocity_offset(c), grid))
+    start = core3d.project(tuple(sampled), dataclasses.replace(problem, dt=0.1))[0]
+    runs = []
+    for steps in (4, 8, 16, 32):
+        stepped = dataclasses.replace(problem, dt=0.2 / steps)
+        runs.append(advance(stepped, steps, start, viscous=stepped.viscous_factorizations(RK3), scheme=RK3))
+
+    def orders(of):
+        pairs = zip(runs[:-1], runs[1:])
+        return _orders([max(float(jnp.max(jnp.abs(a - b))) for a, b in zip(of(c), of(f))) for c, f in pairs])
+
+    centred = lambda field: [field.data - jnp.mean(field.data)]  # noqa: E731
+    velocity = orders(lambda run: [v.data for v in run.velocity])
+    pressure, potential = (
+        orders(lambda run: centred(run.pressure)),
+        orders(lambda run: centred(run.potential)),
+    )
+    assert np.all((1.95 < velocity) & (velocity < 2.15)), velocity
+    assert np.all((0.9 < pressure) & (pressure < 1.1)) and np.all((0.9 < potential) & (potential < 1.1))
+
+
+def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
+    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``, and one at Ha 100 grows 14 times a step at 20 (32^3, #389);
+    a field along a 1-D channel's only axis still runs."""
+    faces = uniform_faces(4, -1.0, 1.0)
+    duct = ChannelProblem(
+        Grid(faces, faces, faces), (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=1.0
+    )
+    with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 25"):
+        advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    hartmann = dataclasses.replace(duct, magnetic_field=(0.0, 100.0, 0.0), dt=2e-3)
+    with pytest.raises(ValueError, match="got 20"):
+        advance(hartmann, 1, viscous=hartmann.viscous_factorizations(RK3), scheme=RK3)
+    advance(duct, 1, viscous=duct.viscous_factorizations(), scheme=EULER)
+    line = ChannelProblem(
+        Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), faces),
+        (PERIODIC_X, PERIODIC_X, WALL),
+        magnetic_field=(0.0, 0.0, 5.0),
+        forcing=(1.0, 0.0, 0.0),
+        dt=1.0,
+    )
+    assert np.all(advance(line, 2, viscous=line.viscous_factorizations(RK3), scheme=RK3).finite)
+
+
+def _stage_map_radius(scheme, product, field, wave, diffusion):
+    """The spectral radius of one step of ``scheme`` under the shift on a periodic Fourier mode (continuous symbols).
+
+    ``product`` is ``dt sigma |B|^2 / rho``, ``wave`` the unit wavevector and ``diffusion`` ``dt nu k^2``. The force
+    ``(P(u x B)) x B`` is explicit with the shift's diagonal returned to it; the shift and diffusion are implicit.
+    """
+    b = np.asarray(field, float) / np.linalg.norm(field)
+    k = np.asarray(wave, float) / np.linalg.norm(wave)
+    cross = np.array([[0.0, -b[2], b[1]], [b[2], 0.0, -b[0]], [-b[1], b[0], 0.0]])
+    shift = product * (1.0 - b**2)
+    explicit = product * cross @ (np.eye(3) - np.outer(k, k)) @ cross + np.diag(shift)
+    u, previous = np.eye(3), np.zeros((3, 3))
+    for a, c, w in zip(scheme.explicit, scheme.carried, scheme.implicit, strict=True):
+        h = 1.0 + w * (shift + diffusion)
+        rhs = u + a * explicit @ u + c * explicit @ previous - (a + c - w) * (shift + diffusion)[:, None] * u
+        x, pull = rhs / h[:, None], k / h
+        previous, u = u, x - np.outer(pull / (k @ pull), k @ x)
+    return float(np.max(np.abs(np.linalg.eigvals(u))))
+
+
+def test_the_shift_limits_are_where_the_stage_map_first_grows():
+    """An axis's limit is a balanced mode's (wave across the field, ``dt nu k^2 = 5.670``); the least over directions
+    lies 45 degrees between two axes, wave along the field, ``dt nu k^2 = 2.229``. The search over wavevector, diffusion
+    and direction is in the docs; here the two crossings, and the 17 degree field of the order test above, whose own
+    limit is an axis's (the balanced mode with ``u`` across the field's plane), though it is held at the oblique one."""
+    axis, oblique = core3d._SHIFT_LIMITS
+    s = np.sqrt(0.5)
+    for product, grows in ((axis, False), (6.74977, True)):
+        assert (_stage_map_radius(RK3, product, (0, 0, 1), (0.2219, 0.9751, 0), 5.6702) > 1.0) is grows
+    for product, grows in ((oblique, False), (4.8288, True)):
+        assert (_stage_map_radius(RK3, product, (s, s, 0), (s, s, 0), 2.229) > 1.0) is grows
+    tilted = (0.0, 0.6, 2.0)
+    wave = (0.0, 2.0, -0.6)
+    assert (
+        _stage_map_radius(RK3, axis, tilted, wave, 5.6702)
+        <= 1.0
+        < _stage_map_radius(RK3, 6.74977, tilted, wave, 5.6702)
+    )
+
+
+def test_rk3_under_the_implicit_shift_holds_an_oblique_field_at_the_least_limit_over_directions():
+    """The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``. A periodic 8^3 box with
+    ``B = 3 (0, sin 45, cos 45)`` and ``nu = 1e-4`` grew from round-off to 2e9 in 100 steps at
+    ``dt sigma |B|^2 / rho = 6``, which an axis's limit passed; it holds a 1e-12 disturbance for 1000 steps just
+    under 4.8287 (2.5e-14 at 4.83) and grows past it (0.28 at 4.9, 1e25 at 5)."""
+    grid = Grid(*(uniform_faces(8, 0.0, 1.0),) * 3)
+    s = 3.0 * np.sqrt(0.5)
+    box = ChannelProblem(grid, (PERIODIC_X,) * 3, viscosity=1e-4, magnetic_field=(0.0, s, s))
+    rng = np.random.default_rng(0)
+    start = tuple(
+        u.replace_data(jnp.asarray(1e-12 * rng.standard_normal(u.data.shape))) for u in zero_velocity(box)
+    )
+    start = core3d.project(start, box)[0]
+    for product in (4.83, 6.0):
+        refused = dataclasses.replace(box, dt=product / 9.0)
+        with pytest.raises(ValueError, match="under 4.8287 for an oblique or varying field"):
+            advance(refused, 1, start, viscous=refused.viscous_factorizations(RK3), scheme=RK3)
+    held = dataclasses.replace(box, dt=4.82 / 9.0)
+    run = advance(held, 1000, start, viscous=held.viscous_factorizations(RK3), scheme=RK3)
+    assert max(float(jnp.max(jnp.abs(u.data))) for u in run.velocity) < 1e-12
+
+
 @pytest.mark.parametrize(
     ("scheme", "low", "high"), [(RK3, 1.95, 2.05), (EULER, 1.0, 1.2)], ids=["rk3", "euler"]
 )

@@ -16,7 +16,9 @@ def test_portable_duct_tutorials_and_toml_first_run(tmp_path: Path):
 
     hartmann = json.loads(next((tmp_path / "artifacts").rglob("hartmann_summary.json")).read_text())
     hunt = json.loads(next((tmp_path / "artifacts").rglob("hunt_summary.json")).read_text())
-    assert hartmann["analytical_profile"]["l2_error"] < 0.05
+    # Hartmann flow between plates against its exact profile: L2 1.136e-2, Linf 1.679e-2 measured on 24 cells.
+    assert hartmann["analytical_profile"]["l2_error"] < 1.5e-2
+    assert hartmann["analytical_profile"]["linf_error"] < 2.2e-2
     design = hunt["design"]
     # The residual norm of the one CG solve, which is asked for a relative 1e-9.
     assert design["steady_residual"] < 1e-7
