@@ -1345,7 +1345,7 @@ def _build_thin_wall(
     factorization = fast_diagonal_thin_wall_poisson(
         grid, conditions, walls, precision=precision, layers=layers
     )
-    return dataclasses.replace(factorization, corrections=corrections)
+    return dataclasses.replace(factorization, corrections=max(corrections, factorization.corrections))
 
 
 @functools.lru_cache(maxsize=16)

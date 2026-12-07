@@ -69,6 +69,7 @@ from .ops import face_inner_product, momentum_advection, staggered_laplacian
 from .poisson import (
     FastDiagonalHelmholtz,
     FastDiagonalPoisson,
+    _box_corrections,
     assemble_staggered_axis_operator,
     fast_diagonal_helmholtz,
 )
@@ -803,6 +804,7 @@ def shape_key(problem: ChannelProblem) -> tuple:
         problem.precision,
         pattern,
         tuple(bool(c) for c in problem.wall_conductance),
+        all(problem.wall_conductance) and _box_corrections(problem.wall_conductance),  # box corrections
         tuple(pair and tuple(end and len(end[1]) for end in pair) for pair in problem.wall_layers),
         tuple(tuple(wall and wall.cells for wall in pair) for pair in problem.solid_walls),
         bool(problem.conductivity),
