@@ -231,6 +231,20 @@ Core references used by the implemented models and validation contracts include:
 - [Optimistix adjoint documentation](https://docs.kidger.site/optimistix/api/adjoints/)
   — the distinction between implicit derivatives of converged solves and
   checkpointed derivatives of finite solver iterations.
+- P. R. Spalart, R. D. Moser, and M. M. Rogers, “Spectral methods for the
+  Navier-Stokes equations with one infinite and two periodic directions,”
+  *Journal of Computational Physics* 96, 1991, 297–324,
+  [doi:10.1016/0021-9991(91)90238-G](https://doi.org/10.1016/0021-9991(91)90238-G). Gives the explicit weights of the RK3 stepper (`core3d.RK3`).
+- M. M. Rai and P. Moin, “Direct simulations of turbulent flow using
+  finite-difference schemes,” *Journal of Computational Physics* 96, 1991,
+  15–53,
+  [doi:10.1016/0021-9991(91)90264-L](https://doi.org/10.1016/0021-9991(91)90264-L). Gives the even Crank-Nicolson split of each RK3 stage for the implicit terms.
+- R. Verzicco and P. Orlandi, “A finite-difference scheme for three-dimensional
+  incompressible flows in cylindrical coordinates,” *Journal of Computational
+  Physics* 123, 1996, 402–414,
+  [doi:10.1006/jcph.1996.0033](https://doi.org/10.1006/jcph.1996.0033). Uses the
+  same RK3 with Crank-Nicolson viscous terms in a staggered finite-difference
+  solver.
 - D. Kochkov et al., “Machine learning–accelerated computational fluid
   dynamics,” *PNAS* 118, 2021,
   [doi:10.1073/pnas.2101784118](https://doi.org/10.1073/pnas.2101784118) —
@@ -317,10 +331,6 @@ Core references used by the implemented models and validation contracts include:
   Fluid Mechanics* 170, 1986, 139–168,
   [doi:10.1017/S0022112086000836](https://doi.org/10.1017/S0022112086000836) — the vortex lattice of the
   [Q2D anchors](../validation/q2d.md).
-- P. R. Spalart, R. D. Moser, and M. M. Rogers, “Spectral methods for the Navier–Stokes equations with one
-  infinite and two periodic directions,” *Journal of Computational Physics* 96, 1991, 297–324,
-  [doi:10.1016/0021-9991(91)90238-G](https://doi.org/10.1016/0021-9991(91)90238-G) — the low-storage IMEX
-  Runge–Kutta scheme of the RK3 step.
 - N. Vetcha, S. Smolentsev, and M. Abdou, “Theoretical study of mixed convection in poloidal flows of DCLL
   blanket,” *Fusion Science and Technology* 56, 2009, 851–855,
   [doi:10.13182/FST56-851](https://doi.org/10.13182/FST56-851), and O. Zikanov, Y. I. Listratov, and

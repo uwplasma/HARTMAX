@@ -38,6 +38,10 @@ the same object.
   `trajectory`), where it returned the non-finite run. Traced calls, and runs given `dt` or `cfl`, are unchanged;
   `hartmax.solve` rejects such a run as before. A fixed-step run's `Trajectory.finite`, all a traced call has, now
   covers the pressure and the potential as well as the velocity.
+- `hartmax.core3d.advance` with `RK3` under the implicit damping shift raises `ValueError` for a step whose
+  `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an axis,
+  4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step grew
+  without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
 
 ## Layer cells of `duct`, `fringe_duct` and `pipe` (after 2.0.1)
 

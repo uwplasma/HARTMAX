@@ -70,13 +70,15 @@ a stretched mesh; ``"limited"`` adds the van Leer blend that keeps the thin side
 layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
-*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, the low-storage
-IMEX scheme of Spalart, Moser and Rogers with Crank-Nicolson viscous and damping terms:
+*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
+scheme: the explicit weights of Spalart, Moser and Rogers and an even Crank-Nicolson split of
+each stage for the viscous and damping terms, as in Rai and Moin and Verzicco and Orlandi:
 each stage is the constrained stage above with the weights of its :class:`Tableau`, so
 the rest state and the divergence constraint hold at every stage. Forward Euler with
 central transport is unstable at every Courant number; the RK3 stage map is stable to
 ``sqrt 3`` (:func:`courant_step`). RK3 is third order for transport and second order
 for the implicit terms, which is what the manufactured and linear-growth tests measure.
+The pressure and potential a step returns are its last stage's, first order in time.
 
 Run the projection step as one compiled trajectory.
 
@@ -195,6 +197,9 @@ _ADVECTION = ("off", "central", "limited")
 
 class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
+
+    :data:`RK3` takes their explicit weights and ``implicit = (explicit + carried) / 2``, the even
+    Crank-Nicolson split of Rai and Moin (1991), not their uneven implicit pair.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -
     implicit) L(u_old) + implicit L(u_new))``: ``R`` is transport and the force that is not damping,
@@ -1045,6 +1050,7 @@ def step(
     tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
     on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
     ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
+    The pressure returned is the last stage's and the potential that of the last stage's start: first order in time.
     """
     return _step(velocity, problem, factorization, viscous, scheme, force, time, pressure)[:3]
 
@@ -1705,6 +1711,37 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     return half_cells, total
 
 
+# The dt sigma |B|^2 / rho at which RK3 under the implicit shift first grows: the stage map's least limit over every
+# wavevector and diffusion rate, for a field along an axis (6.749767, a balanced mode) and over every other direction
+# (the shift leaves the off-diagonal force explicit; least 45 degrees between two axes, 4.82871). Numerics: time.
+_SHIFT_LIMITS = (6.74976, 4.8287)
+
+
+def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
+    """Refuse RK3 under the implicit shift where a current can return, at ``dt sigma |B|^2 / rho`` past its limit.
+
+    The returning current's force is explicit and the shift Crank-Nicolson, so a balanced mode that also diffuses grows
+    past 6.7498 for a field along an axis. The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``, so a
+    field with two or more components, or one that varies, is held at the least limit over directions, 4.8287, at its
+    peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
+    """
+    field, damping = problem.magnetic_field, problem.magnetic_damping
+    if scheme != RK3 or damping != "implicit" or is_traced(dt, field, problem.conductivity, problem.density):
+        return
+    imposed = isinstance(field, ImposedField)
+    returns = imposed or any(
+        cells > 1 and np.cross(np.asarray(field, float), np.eye(3)[axis]).any()
+        for axis, cells in enumerate(problem.grid.shape)
+    )
+    limit = _SHIFT_LIMITS[int(imposed or np.count_nonzero(field) > 1)]
+    product = float(dt) * float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
+    if returns and product >= limit:
+        kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
+        raise ValueError(
+            f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
+        )
+
+
 def advance(
     problem: ChannelProblem,
     steps: int,
@@ -1761,6 +1798,7 @@ def advance(
     dt = problem.dt if dt is None and dynamic else dt
     if dt is not None and not is_traced(dt):
         problem._check_explicit_damping(dt)
+    _check_shifted_damping(problem, scheme, problem.dt if dt is None else dt)
     kept = force is None
     try:
         hash(problem)
