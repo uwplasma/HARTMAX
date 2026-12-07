@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -113,7 +114,10 @@ def test_loading_a_deck_applies_its_precision_before_the_problem_is_built(tmp_pa
         + f'\n[solver]\ndtype = "{dtype}"\n'
     )
     code = f"import jax; from hartmax.config import load; print(load({str(deck)!r}).problem is not None, jax.config.jax_enable_x64)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    env = {
+        k: v for k, v in os.environ.items() if k != "JAX_ENABLE_X64"
+    }  # CI sets it; the deck alone must decide
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env=env)
     assert out.stdout.split() == ["True", x64]
 
 
