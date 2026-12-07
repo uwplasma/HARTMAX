@@ -428,16 +428,37 @@ in float64 on one A100 per run.
   1.0–3.1), so the GCI is a guide, not a bound. The hot-wall and volume Nusselt numbers extrapolate to within
   $2\times10^{-5}$ of each other on every row. Within 0.16 % of Krasnov et al.'s values except at $c_w=1$, 0.83 %
   above, where the two references themselves differ by 0.65 %.
-- **An unexplained systematic difference from phi-PICT.** On its own 64³ mesh phi-PICT is 0.07 % above HARTMAX with
-  insulating walls (and 0.02 % at $c_w=0.01$), but 0.18, 0.26 and 0.24 % below it at $c_w$ = 0.1, 1 and 50;
-  extrapolated, HARTMAX is above phi-PICT by 0.12–0.17 % on those rows. The sign changes once the walls carry
-  current, which mesh spread does not explain. The two codes treat the wall differently where two walls meet
-  (here a thin sheet whose edges join two sheets in series and conduct nothing along themselves).
-- **The edges do not explain it.** Replacing the edge treatment by the plain Kronecker sum, the opposite extreme
-  in which every edge is a wire of conductance $c^2$, moves the steady Nu ($t=62.5$) by −0.95 % (16³) and −0.94 %
-  (32³) at $c_w=1$, but by only −0.04 % on both meshes at $c_w=50$. No edge model between the two can produce the
-  +0.24 % at $c_w=50$. HARTMAX's own offset from phi-PICT at $c_w=50$ falls with refinement, +0.48, +0.30, +0.24,
-  +0.20 % on 32³ to 96³, to +0.16 % extrapolated; no other candidate was tested.
+- **The offset from phi-PICT.** HARTMAX's own mesh error changes sign between $c_w=0.01$ and 0.1: Nu rises with
+  refinement at $c_w\le0.01$ and falls at $c_w\ge0.1$, and the 64³ values sit −0.10, −0.06, +0.06, +0.09 and
+  +0.08 % from the extrapolated ones at $c_w$ = 0, 0.01, 0.1, 1 and 50. That is why the 64³ comparison with phi-PICT
+  changes sign (−0.07, −0.02, +0.18, +0.26 and +0.24 %). With HARTMAX's mesh error removed, its extrapolated values
+  are above phi-PICT by +0.03, +0.04, +0.12, +0.17 and +0.16 %: one sign throughout, growing once the walls carry
+  current. Whether that is phi-PICT's own mesh error (Table 8 reports no mesh study) or a difference between the
+  two discretisations of the wall is open. HARTMAX's offset at $c_w=50$ falling with refinement (+0.48, +0.30,
+  +0.24, +0.20 % on 32³ to 96³) shows HARTMAX converging and says nothing about phi-PICT.
+- **The edges.** Replacing the edge treatment by the plain Kronecker sum, the opposite extreme in which every edge
+  is a wire of conductance $c^2$, moves the steady Nu ($t=62.5$) by −0.95 % (16³) and −0.94 % (32³) at $c_w=1$, and
+  by −0.04 % on both meshes at $c_w=50$. So the data rule the edge treatment out as the cause only at $c_w=50$,
+  where no edge model between the two extremes can move Nu by the +0.16 %; at $c_w=1$ a choice between them moves
+  Nu by more than the offset.
+- **Tested hypothesis: phi-PICT's sheet at the first cell centres.** In Becktepe et al.'s Appendix A.1–A.2 (Eqs. 9,
+  14, 15) Walker's condition couples the first fluid cell to its tangential neighbours with no wall unknown, which
+  puts the sheet at the first cell centres and leaves out the half cell between centre and wall. A scratch run
+  (not shipped) emulated that in HARTMAX by multiplying the half-cell link between the first cell and the sheet by
+  a factor $F$ (Nu moves by under $3\times10^{-6}$ between $F=10^3$ and $10^4$). Steady Nu at $t=62.5$ on one
+  A100, production operator ($F=1$) against $F=10^4$:
+
+  | | 16³ | 32³ | 48³ |
+  |---|---|---|---|
+  | $c_w=1$ | 1.561668 → 1.552061 (−0.61 %) | 1.545181 → 1.541104 (−0.26 %) | 1.542137 → 1.539561 (−0.17 %) |
+  | $c_w=50$ | 1.407380 → 1.398924 (−0.60 %) | 1.393705 → 1.390138 (−0.26 %) | 1.391215 → 1.388963 (−0.16 %) |
+
+  It lowers Nu, by the same amount at $c_w$ 1 and 50, does nothing at $c_w=0$ (there is no sheet), and shrinks as
+  the first cell does (order 1.13 from 32³ to 48³), so on phi-PICT's 64³ mesh it would be about −0.12 %. That has
+  the sign and the size of the offset (+0.17 and +0.16 % from the extrapolated values) and accounts for about half
+  of HARTMAX's 64³ offset (+0.26 and +0.24 %). The hypothesis is consistent with the data, not established: the
+  corner treatment phi-PICT describes (corrections accumulated additively, close to the Kronecker-sum extreme
+  above) and its unreported mesh error are not separated from it.
 - **Cost.** The step costs the same as with insulating walls (30.2, 29.3, 32.1 and 33.3 ms on 96³ against 30.1).
   Building the factorization adds the setup measured in
   [thin and resolved conducting walls](../physics/numerics/grid.md).

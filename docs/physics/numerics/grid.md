@@ -117,7 +117,9 @@ option of the polar factorization). It has no inner Krylov iteration and is symm
   to $4\times10^{-15}$ and $3\times10^{-11}$; equal ratios take none. Against the wall network assembled link by link
   the result agrees to $2.2\times10^{-13}$ or better for one ratio from 0.01 to 50 and for ratios (50, $10^{-3}$, 1)
   and (1, $10^{-6}$, 1). A ratio of $10^6$ makes the operator itself singular to working precision (condition number
-  $10^9$ to $10^{15}$ on a $6\times7\times8$ box). The solve converges at second order on cells, sheets and edges,
+  $2\times10^9$ at ($10^6$, 1, 1) and $2\times10^{15}$ at equal ratios on a $6\times7\times8$ box, growing as $c^2$
+  at equal ratios: $2\times10^{13}$ at $10^5$), so a closed box refuses ratios above $10^5$; a traced ratio is not
+  checked. The solve converges at second order on cells, sheets and edges,
   closes charge and the ohmic identity to round-off, and tends to the insulating box linearly in $c$ and to
   equipotential walls as $1/c$. Preconditioned CG on the same operator with the Kronecker sum as preconditioner took
   19 to 172 iterations for $c$ from 0.01 to 50 on $32^3$.
@@ -126,7 +128,7 @@ option of the polar factorization). It has no inner Krylov iteration and is symm
   `precision="mixed"` were wrong by orders of magnitude, so both are refused.
 - Derivatives in a wall ratio come from the assembled operator, $dx = A^{-1}(db - dA\,x)$, through
   `jax.lax.custom_linear_solve`: exact at every order, forward and reverse, on one, two or three walled axes (the
-  three modes of a second derivative agree to $6\times10^{-11}$). The eigenbases and the edge gain only solve with
+  three modes of a second derivative agree to $1.3\times10^{-12}$). The eigenbases and the edge gain only solve with
   $A$ and carry no derivative.
 - Setup builds the edge gain from one fast solve per edge node. Measured on one A100 (float64, tanh 2.5,
   compilation included): 10 s and 3.9 GiB at $96^3$, 8 s and 8.5 GiB at $128^3$, 15 s and 16.8 GiB at

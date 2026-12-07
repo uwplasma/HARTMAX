@@ -1219,7 +1219,9 @@ def test_thin_wall_second_derivatives_agree_in_every_mode_with_differences_of_th
     for c in (0.01, 50.0):
         modes = [hessian(c) for hessian in hessians]
         difference = (gradient(1.001 * c) - gradient(0.999 * c)) / (0.002 * c)
-        # Measured: modes within 6e-11 of each other, the differences within 2e-6 (their own truncation).
+        # Measured (2026-12-06): modes within 1.3e-12 of each other on JAX 0.7.2 and 0.12.1, x86-64 Linux and arm64
+        # macOS CPUs (8.9e-13 on an A100), the same on every rerun, so the gate has a margin of 75; the differences
+        # within 2e-6 (their own truncation).
         np.testing.assert_allclose(modes[1:], modes[0], rtol=1e-10)
         assert float(modes[0]) == pytest.approx(float(difference), rel=1e-5)
 
@@ -1243,6 +1245,27 @@ def test_a_closed_box_keeps_its_charge_operator_symmetric_and_solves_in_float64_
         factorization._solve_data(data.astype(jnp.float32))
     with pytest.raises(ValueError, match="float64"):
         dataclasses.replace(factorization, precision="mixed")._solve_data(data)
+
+
+def test_a_closed_box_refuses_ratios_above_1e5_and_keys_its_defect_correction():
+    """Above 1e5 the box's operator is singular to working precision (condition number 2e13 at 1e5 and 2e15 at 1e6
+    on 6x7x8, as c^2); a traced ratio is the caller's. Unequal ratios take a defect correction, and their own key."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.steady import shape_key
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.5) for n in (3, 4, 5)])
+    for ratios in ((1e6,) * 3, (1e6, 1.0, 1.0)):
+        with pytest.raises(ValueError, match="up to 1e5"):
+            fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, ratios)
+    volumes, source = grid.cell_volumes(), np.random.default_rng(3).normal(size=grid.shape)
+    source = Field(jnp.asarray(source - np.sum(volumes * source) / np.sum(volumes)), (CENTER,) * 3, grid)
+    solve = lambda c: fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, (c, c, c)).solve(source).data  # noqa: E731
+    np.testing.assert_allclose(
+        jax.jit(solve)(50.0), solve(50.0), rtol=0.0, atol=1e-12 * np.max(np.abs(solve(50.0)))
+    )
+    equal, other, unequal = (_box(c) for c in (1.0, 2.0, (1.0, 2.0, 1.0)))
+    assert [box.potential_factorization().corrections for box in (equal, unequal)] == [0, 1]
+    assert shape_key(equal) == shape_key(other) != shape_key(unequal)
 
 
 @pytest.mark.parametrize("cells", [(2, 2, 2), (2, 3, 5), (3, 2, 4), (5, 4, 3), (3, 5, 2), (7, 3, 3)])
@@ -1872,17 +1895,20 @@ def test_benard_convection_sets_in_at_the_critical_rayleigh_number():
     )
 
 
-def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("walls", "name", "header"), [((), "box_100_8", "Ha 100, c_w 0: phi-PICT 3.241"),
+                                                       (("1",), "box_100_cw1_8", "Ha 100, c_w 1: phi-PICT 1.537")])  # fmt: skip
+def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch, capsys, walls, name, header):
     """``validation/magnetoconvection_box.py`` (plan H5.5) through its command line: the 8^3 cube at Ha 100 for
-    one chunk (a wall limit of 0 s stops it there), a finite record, and the table over that record (whose mean
-    from ``t = 50`` is empty this early)."""
+    one chunk (a wall limit of 0 s stops it there), insulating and with thin walls of ratio 1 on all six faces, a
+    finite record, and the table over that record (whose mean from ``t = 50`` is empty this early)."""
     from validation import magnetoconvection_box as box
 
-    monkeypatch.setattr("sys.argv", ["box", "8", "100", str(tmp_path), "0.4", "0"])
+    monkeypatch.setattr("sys.argv", ["box", "8", "100", str(tmp_path), "0.4", "0", *walls])
     box.main()
-    path = tmp_path / "box_100_8_cfl0.4.json"
+    path = tmp_path / f"{name}_cfl0.4.json"
     record = json.loads(path.read_text())
     assert record["steps"] > 0 and record["nonfinite_steps"] == 0 and record["time"] > 0.0
+    assert record["conductance"] == float(*walls or ("0",))
     assert all(np.isfinite(value) for value in record["nusselt"].values())
     nusselt, last = record["nusselt"], record["history"][-1]
     # conduction is Nu = 1 and convection only adds to it; the wall fluxes balance (the heat has nowhere else to
@@ -1892,7 +1918,7 @@ def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch,
     assert np.isfinite(box.observed(record, start=0.0)).all()
     with pytest.warns(RuntimeWarning):
         box.table([str(path)])
-    assert "Ha 100: phi-PICT 3.241" in capsys.readouterr().out
+    assert header in capsys.readouterr().out
 
 
 def test_the_magnetoconvection_box_script_aborts_when_every_step_of_a_block_is_rejected(

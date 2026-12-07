@@ -1230,11 +1230,16 @@ def fast_diagonal_thin_wall_poisson(
     if len(conducting) == 3:
         if min(grid.shape) < 2:
             raise ValueError("a box walled on all three axes needs two cells or more along each")
+        # Condition number 2e13 at 1e5 and 2e15 at 1e6 on 6x7x8 (equal ratios, as c^2), where a solve stops
+        # returning its own right-hand side (round trip 8e-4, then 5e-2); a traced ratio is the caller's.
+        if not is_traced(conductance) and max(conductance) > _BOX_RATIO_MAX:
+            raise ValueError(
+                "a box walled on all three axes takes ratios up to 1e5, above which its operator is singular"
+            )
         # The edge gain's capacitance loses digits between unequal ratios (2e-6 at 1e3, 1e-3, 1 on 16^3): one
         # float64 defect correction restores them (3e-11); equal ratios need none.
-        unequal = is_traced(conductance) or len({float(value) for value in conductance}) > 1
         factorization = replace(
-            factorization, corner_gain=_edge_gain(factorization), corrections=int(unequal)
+            factorization, corner_gain=_edge_gain(factorization), corrections=_box_corrections(conductance)
         )
     if len(resolved) == 2:
         if is_traced(layers):
@@ -1243,6 +1248,14 @@ def fast_diagonal_thin_wall_poisson(
             )
         factorization = replace(factorization, corner_fix=_corner_fix(factorization, grid, resolved, layers))
     return factorization
+
+
+_BOX_RATIO_MAX = 1e5
+
+
+def _box_corrections(conductance) -> int:
+    """Float64 defect corrections of a box walled on all three axes: one at unequal or traced ratios."""
+    return int(is_traced(conductance) or len({float(value) for value in conductance}) > 1)
 
 
 def _corner_fix(factorization: FastDiagonalThinWallPoisson, grid: Grid, axes: list[int], layers) -> tuple:
