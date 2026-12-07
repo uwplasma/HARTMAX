@@ -64,10 +64,11 @@ cost 23 µs per call for the sweep's `run` above on a laptop CPU.
   `hartmax.solve` with `NotImplementedError` or `TypeError`: the drive of a run in time, the field strength of a
   heated run, a pipe or an open duct, and a wall's numbers outside a steady periodic duct. Run those in a loop, or one
   process per case.
-- **An explicit Lorentz force.** `Solver(magnetic_damping="explicit")` needs `dt sigma B^2 / rho` under 2. A concrete
-  strength is checked at its value and raises, under `jax.grad` too; a mapped one cannot raise, so a member past the
-  bound takes no step and returns NaN fields with `finite` false at every step, while the others run. Its statistics
-  sums stay zero (the statistics it reports are NaN, over no time) and its gradient is 0, not NaN.
+- **Magnetic damping.** `Solver(magnetic_damping="explicit")` needs `dt sigma B^2 / rho` under 2. For RK3 with the
+  implicit shift, [the limit depends on the field direction](../physics/numerics/time.md). A concrete strength past
+  its limit raises, including under `jax.grad` when the primal is available. A mapped member past its limit takes no
+  step and returns NaN fields with `finite` false at every step. Its statistics sums and gradient stay zero, and
+  the other members run normally.
 - **Devices.** `devices=None` takes every local device, `devices=n` the first `n` (more than the process has raises),
   and a list those devices or their local indices (`[0, 1]`). Members already on other devices, such as an earlier
   ensemble's output or part of it, are moved onto these. A member count that does not divide them is padded with

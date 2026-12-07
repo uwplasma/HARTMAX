@@ -1076,22 +1076,35 @@ def test_forward_mode_through_an_ensemble_meets_reverse_mode():
     assert np.allclose(forward, reverse, rtol=1e-10, atol=0)
 
 
-def test_an_explicit_lorentz_force_is_checked_at_each_member_s_field():
-    """The bound ``dt sigma B^2 / rho < 2`` (14.14 at dt 0.01) is the member's, under Euler and RK3 without transport:
-    a concrete strength, or one under ``jax.grad``, is checked at its value and raises; a mapped one cannot raise, so
-    a member past it returns NaN and non-finite while one just inside it is the direct run."""
-    for method in ("euler", "rk3"):
-        explicit = dataclasses.replace(_RUN, method=method, magnetic_damping="explicit")
-        run = lambda p: hartmax.solve(p.replace(advection="off"), explicit)  # noqa: E731,B023
-        energy = lambda b: jnp.sum(run(_channel(b)).velocity[0].data ** 2)  # noqa: E731,B023
-        for call in (energy, jax.grad(energy)):
-            with pytest.raises(ValueError, match="explicit Lorentz force"):
-                call(14.2)
-        both = lambda p: (lambda r: (r.velocity[0].data, r.history["finite"]))(run(p))  # noqa: E731,B023
-        (velocity, finite) = hartmax.ensemble(both, [_channel(jnp.asarray(b)) for b in (14.1, 14.2)])
-        assert np.asarray(finite[0]).all() and not np.asarray(finite[1]).any()
-        assert _worst(velocity[0], run(_channel(14.1)).velocity[0].data) < 1e-14
-        assert np.isnan(np.asarray(velocity[1])).all()
+@pytest.mark.parametrize(
+    ("method", "damping", "inside", "outside", "message"),
+    [
+        ("euler", "explicit", 14.1, 14.2, "explicit Lorentz force"),
+        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force"),
+        ("rk3", "implicit", 25.9, 26.0, "implicit damping shift"),
+    ],
+)
+def test_magnetic_damping_is_checked_at_each_member_s_field(method, damping, inside, outside, message):
+    """A strength with a host value raises past the bound. A mapped member past it returns NaN and non-finite."""
+    solver = dataclasses.replace(_RUN, method=method, magnetic_damping=damping)
+
+    def run(problem):
+        return hartmax.solve(problem.replace(advection="off"), solver)
+
+    def energy(strength):
+        return jnp.sum(run(_channel(strength)).velocity[0].data ** 2)
+
+    def fields(problem):
+        result = run(problem)
+        return result.velocity[0].data, result.history["finite"]
+
+    for call in (energy, jax.grad(energy)):
+        with pytest.raises(ValueError, match=message):
+            call(outside)
+    velocity, finite = hartmax.ensemble(fields, [_channel(jnp.asarray(b)) for b in (inside, outside)])
+    assert np.asarray(finite[0]).all() and not np.asarray(finite[1]).any()
+    assert _worst(velocity[0], run(_channel(inside)).velocity[0].data) < 1e-14
+    assert np.isnan(np.asarray(velocity[1])).all()
 
 
 def test_an_ensemble_over_four_devices_is_the_one_device_ensemble(tmp_path):

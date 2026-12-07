@@ -650,3 +650,22 @@ def test_gpu_gemm_adds_its_xla_flag_once_and_keeps_the_users(monkeypatch: pytest
     monkeypatch.setenv("XLA_FLAGS", "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false")
     hartmax.configure(gpu_gemm=True)
     assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false"
+
+
+def test_every_cited_doi_and_arxiv_number_is_in_the_bibliography():
+    """A DOI or arXiv number in the docs, tests, validation, source, examples or scripts has an entry there."""
+    root = Path(__file__).resolve().parents[1]
+    bibliography = (root / "docs/reference/bibliography.md").read_text(encoding="utf-8").lower()
+    cited = re.compile(
+        r"\b10\.\d{4,9}/[^\s)\"'\]`,;<>]+|(?<=arxiv:)\d{4}\.\d{4,5}|(?<=arxiv\.org/abs/)\d{4}\.\d{4,5}"
+    )
+    tree = ["git", "ls-files", "docs", "tests", "validation", "src", "examples", "scripts"]
+    listing = subprocess.run(tree, cwd=root, capture_output=True, check=True, text=True).stdout.split()
+    missing = {
+        f"{name}: {match.group(0).rstrip('.')}"
+        for name in listing
+        if name.endswith((".md", ".py", ".toml", ".json")) and name != "docs/reference/bibliography.md"
+        for match in cited.finditer((root / name).read_text(encoding="utf-8").replace("arXiv", "arxiv"))
+        if match.group(0).rstrip(".").lower() not in bibliography
+    }
+    assert not missing, "\n".join(sorted(missing))
