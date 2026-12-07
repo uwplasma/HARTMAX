@@ -107,13 +107,13 @@ peak taken from `memory_stats()` and the 256³ value quoted):
 The values at 192³ and 256³ agree within 8 %. At 128³ they are up to 50 % higher, because fixed buffers weigh more, so
 use the table from about 128³ up. A cube of `n³` cells needs about `n³` times the bytes per cell; leave 10 % of the
 card for the compiler and for what the host copies back. The largest cube that fits, rounded down to a multiple of 10
-(ADR 0014 quotes 512³ in float64 and 768³ in float32 for a 40 GB card, which is the fit with no margin):
+(ADR 0014 quotes 512³ in float64, which fits, and 768³ in float32, which needs 97 % of a 40 GiB card and leaves no margin). Card sizes are in GiB (2³⁰ bytes):
 
 | Card | `euler` float64 | `euler` float32 | `rk3` float64 | `rk3` float32 |
 |---|---|---|---|---|
-| 16 GB | 430³ | 550³ | 370³ | 490³ |
-| 24 GB | 490³ | 630³ | 430³ | 560³ |
-| 40 GB | 580³ | 740³ | 510³ | 670³ |
+| 16 GiB | 430³ | 550³ | 370³ | 490³ |
+| 24 GiB | 490³ | 630³ | 430³ | 560³ |
+| 40 GiB | 580³ | 740³ | 510³ | 670³ |
 
 Wall layers, a heated run, an `Output` with statistics and a derivative through the run add arrays and are not in
 these numbers: measure a short run of the real problem with `jax.devices()[0].memory_stats()["peak_bytes_in_use"]`
