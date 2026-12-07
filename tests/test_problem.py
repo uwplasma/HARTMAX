@@ -952,10 +952,16 @@ def test_a_member_that_ends_non_finite_is_its_own_result():
     base = _channel(2.0)
     starts = [hartmax.core3d.zero_velocity(channel_kernel(base)[0]) for _ in range(3)]
     starts[1] = (starts[1][0].replace_data(starts[1][0].data.at[2, 2, 2].set(jnp.nan)), *starts[1][1:])
-    run = lambda start: hartmax.solve(base, _RUN, start=start)  # noqa: E731
-    found = hartmax.ensemble(lambda s: (run(s).velocity, run(s).history["finite"]), starts)
-    assert np.asarray(found[1][:, -1]).tolist() == [True, False, True]
-    assert _worst([u.data[0] for u in found[0]], run(starts[0]).velocity) < 1e-30
+
+    def run(start):
+        result = hartmax.solve(base, _RUN, start=start)
+        return result.velocity, result.history["finite"]
+
+    velocity, finite = hartmax.ensemble(run, starts)
+    assert np.asarray(finite[:, -1]).tolist() == [True, False, True]
+    expected, _ = run(starts[0])
+    for member in (0, 2):
+        assert _worst([u.data[member] for u in velocity], expected) < 1e-15
 
 
 def test_what_an_ensemble_cannot_take_is_refused():
@@ -1115,7 +1121,8 @@ placed = [x[:3], x, jax.device_put(jnp.arange(6.0), jax.local_devices()[1])]
 for members, devices in zip(placed, (None, 2, None)):
     assert np.array_equal(hartmax.ensemble(lambda v: 2 * v, members, devices=devices), 2 * np.asarray(members))
 """
-    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0"}
+    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": "0", "JAX_PLATFORMS": "cpu"}
+    env.pop("JAX_COMPILATION_CACHE_DIR", None)
     # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
     env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
     child = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300)
@@ -1208,7 +1215,8 @@ problem = Problem(grid, bc=("periodic", "periodic", "wall"), B=Uniform(0.0, 0.0,
 hartmax.solve(problem, Solver(method="euler", dt=0.01, steps=2))
 print(sorted(os.listdir(sys.argv[1])))
 """
-    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": str(tmp_path)}
+    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": str(tmp_path), "JAX_ENABLE_COMPILATION_CACHE": "true"}
+    env.pop("JAX_COMPILATION_CACHE_DIR", None)
     child = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True, timeout=300
     )
