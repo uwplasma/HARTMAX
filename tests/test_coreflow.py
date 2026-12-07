@@ -225,7 +225,8 @@ def test_conductances_that_vary_along_the_duct_keep_the_operator_symmetric_and_t
 # and its locally fully developed drop (the 2-D sections, 0.37066).
 _CORE_3D_EXCESS = (0.042087, 0.042063)
 _CORE_3D_FULLY_DEVELOPED = 0.37066
-# k of the side layers at c 0.1 from side_layer_coefficient (#204, 48-64 cells).
+# k of the side layers at c 0.1 from side_layer_coefficient (#204): 6 layer cells on 32, 48, 64, 96, 128, 192 and
+# 192 cells, the sections of #204's 3-D meshes. Not mesh-converged above Ha 3200 (plan H3.2a).
 _K_TABLE = (
     (100.0, 400.0, 800.0, 1600.0, 3200.0, 1e4, 2e4),
     (2.585, 1.397, 1.242, 1.138, 1.041, 0.832, 0.636),
@@ -263,8 +264,9 @@ def test_the_layer_corrected_model_matches_the_3d_core_at_c_01_and_ha_2e4():
 
 @pytest.mark.physics
 def test_the_side_layer_coefficient_comes_from_the_fully_developed_core():
-    """#204 measured k = 1.397 at c 0.1, Ha 400 on 48 cells."""
+    """#204 measured k = 1.397 at c 0.1, Ha 400 on 48 cells, and 1.242 at Ha 800 on 64 cells with 6 layer cells."""
     k = side_layer_coefficient(0.1, 400.0, cells=48)
     assert k == pytest.approx(1.397, rel=0.01)
+    assert side_layer_coefficient(0.1, 800.0, cells=64, cells_in_layer=6) == pytest.approx(1.242, abs=5e-4)
     c_t, c_s = layer_conductances(0.1, 0.1, 400.0, 1.0, k)
     assert float(c_t) == pytest.approx(0.1025) and float(c_s) == pytest.approx(0.1 + k / 20.0)

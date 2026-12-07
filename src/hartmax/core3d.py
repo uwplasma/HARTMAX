@@ -935,7 +935,7 @@ def duct_problem(
     wall_conductance: float = 0.0,
     forcing: float = 1.0,
     advection: str = "off",
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
 ) -> ChannelProblem:
     """The :class:`ChannelProblem` of the preset :func:`hartmax.duct`: a square insulating or Hunt duct.
 
