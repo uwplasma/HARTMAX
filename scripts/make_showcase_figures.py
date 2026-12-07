@@ -1175,8 +1175,10 @@ def benchmark_scaling() -> None:
             key = (entry["case"], environment["platform"].upper(), mode)
             series.setdefault(key, {})[entry["cells"]] = (median, low, high)
 
-    fig, grid = plt.subplots(2, 3, figsize=(14.0, 9.2), constrained_layout=True)
+    fig, grid = plt.subplots(2, 3, figsize=(14.0, 9.6), layout="constrained")
+    fig.suptitle("HARTMAX  |  Device performance", fontsize=17)
     axes = grid[0]
+    legend = {"frameon": False, "fontsize": 8, "loc": "upper center", "bbox_to_anchor": (0.5, -0.18)}
     styles = {"fp64": "-", "fp32": "--", "mixed": ":"}
     colors = {"CPU": "tab:blue", "GPU": "tab:red"}
     for index, case in enumerate(("core3d_advance", "q2d_evolve")):
@@ -1200,7 +1202,7 @@ def benchmark_scaling() -> None:
         axes[index].set_yscale("log")
         axes[index].set_xlabel("cells")
         axes[index].set_ylabel("seconds per step (median, 95 % CI)")
-        axes[index].legend(frameon=False, fontsize=8)
+        axes[index].legend(**legend, ncol=2)
     axes[0].set_title("Staggered 3-D core", fontsize=11)
     axes[1].set_title("Quasi-2D evolution", fontsize=11)
 
@@ -1238,48 +1240,61 @@ def benchmark_scaling() -> None:
         )
     plain = matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}x")
     axes[2].yaxis.set_major_formatter(plain)
-    axes[2].yaxis.set_minor_formatter(plain)
-    axes[2].tick_params(axis="y", which="minor", labelsize=7)
+    axes[2].set_yticks([5, 10, 20, 50, 100, 200])
+    axes[2].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     axes[2].set_xlabel("cells")
     axes[2].set_ylabel("GPU speed-up over CPU")
     axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
     axes[2].set_ylim(top=axes[2].get_ylim()[1] * 2.0)
-    axes[2].legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
-    # Each report is a separate hardware configuration and has its own one-device baseline.
+    axes[2].legend(**legend, ncol=2)
+    # Older reports timed replicated FFTs on smaller grids. Use only slab-FFT runs for these panels.
     reports = sorted((RESULTS / "scaling").glob("*.json"))
-    for index, path in enumerate(reports):
-        report = json.loads(path.read_text(encoding="utf-8"))
-        label = report["machine"]
-        style = {"color": f"C{index}", "marker": "o", "ms": 4}
+    slab_runs = [json.loads(path.read_text(encoding="utf-8")) for path in reports]
+    slab_runs = [report for report in slab_runs if report.get("fft") == "slab"]
+
+    def weak_key(report, row):
+        # Match the accelerator model and per-device workload even across process counts.
+        return (
+            report["machine"] if report["platform"] == "cpu" else report["device_kind"],
+            report["jax"],
+            report["x64"],
+            report["steps"],
+            row["shape"][0] // row["devices"],
+            row["shape"][1],
+        )
+
+    baselines = {
+        weak_key(report, row): row["warm_s"]
+        for report in slab_runs
+        for row in report["weak"]
+        if row["devices"] == 1
+    }
+    for index, report in enumerate(slab_runs):
+        label = f"{report['machine']}, {report['steps']} steps"
+        style = {"color": f"C{index}", "marker": "o", "ms": 5}
         for kind in ("strong", "weak"):
             rows = sorted(report[kind], key=lambda row: row["devices"])
             if not rows:
                 continue
             counts = [row["devices"] for row in rows]
-            cold = [row["cold_s"] for row in rows]
-            cold_style = {**style, "markerfacecolor": "none"}
             warm = np.array([row["warm_s"] for row in rows])
-            if kind == "strong":
-                shape = "×".join(str(n) for n in rows[0]["shape"])
-                grid[1][0].loglog(counts, warm, "-", label=f"{label}, {shape}", **style)
-                grid[1][0].loglog(counts, cold, ":", **cold_style)
-            else:
-                if counts[0] == 1 and len(counts) > 1:
-                    grid[1][1].semilogx(counts, warm[0] / warm, "-", label=label, **style)
-                grid[1][2].loglog(counts, cold, ":", **cold_style)
-                grid[1][2].loglog(counts, warm, "-", label=label, **style)
+            cold = [row["cold_s"] for row in rows]
+            axis = grid[1][0 if kind == "strong" else 2]
+            axis.loglog(counts, warm, "-", label=label, **style)
+            axis.loglog(counts, cold, ":", markerfacecolor="white", **style)
+            if kind == "weak" and (baseline := baselines.get(weak_key(report, rows[0]))) is not None:
+                grid[1][1].semilogx(counts, baseline / warm, "-", label=label, **style)
     grid[1][0].set(xlabel="devices", ylabel="seconds per solve", title="Strong scaling, fixed grid")
-    grid[1][1].set(
-        xlabel="devices", ylabel="warm efficiency T(1) / T(N)", title="Weak scaling, fixed cells per device"
-    )
-    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling time")
+    grid[1][1].set(xlabel="devices", ylabel="warm T(1) / T(N)", title="Weak scaling efficiency")
+    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling, fixed slab")
+    grid[1][1].axhline(1.0, color="0.6", linestyle=":", linewidth=1)
     grid[1][1].set_ylim(bottom=0)
     for axis in grid[1]:
-        axis.legend(frameon=False, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
+        axis.legend(**legend)
         axis.set_xticks([1, 2, 4, 8])
         axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
         axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
-    _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
+    _save_webp(fig, STATIC / "device_scaling.webp", dpi=100, palette=True)
 
 
 def _write_record(path: Path, record: dict) -> None:

@@ -35,7 +35,7 @@ python -c "import jax; print(jax.devices())"
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
 installed, and otherwise the CPU with XLA's own threads. The quasi-2D solve also runs over several
-devices; see [Several devices and nodes](#several-devices-and-nodes). The 3-D duct solves run on one device.
+devices; see {ref}`Several devices and nodes <several-devices-and-nodes>`. The 3-D duct solves run on one device.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |
@@ -84,15 +84,17 @@ HARTMAX sets no XLA flag on its own. `hartmax.configure(gpu_gemm=True)` adds
 makes a warm solve about 10 % slower. Call it before the first array is made. A value you set yourself takes
 precedence.
 
+(several-devices-and-nodes)=
 ## Several devices and nodes
 
-The quasi-2D solve (`hartmax.q2d`) can shard its state along `x` over the devices JAX sees, and prints the route
-once, flushed: `hartmax q2d 4096x4096: 1 of 4 gpu devices, 1 process(es); HARTMAX_DEVICES=N or all uses more`.
-`HARTMAX_DEVICES=N` uses the first `N` devices (`nx` must divide by `N`) and `all` uses every device; the default is
-one device. Sharded results agree with the single-device results to round-off. In the measured cases, XLA gathers the
-state for each FFT and runs the transform on every device. This slows the solve and each device still needs memory
-for the full FFT. The staggered 3-D core runs on one device. Run independent cases on other devices as separate processes
-(`CUDA_VISIBLE_DEVICES=1 python case.py`).
+The quasi-2D solve prints its device count and shards vorticity along `x`.
+Set `HARTMAX_DEVICES=N` to use the first `N` devices, or `all` to use every device.
+On one process, leaving the setting unset preserves the input placement, which defaults to one device.
+The number of rows `nx` must be a multiple of `N`.
+With several devices, each device transforms its local rows along `y`. An all-to-all exchange gives
+each device complete columns for the transform along `x`. Each device holds roughly `1/N` of
+the field during the transform. Padding, FFT workspaces and saved output frames also consume memory.
+The staggered 3-D core runs on one device.
 
 - Several CPU devices: `XLA_FLAGS=--xla_force_host_platform_device_count=4 HARTMAX_DEVICES=4 python case.py`.
 - Several GPUs on one node: `HARTMAX_DEVICES=all python case.py`.
@@ -104,4 +106,24 @@ for the full FFT. The staggered 3-D core runs on one device. Run independent cas
   does not hold every shard. Gather first with `jax.experimental.multihost_utils.process_allgather(result.vorticity)`
   and write files from process 0 (`jax.process_index() == 0`).
 
-`scripts/scaling_benchmark.py` times cold (compile included) and warm solves for strong and weak scaling and writes JSON.
+To measure strong scaling, keep the grid fixed as the device count increases. For weak scaling,
+keep the number of rows **per device** fixed. From the repository root, run the CPU benchmark with
+
+```sh
+XLA_FLAGS=--xla_force_host_platform_device_count=8 \
+  SCALING_SIDE=4096 SCALING_WEAK_ROWS=2048 python scripts/scaling_benchmark.py
+```
+
+On A100 GPUs, use `SCALING_SIDE=16384 SCALING_WEAK_ROWS=8192`. This gives a fixed
+16,384 × 16,384 strong-scaling grid and an 8,192 × 16,384 slab per device for weak scaling.
+One float64 field on the strong grid occupies 2 GiB. Allow space for the integrator's intermediate
+fields and Fourier workspaces. For a grid too large to stage on one GPU, construct the initial
+field directly on its devices. The benchmark uses `jax.make_array_from_callback` to evaluate only
+the rows each device owns. The JSON records the first solve including compilation and the warm
+times used to compare device counts.
+
+At 16,384², ten float64 steps took 5.27 s on one 80 GB A100, 5.67 s on two,
+and 2.33 s on four GPUs within one node. Four devices gave a 2.26× warm speedup.
+On the 4,096² CPU grid, ten steps took 16.44 s with one logical device on a Xeon W-2295
+and 12.11 s with eight (1.36×). The logical devices share host cores and memory.
+See the [scaling figure](../physics/numerics/solvers.md) for weak scaling and the two-node GPU run.

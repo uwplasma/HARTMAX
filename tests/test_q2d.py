@@ -91,18 +91,22 @@ for dtype in (np.float32, np.float64):
     # A Taylor-Green mode has zero nonlinear advection: d(mean(w²))/d(friction)=-2*t*mean(w²).
     np.testing.assert_allclose(actual[1], -.08*actual[0], rtol=100*np.finfo(dtype).eps)
 """
-    subprocess.run(
+    done = subprocess.run(
         [sys.executable, "-c", code],
-        check=True,
+        capture_output=True,
+        text=True,
         timeout=90,
         env={
-            **os.environ,
+            **{key: value for key, value in os.environ.items() if key != "HARTMAX_DEVICES"},
             "JAX_PLATFORMS": "cpu",
             "JAX_ENABLE_X64": "true",
             "XLA_FLAGS": f"--xla_force_host_platform_device_count={devices}",
             "JAX_NUM_CPU_DEVICES": str(devices),
         },
     )
+    assert done.returncode == 0, done.stderr
+    assert f"1 of {devices} cpu devices" in done.stdout
+    assert f"{devices} of {devices} cpu devices" in done.stdout
 
 
 @pytest.mark.physics
@@ -453,26 +457,70 @@ def test_q2d_device_route_matches_single_device_and_shards_the_state():
     # Several modes make J(psi, omega) nonzero, so the sharded solve must reproduce the nonlinear term too.
     code = """
 import os, numpy as np, jax, jax.numpy as jnp
-from dataclasses import replace
-from hartmax.q2d import Q2DProblem, solve_q2d, spread
+from dataclasses import asdict, replace
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+from hartmax.q2d import Q2DProblem, _slab_transforms, evolve_q2d, solve_q2d, spread
 x = 2 * np.pi * np.arange(16) / 16
-X, Y = np.meshgrid(x, x, indexing="ij")
+y = 2 * np.pi * np.arange(17) / 17
+X, Y = np.meshgrid(x, y, indexing="ij")
 field = np.sin(X) * np.sin(Y) + 0.5 * np.cos(2 * X + Y) + 0.3 * np.sin(3 * Y)
-problem = Q2DProblem(jnp.asarray(field), viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=10)
-results = {}
-for count in ("1", "4", "all"):
-    os.environ["HARTMAX_DEVICES"] = count
-    results[count] = solve_q2d(problem)
-reference = np.asarray(results["1"].vorticity)
-assert np.abs(reference - field).max() > 1e-2  # the field evolved, and not only by decay
-for count in ("4", "all"):
-    np.testing.assert_allclose(np.asarray(results[count].vorticity), reference, rtol=0, atol=1e-12)
-    assert len(results[count].spectrum.addressable_shards) == 4
-assert len(results["1"].spectrum.addressable_shards) == 1
+forcing = 0.03 * np.cos(2 * X - Y)
+problem = Q2DProblem(
+    field, forcing=forcing, viscosity=0.02, hartmann_friction=0.1, dt=0.01, steps=5, history_stride=2,
+)
+reference = solve_q2d(problem)
+assert reference.status == "completed"
+x_field = np.asarray(reference.vorticity)
+assert np.max(np.abs(x_field - field)) > 1e-2
+for count in (2, 4, 8):
+    os.environ["HARTMAX_DEVICES"] = str(count)
+    sharded = solve_q2d(problem)
+    assert sharded.status == reference.status
+    for name in ("vorticity", "spectrum", "velocity_x", "velocity_y", "vorticity_history"):
+        np.testing.assert_allclose(getattr(sharded, name), getattr(reference, name), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(list(asdict(sharded.diagnostics).values()),
+                               list(asdict(reference.diagnostics).values()), rtol=0, atol=1e-12)
+    assert sharded.spectrum.shape == (16, 9)
+    assert len(sharded.spectrum.addressable_shards) == count
+    assert all(shard.data.shape == (16 // count, 17) for shard in sharded.vorticity.addressable_shards)
+
+# A real FFT with even ny preserves both Nyquist lines even when its half plane needs no padding.
+sharding = sharded.vorticity.sharding
+even = np.random.default_rng(42).standard_normal((16, 14))
+forward, inverse, _, unpack = _slab_transforms(even.shape[1], sharding.mesh)
+spectral = forward(jax.device_put(even, sharding))
+np.testing.assert_allclose(unpack(spectral), np.fft.rfft2(even), rtol=0, atol=1e-12)
+np.testing.assert_allclose(inverse(spectral), even, rtol=0, atol=1e-12)
+
+# Resuming with a different device count preserves the unpadded checkpoint spectrum.
+os.environ["HARTMAX_DEVICES"] = "1"
+continued_problem = replace(sharded.problem, steps=3, spectrum=sharded.spectrum)
+single = solve_q2d(continued_problem)
+assert len(single.spectrum.addressable_shards) == 1
+one = NamedSharding(Mesh(np.array(jax.devices()[:1]), ("x",)), P("x", None))
+placed = replace(
+    continued_problem, initial_vorticity=jax.device_put(problem.initial_vorticity, one),
+    forcing=jax.device_put(problem.forcing, jax.devices()[1]),
+)
+mixed = solve_q2d(placed)
+assert mixed.problem.initial_vorticity is placed.initial_vorticity
+assert mixed.problem.forcing.sharding.device_set == mixed.problem.spectrum.sharding.device_set == one.device_set
+np.testing.assert_allclose(mixed.spectrum, single.spectrum, rtol=0, atol=1e-12)
+assert spread(mixed.problem) is mixed.problem
+os.environ["HARTMAX_DEVICES"] = "all"
+continued = solve_q2d(replace(continued_problem, spectrum=reference.spectrum))
+np.testing.assert_allclose(continued.spectrum, single.spectrum, rtol=0, atol=1e-12)
+np.testing.assert_allclose(continued.vorticity, single.vorticity, rtol=0, atol=1e-12)
+evolved = evolve_q2d(sharded.problem.initial_vorticity, forcing=sharded.problem.forcing,
+                     viscosity=problem.viscosity, hartmann_friction=problem.hartmann_friction,
+                     dt=problem.dt, steps=problem.steps)
+np.testing.assert_allclose(evolved[0], reference.vorticity, rtol=0, atol=1e-12)
+assert len(evolved[0].addressable_shards) == 8
+
 # Under jit the state gets a sharding constraint, so the announced route is the one taken.
 traced = jax.jit(lambda w: spread(replace(problem, initial_vorticity=w)).initial_vorticity)(problem.initial_vorticity)
-assert len(traced.addressable_shards) == 4
-for count, message in (("3", "dividing nx=16"), ("8", "1 <= N <= 4"), ("foo", "positive integer or 'all'")):
+assert len(traced.addressable_shards) == 8
+for count, message in (("3", "dividing nx=16"), ("9", "1 <= N <= 8"), ("foo", "positive integer or 'all'")):
     os.environ["HARTMAX_DEVICES"] = count
     try:
         solve_q2d(problem)
@@ -483,17 +531,23 @@ for count, message in (("3", "dividing nx=16"), ("8", "1 <= N <= 4"), ("foo", "p
 """
     done = subprocess.run(
         [sys.executable, "-c", code],
-        check=True,
         capture_output=True,
         text=True,
         timeout=120,
         env={
             **os.environ,
+            "HARTMAX_DEVICES": "1",
             "JAX_PLATFORMS": "cpu",
             "JAX_ENABLE_X64": "true",
-            "XLA_FLAGS": "--xla_force_host_platform_device_count=4",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=8",
+            "JAX_NUM_CPU_DEVICES": "8",
+            "TF_CPP_MIN_LOG_LEVEL": "0",
         },
     )
+    assert done.returncode == 0, done.stderr
+    assert "Falling back to replicated execution for tiled FFT" not in done.stderr
     routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
-    # One line per distinct route: "all" on four devices is the route already announced.
-    assert [line.split(": ")[1].split(" devices")[0] for line in routes] == ["1 of 4 cpu", "4 of 4 cpu"]
+    # One line per distinct route: "all" on eight devices is the route already announced.
+    assert [line.split(": ")[1].split(" devices")[0] for line in routes] == [
+        f"{count} of 8 cpu" for count in (1, 2, 4, 8)
+    ]

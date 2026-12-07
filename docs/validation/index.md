@@ -46,8 +46,8 @@ Wrote artifacts/examples/hartmann/hartmann_summary.json
   chose, and not validated ([benchmark record](mistrangelo.md)).
 
 Still at the research stage, and not validated against a reference flow: time-dependent buoyant convection
-(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present), the ALEX
-B1/B2 benchmarks, and a multi-device speed-up (the sharded Q2D solve matches one device to round-off, but is slower).
+(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present) and the ALEX
+B1/B2 benchmarks. For Q2D performance measurements, see [device scaling](../physics/numerics/solvers.md).
 
 ## What is claimed
 

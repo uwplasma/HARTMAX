@@ -18,7 +18,7 @@ import numpy as np
 from hartmax import solve
 from hartmax.q2d import Q2DProblem
 
-# Inputs: periodic mesh, physical coefficients, integration, and outputs.
+# Inputs: use the small grid for the movie. scripts/scaling_benchmark.py times 4096² on CPU and 16384² on A100.
 OUTPUT_DIR = Path("artifacts/examples/q2d_turbulence")
 SHAPE = (64, 64)
 LENGTH = (2.0 * jnp.pi, 2.0 * jnp.pi)
@@ -48,9 +48,9 @@ problem = Q2DProblem(
 )
 
 # Run the same public solve entry point used by other HARTMAX models.
-print(f"Evolving Q2D vorticity on {SHAPE[0]} x {SHAPE[1]} for {STEPS} steps...", flush=True)
+print(f"Evolving Q2D vorticity on {SHAPE[0]} x {SHAPE[1]} for {STEPS} steps...")
 result = solve(problem)
-print(f"  {result.status}; rendering the poster and movie...", flush=True)
+print(f"  {result.status}; rendering the poster and movie...")
 frames = np.asarray(result.vorticity_history)
 limit = float(np.max(np.abs(frames)))
 energies = []
