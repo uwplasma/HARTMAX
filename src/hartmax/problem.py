@@ -180,7 +180,7 @@ class Problem:
     ``"periodic"``, ``"wall"``, a :class:`Wall`, :class:`Sides` or :class:`Open`.
     ``forcing`` is the body force (a pressure gradient, positive drives the flow)
     and ``flow_rate`` the volumetric flux that sets the drive instead (a periodic
-    Stokes duct or a pipe) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
+    Stokes duct, a pipe, or a run in time without heat, which holds it at every step) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
     ``(r, theta, z)``, ``bc`` its thin wall at ``r = 1`` then ``"periodic"`` twice, unit material; field and
     forcing are Cartesian with z along the pipe, of which only the transverse field and the axial force act
     on its developed flow. ``thermal`` adds heat transport.
