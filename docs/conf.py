@@ -25,19 +25,13 @@ source_suffix = {
 
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
-# These DOI resolvers return 403 to GitHub's link checker while remaining valid
-# in browsers. The bibliography retains the persistent identifiers; executable
-# links for the associated software and preprints are checked separately.
+# Publisher sites return 403 to automated clients for valid articles. Sphinx applies
+# linkcheck_ignore to redirect targets too, so a DOI link to these hosts is checked
+# at doi.org (an unknown DOI still fails with 404) and the publisher page is skipped.
 linkcheck_ignore = [
-    r"https://doi\.org/10\.1115/1\.2960953",
-    r"https://doi\.org/10\.1063/5\.0230242",
-    r"https://doi\.org/10\.1145/347837\.347846",
-    r"https://doi\.org/10\.1137/10078356X",
-    r"https://doi\.org/10\.1137/S0036142996314044",
-    r"https://doi\.org/10\.1073/pnas\.2101784118",
-    r"https://doi\.org/10\.1080/01495728408961817",
-    r"https://doi\.org/10\.3390/fluids6030110",
-    r"https://doi\.org/10\.1137/19M1260372",
+    r"(?i)https?://([a-z0-9-]+\.)*"
+    r"(aip\.org|aps\.org|asme\.org|acm\.org|iop\.org|mdpi\.com|pnas\.org"
+    r"|siam\.org|tandfonline\.com|wiley\.com|worldscientific\.com)/.*",
 ]
 
 # GitHub renders a Markdown heading's anchor as "user-content-<slug>", so the checker cannot find the anchor
