@@ -644,6 +644,7 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.1 | Controlled single-device campaign. Remains: CPU 256³ round 2, CPU Q2D, host-sync list, redraw `device_scaling.webp` | GPU and two-card done; CPU rows open | #142 (landed as 1a35136) |
 | 2.2 | Benchmark harness `scripts/run_benchmarks.py` | done | #103 #106 |
 | 2.3 | Nightly cron on the office box (`benchmarks.yml` is dispatch-only; the open half of #75). Exit: first scheduled run observed | open; deferred past 2.0 (D13, 2026-12-01) | |
+| 2.3b | Compatibility lane (2026-12-04): `compatibility.yml`, nightly and on request, runs the focused tests on Python 3.13 with the newest JAX and SOLVAX and on Python 3.12 at JAX 0.7.2 with the newest SOLVAX; the pull-request jobs keep their pins (3.11, JAX 0.7.2, SOLVAX 0.36.2). Matrix of the same day in `plan-log.md` | first run on the pull request passed (JAX 0.12.1, SOLVAX 0.38.0; JAX 0.7.2, SOLVAX 0.38.0); first scheduled run not yet observed | #370 |
 | 2.4 | Sharding measured first (speedup unmet) | done as a measurement | #103 #109 |
 | 2.4a | Compile the shared Q2D setup | done | #108 |
 | 2.4a' | G5a ensembles through `solvax.shard_batch`. Exit: ≥ 0.9 efficiency for a Ha sweep on two A4000s, fields identical | open | |
