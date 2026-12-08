@@ -25,7 +25,10 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import hashlib
 import os
+import types
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -33,23 +36,34 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
+import solvax
 
-from . import configure
+from . import _pin_matmul_precision, configure
+from ._programs import host_values, x64
 from .axial import _lift, method_for, solve_open_duct
 from .axial import pressure_drop as _pressure_drop
-from .core3d import EULER, RK3, ChannelProblem, advance, plane_averages, turbulence_statistics, zero_velocity
-from .fields import Uniform, host, is_traced, primal
+from .core3d import (
+    EULER,
+    RK3,
+    ChannelProblem,
+    _flux,
+    advance,
+    plane_averages,
+    turbulence_statistics,
+    zero_velocity,
+)
+from .fields import Uniform, abstract, is_traced, primal
 from .grid import CENTER, Field
 from .ops import cell_average
 from .output import Output, Session, Start, digest, read_record, rejection
 from .pipe import PipeProblem, solve_pipe
 from .pipe import flow_rate as _pipe_flow_rate
-from .problem import Q2D, Open, Problem, channel_kernel, hold_walls, thermal_kernel
+from .problem import Q2D, Open, Problem, Wall, _thin, channel_kernel, hold_walls, thermal_kernel
 from .q2d import Q2DProblem, _setup, evolve_q2d, solve_q2d
 from .steady import _MAX_STEPS, solve_compiled, solve_steady_state, with_inflow
 from .thermal import ThermalProblem
 
-__all__ = ["Case", "NumericalFailure", "Solution", "Solver", "solve"]
+__all__ = ["Case", "NumericalFailure", "Solution", "Solver", "ensemble", "solve"]
 
 
 class NumericalFailure(RuntimeError):
@@ -62,6 +76,19 @@ class NumericalFailure(RuntimeError):
 
 
 _RESERVED = {"implicit"}
+_TIMED = set("method dt steps precision dtype checkpoint history magnetic_damping statistics".split())
+_HEATED = _TIMED | {"advective_cfl_limit", "buoyancy_courant_limit", "divergence_tolerance"}
+#: The Solver options each kind of run reads (docs/getting_started/problem.md); solve refuses any other set.
+_READS = {
+    # a periodic or open duct under stokes, newton or march
+    "steady": set("method dt tol precision dtype".split()),
+    "projection": _TIMED | {"cfl"},
+    "heated euler": _HEATED,
+    "heated rk3": _HEATED | {"cfl"},
+    "ThermalProblem": _HEATED - {"precision", "magnetic_damping"},  # its flow is built already
+    "Q2D": set("method dt steps dtype history".split()),
+    "pipe": set("method tol dtype".split()),  # a polar duct, solved in the Stokes limit
+}
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
 
 
@@ -71,9 +98,10 @@ class Solver:
 
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
-    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11); ``Solution.residual`` is the absolute
-    norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the thermal
-    diagnostics returned (default every step; every step is checked against the limits) or of the Q2D frames (default none). ``precision`` is
+    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11 in float64); ``Solution.residual`` is the absolute
+    norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
+    a run in time returns (default every step; a heated run checks every step against the limits) or of the Q2D frames
+    (default none). ``precision`` is
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``; :func:`solve` applies it, so a float32 run
     needs ``Solver(dtype="float32")`` and ``hartmax.configure(dtype="float32")`` alone does not give one. A heated run is rejected, at its
     start or at the first step past them, when its advective Courant number exceeds ``advective_cfl_limit``
@@ -92,6 +120,9 @@ class Solver:
     ``rk3`` run's Lorentz force (:class:`hartmax.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
     by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2 at ``dt``, so a mechanical
     run under ``cfl`` compiles again for a new ``dt``. Viscosity is implicit in either case.
+
+    Each kind of run reads only some options (``_READS``, tabled in ``docs/getting_started/problem.md``); :func:`solve`
+    refuses any other set away from its default, so no option is silently ignored.
     """
 
     method: str = "auto"
@@ -127,6 +158,8 @@ class Solver:
             raise ValueError(f"method {method!r} does not fit this problem; use one of {allowed}")
         if method in ("euler", "rk3", "ifrk4") and (self.dt is None or self.steps is None):
             raise ValueError(f"method {method!r} needs dt and steps")
+        if self.steps is not None and not (self.steps >= 1 and int(self.steps) == self.steps):
+            raise ValueError(f"steps is a whole number of time steps, at least 1, got {self.steps!r}")
         return method
 
 
@@ -145,8 +178,9 @@ class Solution(NamedTuple):
 
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
-    drive of a periodic duct (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the flux through the first x face, ``residual`` the kernel's residual norm, ``status`` how a marched
+    drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
+    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
+    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
     open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
@@ -169,11 +203,6 @@ class Solution(NamedTuple):
     def pressure_drop(self, start: float, end: float):
         """The pressure drop between two stations of an open duct."""
         return _pressure_drop(self.pressure, start, end)
-
-
-def _flux(axial: Field):
-    """The volumetric flux through the first x face of an axial velocity."""
-    return jnp.sum(axial.data[0] * jnp.asarray(axial.grid.face_areas(0)[0], axial.data.dtype))
 
 
 @functools.lru_cache(maxsize=16)
@@ -254,16 +283,38 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
 def _pipe(problem: Problem, solver: Solver) -> Solution:
     if (problem.density, problem.viscosity, problem.conductivity) != (1.0, 1.0, 1.0) or problem.thermal:
         raise NotImplementedError("a pipe is solved in unit properties, without heat")
-    if problem.flow_rate is not None or not isinstance(problem.B, Uniform) or problem.advection != "off":
-        raise NotImplementedError("a pipe takes a forcing, a Uniform field and the Stokes limit")
-    ends = problem.ends(0)
+    if not isinstance(problem.B, Uniform) or problem.advection != "off":
+        raise NotImplementedError("a pipe takes a Uniform field and the Stokes limit")
+    if problem.bc[0] == "periodic" or isinstance(problem.bc[0], Open) or problem.bc[1:] != ("periodic",) * 2:
+        raise ValueError(
+            "a pipe's bc is (its wall at r = 1, 'periodic', 'periodic'): a closed azimuth, developed along z"
+        )
+    inner, wall = problem.ends(0)
+    if any(w.slip or w.grounded for w in (inner, wall)):
+        raise NotImplementedError("a pipe wall is a wall: it takes no free surface or electrode")
+    if (inner != Wall() and inner is not wall) or wall.layers:
+        raise NotImplementedError("a pipe has one thin wall, the upper end of r (the lower end is the axis)")
+    rate, (bx, by, _) = problem.flow_rate, problem.B.direction
+    if rate is not None and any(primal(f, "the forcing") for f in problem.forcing):
+        raise ValueError("give forcing or flow_rate, not both")
+    if abstract(problem.B.strength):
+        raise NotImplementedError(
+            "a pipe's field strength is set up on the host: close over it under vmap or jit"
+        )
     pipe = PipeProblem(
         problem.grid,
-        float(host(problem.B.strength, "the field strength")),
-        float(host(ends[0].conductance, "a wall conductance")),
-        float(host(problem.forcing[2], "the forcing")),
+        problem.B.strength * float(np.hypot(bx, by)),  # an axial field exerts no force on an axial flow
+        _thin(wall, 1.0),
+        1.0 if rate is not None else problem.forcing[2],  # a uniform transverse force is the pressure's
+        float(np.arctan2(by, bx)),
     )
-    velocity, potential = solve_pipe(pipe, **({} if solver.tol is None else {"tolerance": solver.tol}))
+    tolerance = (
+        solver.tol if solver.tol is not None else 1e-11 if jnp.result_type(float) == jnp.float64 else 1e-5
+    )
+    velocity, potential = solve_pipe(pipe, tolerance=tolerance)
+    if rate is not None:  # the flow is linear in its drive
+        pipe = dataclasses.replace(pipe, forcing=rate / _pipe_flow_rate(velocity))
+        velocity, potential = (f.replace_data(f.data * pipe.forcing) for f in (velocity, potential))
     return Solution(
         {"velocity": (velocity,), "potential": potential}, pipe.forcing, _pipe_flow_rate(velocity)
     )
@@ -283,40 +334,34 @@ class _Run(NamedTuple):
     stride: int = 1  # of the history returned; every step of a chunk is checked
 
 
-def _header(problem, method: str) -> dict:  # noqa: C901
-    """The log's description of a run, as :meth:`hartmax.output.StreamingSolverLogger.emit_header` takes it."""
+def _header(problem, method: str) -> dict:
+    """The log's description of a run (:class:`hartmax.output.Session`): its kind, grid, potential solve and drive."""
     mode = "steady" if method in ("stokes", "newton", "march") else "transient"
     if isinstance(problem, Q2D):
         shape = (*problem.initial_vorticity.shape, 1)
         return dict(mode=mode, solver=method, geometry="periodic plane", cells=shape, domain=(*problem.length, 0.0),
-                    potential="spectral", field=("none", None), forcing=0.0)  # fmt: skip
+                    potential="spectral", drive={"field": "none"})  # fmt: skip
+    flow = problem.flow if isinstance(problem, ThermalProblem) else problem
+    grid, b = flow.grid, getattr(flow, "B", None)
     if isinstance(problem, ThermalProblem):
-        flow = problem.flow
-        grid = flow.grid
+        potential = "staggered core / PCG through the walls" if problem.has_walls else "staggered core"
         uniform = isinstance(flow.magnetic_field, tuple)
-        return dict(
-            mode=mode, solver=method, geometry="polar" if grid.is_polar else "cartesian", cells=grid.shape,
-            domain=tuple(float(f[-1] - f[0]) for f in grid.faces),
-            potential="staggered core / PCG through the walls" if problem.has_walls else "staggered core",
-            field=("uniform", tuple(float(c) for c in flow.magnetic_field)) if uniform else ("imposed", None),
-            forcing=float(flow.forcing[0]),
-        )  # fmt: skip
-    grid, b = problem.grid, problem.B
-    field = (
-        ("uniform", tuple(float(b.strength) * d for d in b.direction))
-        if isinstance(b, Uniform)
-        else (type(b).__name__.lower(), None)
-    )
-    return dict(
-        mode=mode,
-        solver=method,
-        geometry="polar" if grid.is_polar else "cartesian",
-        cells=grid.shape,
-        domain=tuple(float(f[-1] - f[0]) for f in grid.faces),
-        potential="polar / GMRES" if grid.is_polar else "staggered core / fast diagonalization",
-        field=field,
-        forcing=float(problem.forcing[0]),
-    )
+        field = (
+            {"field": "uniform", "value": tuple(float(c) for c in flow.magnetic_field)}
+            if uniform
+            else {"field": "imposed"}
+        )
+    else:
+        potential = "polar / GMRES" if grid.is_polar else "staggered core / fast diagonalization"
+        field = (
+            {"field": "uniform", "value": tuple(float(b.strength) * d for d in b.direction)}
+            if isinstance(b, Uniform) and not is_traced(b.strength)
+            else {"field": type(b).__name__.lower()}
+        )
+    rate = getattr(flow, "flow_rate", None)
+    drive = {"flow_rate": rate} if rate is not None else {"forcing": flow.forcing[0]}  # floats once written
+    return dict(mode=mode, solver=method, geometry="polar" if grid.is_polar else "cartesian", cells=grid.shape,
+                domain=tuple(float(f[-1] - f[0]) for f in grid.faces), potential=potential, drive=field | drive)  # fmt: skip
 
 
 def _series(history) -> dict:
@@ -357,8 +402,8 @@ def _drive(run: _Run, problem, solver: Solver, output: Output | None, record: St
     try:
         for done in range(first, first + steps, every):
             new, history = run.advance(state, every)
-            concrete = not is_traced(new)
-            series = _series(history) if concrete else {}
+            values = host_values(history)  # a derivative's primal too: its limits are checked
+            series = _series(values) if values is not None else {}
             if run.limits and (rejected := rejection(series, run.limits, done)):
                 break
             state, done = new, done + every
@@ -402,6 +447,7 @@ class _Flow(NamedTuple):
     potential: Field
     time: jnp.ndarray
     statistics: dict | None = None
+    drive: object = None  # along x, under a held flow rate
 
 
 class _Plane(NamedTuple):
@@ -472,10 +518,13 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     controlled = solver.cfl is not None
     argument = controlled and solver.magnetic_damping == "implicit"
     kernel, forcing, scale, _, walls = _timed_kernel(problem, solver, 1.0 if argument else solver.dt)
-    if forcing is not None or is_traced(scale) or kernel.open_axis is not None or float(scale) != 1.0:
-        raise NotImplementedError("an unsteady run takes a concrete drive and field, and no open axis")
+    if forcing is not None or kernel.open_axis is not None:
+        raise NotImplementedError("an unsteady run takes a concrete drive, and no open axis")
+    controlled = controlled or is_traced(scale) or float(scale) != 1.0  # the field's scale rides as dt does
     viscous = _viscous(kernel, scheme)
-    velocity = zero_velocity(kernel) if start in (None, "rest") else start
+    # A Solution starts with its velocity, pressure and drive; a velocity alone leaves the drive to be found (NaN).
+    solution = start if isinstance(start, Solution) else Solution({"velocity": start})
+    velocity = zero_velocity(kernel) if solution.velocity in (None, "rest") else solution.velocity
     cell = Field(jnp.zeros(kernel.grid.shape, velocity[0].dtype), (CENTER,) * 3, kernel.grid)
 
     def step(state, steps):
@@ -492,6 +541,9 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
                 dt=solver.dt if controlled else None,
                 cfl=solver.cfl,
                 statistics=state.statistics or False,
+                flow_rate=problem.flow_rate,
+                drive=state.drive,
+                field_scale=scale,
             )
         except NumericalFailure as failure:  # the chunk is rejected below from its series, its state written
             run = failure.trajectory
@@ -500,25 +552,31 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
             "kinetic_energy": run.kinetic_energy,
             "dt": run.dt,
             "finite": run.finite,
-        }
-        return _Flow(run.velocity, run.pressure, run.potential, run.time, run.statistics), history
+        } | ({} if run.drive is None else {"pressure_gradient": run.drive})
+        drive = None if run.drive is None else run.drive[-1]
+        return _Flow(run.velocity, run.pressure, run.potential, run.time, run.statistics, drive), history
 
     zero = jnp.zeros((), velocity[0].dtype)
     sums = jax.tree.map(jnp.zeros_like, plane_averages(velocity, kernel)) | {"time": zero}
     sums = sums if solver.statistics else None
+    known = jnp.nan if solution.pressure_gradient is None else solution.pressure_gradient
+    drive = None if problem.flow_rate is None else zero + known
     run = _Run(
-        _Flow(velocity, cell, cell, zero, sums),
+        _Flow(velocity, solution.fields.get("pressure") or cell, cell, zero, sums, drive),
         step,
         lambda s: s._replace(
-            time=None, statistics=s.statistics and turbulence_statistics(s.statistics)
+            time=None, drive=None, statistics=s.statistics and turbulence_statistics(s.statistics)
         )._asdict(),
         kernel.grid,
         _header(problem, "euler" if scheme is EULER else "rk3"),
         {"cfl": solver.cfl},
+        stride=solver.history or 1,
     )
     state, history, summary = _drive(run, problem, solver, output, record)
     fields = {name: value for name, value in run.fields(state).items() if value is not None}
-    return hold_walls(Solution(fields, history=history, summary=summary), walls)
+    drive = kernel.forcing[0] if state.drive is None else state.drive
+    found = Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
+    return hold_walls(found, walls)
 
 
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
@@ -528,7 +586,13 @@ def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
     """:func:`channel_kernel` at ``dt`` (default ``solver.dt``) for a run in time, with the solver's ``magnetic_damping``."""
     kernel, *rest = channel_kernel(problem, solver.dt if dt is None else dt, solver.precision)
     if solver.magnetic_damping != kernel.magnetic_damping:
-        kernel = dataclasses.replace(kernel, magnetic_damping=solver.magnetic_damping)
+        # A scaled field is checked at its scale by the run (``advance``), not at the kernel's reference here.
+        scaled = is_traced(rest[1]) or float(rest[1]) != 1.0
+        kernel = dataclasses.replace(
+            kernel,
+            magnetic_damping=solver.magnetic_damping,
+            **({"dt": np.finfo(float).tiny} if scaled else {}),
+        )
     return (kernel, *rest)
 
 
@@ -549,6 +613,8 @@ def _thermal(problem: Problem, solver: Solver, start, output, record, scheme=EUL
     kernel, forcing, scale, _, walls = _timed_kernel(problem, solver)
     if forcing is not None or is_traced(scale) or float(scale) != 1.0:
         raise NotImplementedError("an unsteady run takes a concrete drive and field")
+    if problem.flow_rate is not None:
+        raise NotImplementedError("a heated run in time holds no flow rate: give the forcing instead")
     thermal = problem.thermal
     found = _heated(
         thermal_kernel(problem, kernel), problem, solver, start, thermal.initial_temperature,
@@ -587,6 +653,10 @@ def _heated(
     if isinstance(start, ThermalState):
         state = _with_pressure(start)
     else:
+        if isinstance(start, Solution):
+            raise TypeError(
+                'a heated run starts from None, "steady" or a ThermalState: a Solution has no thermal state'
+            )
         if flow.open_axis is None:
             velocity = solve_steady_state(flow).velocity if start == "steady" else None
         else:  # an open duct's flow evolves from its steady state, or from the inlet profile carried along it
@@ -617,9 +687,9 @@ def _heated(
         )  # and stays inside the transport's own limit
 
     def check(state):
-        if not is_traced(state, heat):
+        if (values := host_values((state, heat))) is not None:
             validate_thermal_inputs(
-                heat_problem, state, heat, divergence_tolerance=solver.divergence_tolerance, **bounds
+                heat_problem, *values, divergence_tolerance=solver.divergence_tolerance, **bounds
             )
 
     options = (heat_problem, jnp.result_type(float), hold_flow, scheme, cfl, solver.checkpoint)
@@ -684,6 +754,30 @@ def _written(solution: Solution, problem, solver: Solver, method: str, output: O
         raise
 
 
+def _in_dtype(function):
+    """Run :func:`solve` in ``Solver.dtype`` whatever JAX's process-wide choice: float64 is switched on for
+    the process (:func:`hartmax.configure`), float32 off for the call only, and each keys its own programs. An
+    outer trace fixes the width of what it traces, so traced inputs of the other width are refused."""
+
+    @functools.wraps(function)
+    def run(problem, solver=None, *args, **options):
+        dtype = (solver or getattr(problem, "solver", None) or Solver()).dtype
+        traced = {str(v.dtype) for v in jax.tree.leaves(problem) if isinstance(v, jax.core.Tracer)}
+        cast = isinstance(problem, Q2D) and jax.config.jax_enable_x64  # a Q2D's arrays take the dtype below
+        if not cast and traced & {"float32", "float64"} - {dtype}:
+            raise ValueError(
+                f"Solver.dtype is {dtype}: trace {dtype} inputs (float64 needs hartmax.enable_x64())"
+            )
+        configure(dtype=dtype)
+        with x64(dtype == "float64"):
+            if isinstance(problem, Q2D):  # its arrays were built before the call, in the width then on
+                problem = jax.tree.map(lambda a: a.astype(dtype) if hasattr(a, "astype") else a, problem)
+            return function(problem, solver, *args, **options)
+
+    return run
+
+
+@_in_dtype
 def solve(
     problem: object, solver: Solver | None = None, output: Output | None = None, start: object = None
 ) -> object:
@@ -698,14 +792,17 @@ def solve(
 
     ``start`` is the initial state of an unsteady run: for a thermal run ``None`` (rest, at the
     problem's initial temperature), ``"steady"`` (the steady flow, temperature at rest) or a
-    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity or ``None``; for either
+    :class:`hartmax.thermal.ThermalState`; for a mechanical run a velocity, a :class:`Solution` or ``None``; for either
     the path of a record, or a :class:`~hartmax.output.Start`, which resumes the run that wrote it (bit for bit)
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.
 
     With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
-    steady solve writes its fields once. Without one it does no I/O and ``jax.jit``, ``grad`` and ``vmap``
-    apply as before.
+    steady solve writes its fields once. Without one it does no I/O, and ``jax.grad`` and ``jax.jvp`` apply.
+    ``jax.jit`` and ``jax.vmap`` apply to a periodic duct's steady forcing and flow rate, a held flow rate in
+    time, the wall conductance of a periodic Stokes solve, a pipe's forcing, and the strength of a uniform field
+    in a mechanical run in time or a steady duct. The field strength of a heated run, a pipe or an open duct
+    must be concrete when setting up the solve.
     """
     if isinstance(problem, Case):
         case = problem
@@ -734,16 +831,17 @@ def solve(
         )
     solver = Solver() if solver is None else solver
     method = solver.resolve(problem)
-    if solver.cfl is not None and (
-        isinstance(problem, (Q2D, ThermalProblem))
-        or method not in ("euler", "rk3")
-        or (problem.thermal is not None and method != "rk3")
-    ):
-        raise ValueError(
-            "Solver.cfl holds the step of an unsteady projection run only, a heated one under rk3"
-        )
-    if solver.statistics and (isinstance(problem, Q2D) or method not in ("euler", "rk3")):
-        raise ValueError("Solver.statistics integrates an unsteady projection run only")
+    kind = (
+        "Q2D" if isinstance(problem, Q2D) else "ThermalProblem" if isinstance(problem, ThermalProblem)
+        else "pipe" if problem.grid.is_polar else "steady" if method not in ("euler", "rk3")
+        else f"heated {method}" if problem.thermal is not None else "projection"
+    )  # fmt: skip
+    for option in dataclasses.fields(Solver) if kind else ():
+        if option.name not in _READS[kind] and getattr(solver, option.name) != option.default:
+            readers = ", ".join(k for k in _READS if option.name in _READS[k])
+            raise ValueError(
+                f"a {kind} run does not read Solver.{option.name}, which only these read: {readers}"
+            )
     configure(dtype=solver.dtype)
     if isinstance(problem, ThermalProblem):
         if method != "euler" or solver.dt not in (None, problem.flow.dt):
@@ -764,3 +862,175 @@ def solve(
             raise ValueError("a steady solve takes no start and no heat transport (give Solver(dt=, steps=))")
         found = _steady(problem, solver, method)
     return found if output is None else _written(found, problem, solver, method, output)
+
+
+def ensemble(
+    run: Callable, members: object, devices: int | list | None = None, chunk: int | None = None
+) -> object:
+    """``run`` of every member, the members split over ``devices`` and mapped on each: one compiled program.
+
+    ``members`` is a pytree whose leaves hold the members along axis 0, or a list of inputs of one structure
+    (problems, start velocities), of which only the leaves that differ are mapped. Build them in the solver's dtype.
+    ``run`` returns arrays (a pytree of them); the result holds them along axis 0, in the members' order. The
+    compiled program is kept while ``run`` lives, per form, chunk and devices, so define ``run`` once, outside a loop:
+    a new function compiles again. It is kept while what ``run`` reads is unchanged: the globals it names, its
+    closure cells and defaults, through the functions and methods it reaches and the instance attributes of the
+    objects it reads, are compared on each call (numbers, strings and pytree structures by value, other objects by
+    identity), and a change traces again, where :func:`jax.jit` would keep the first trace. An array changed in place,
+    a class attribute and a method reached through an attribute are not followed. ``devices`` is every local device
+    (``None``), the first ``n`` of them, or a list of devices or local indices; members on other devices are moved
+    onto them; a member count that does not divide them is padded with copies of the last member, evaluated and
+    dropped, and one device is a plain :func:`jax.vmap`. ``chunk`` bounds the members mapped at once on a device, as
+    :func:`solvax.chunk_map`, and with them the memory. Members are independent: one that ends non-finite is that member's result alone. They
+    may differ in a start, a heat source or initial temperature, a Q2D state or coefficient, the strength of a
+    :class:`~hartmax.fields.Uniform` field in a run in time or a steady duct, and a steady periodic duct's
+    ``Wall(c, conducting=True)``; what the kernels build on the host is refused. A mapped member past its
+    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp`` and
+    ``jax.jacrev`` pass through; ``jax.jacfwd`` needs SOLVAX's forward-mode batching of its masked solves (#253).
+    """
+    _pin_matmul_precision()  # before the trace: a pin inside it would retrace the second call
+    local = jax.local_devices()
+    integral = isinstance(devices, int | np.integer) and not isinstance(devices, bool)
+    if not (devices is None or integral and 0 < devices <= len(local) or isinstance(devices, list | tuple)):
+        raise ValueError(f"devices is None, a count 1 to {len(local)} or a list of devices, got {devices!r}")
+    index = lambda d: local[d] if isinstance(d, int | np.integer) and 0 <= d < len(local) else d  # noqa: E731
+    pool = local[: int(devices)] if integral else local if devices is None else [index(d) for d in devices]
+    if not pool or len(set(pool)) < len(pool) or not all(isinstance(d, jax.Device) for d in pool):
+        raise ValueError("devices lists at least one local device or its index, each once")
+    if chunk is not None and (isinstance(chunk, bool) or not isinstance(chunk, int) or chunk < 1):
+        raise ValueError(f"chunk is None or a positive count of members, got {chunk!r}")
+    leaves = [members] if isinstance(members, list) else jax.tree.leaves(members)
+    lengths = {len(a) if isinstance(a, list) or np.ndim(a) else None for a in leaves}
+    if len(lengths) != 1 or not (count := lengths.pop()):
+        raise ValueError("an ensemble needs members: a non-empty list, or leaves with as many along axis 0")
+    if not isinstance(members, list):
+        return _mapped(run, None, chunk, tuple(pool[:count]))(members)
+    flat = [jax.tree.flatten(member) for member in members]
+    if any(tree != flat[0][1] for _, tree in flat):
+        raise ValueError("the members differ in structure (grid, boundaries, material or options)")
+    columns = list(zip(*(leaves for leaves, _ in flat)))
+    same = lambda a, b: a is b or not is_traced(a, b) and np.shape(a) == np.shape(b) and np.array_equal(a, b)  # noqa: E731
+    varying = tuple(k for k, column in enumerate(columns) if not all(same(column[0], c) for c in column[1:]))
+    for kind, of in (("dtypes", lambda c: str(jnp.result_type(c))), ("shapes", np.shape)):
+        if mixed := [found for k in varying if len(found := sorted({of(c) for c in columns[k]})) > 1]:
+            raise ValueError(f"the members mix {kind} {mixed}: give them one")
+    shared, treedef = [None if k in varying else column[0] for k, column in enumerate(columns)], flat[0][1]
+    # The program of a list is kept by its structure, what varies, and the type, dtype, shape and bytes of the rest.
+    digest = None if is_traced(shared) else _digest(leaf for leaf in shared if leaf is not None)
+
+    def member(call, values):
+        leaves = list(shared)
+        for k, value in zip(varying, values[1:], strict=True):
+            leaves[k] = value
+        return call(jax.tree.unflatten(treedef, leaves))
+
+    form = None if digest is None else (treedef, varying, digest)
+    stacked = [jnp.arange(len(members)), *(jnp.stack(columns[k]) for k in varying)]
+    return _mapped(run, form, chunk, tuple(pool[:count]), member)(stacked)
+
+
+def _digest(leaves) -> bytes | None:
+    values = [(leaf, np.ascontiguousarray(leaf)) for leaf in leaves]
+    if any(value.dtype == object for _, value in values):  # its bytes are addresses
+        return None
+    found = hashlib.sha256()
+    for leaf, value in values:
+        found.update(repr((type(leaf), getattr(leaf, "weak_type", 0), value.dtype.str, value.shape)).encode())
+        found.update(value)
+    return found.digest()
+
+
+def _reads(run: Callable) -> list:
+    """What ``run`` reads besides its argument: the globals it names, its closure cells and defaults, each a pytree's
+    structure and leaves, through the functions and methods it reaches and the attributes of the objects it reads."""
+    found, seen, stack = [], set(), [run]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, types.MethodType):
+            stack += [[item.__self__], item.__func__]
+        elif isinstance(item, types.FunctionType) and id(item) not in seen:
+            seen.add(id(item))
+            codes, names = [item.__code__], set()
+            while codes:  # with the lambdas and comprehensions inside it
+                code = codes.pop()
+                names.update(code.co_names)
+                codes += [c for c in code.co_consts if isinstance(c, types.CodeType)]
+            cells = [c.cell_contents for c in item.__closure__ or () if c != _EMPTY]
+            reads = [item.__globals__[n] for n in sorted(names) if n in item.__globals__]
+            stack.append([*reads, *cells, *(item.__defaults__ or ()), *(item.__kwdefaults__ or {}).values()])
+        elif not isinstance(item, types.FunctionType):
+            try:
+                leaves, treedef = jax.tree.flatten(item)
+            except TypeError:  # a dict whose keys do not sort
+                leaves, treedef = [item], None
+            found += [treedef, *leaves]
+            for leaf in leaves:
+                if isinstance(leaf, types.FunctionType | types.MethodType):
+                    stack.append(leaf)
+                elif _attributes(leaf) and id(leaf) not in seen:
+                    seen.add(id(leaf))
+                    stack.append(dict(vars(leaf)))
+    return found
+
+
+def _attributes(leaf) -> bool:
+    return not isinstance(leaf, types.ModuleType | type) and isinstance(getattr(leaf, "__dict__", None), dict)
+
+
+def _unchanged(kept: list, reads: list) -> bool:
+    """Whether ``reads`` are ``kept``: values (numbers, strings, structures) equal, other objects the same object."""
+    return len(kept) == len(reads) and all(
+        type(k) is type(r) and k == r
+        if isinstance(r, _VALUES)
+        else (k() if isinstance(k, weakref.ref) else k) is r
+        for k, r in zip(kept, reads, strict=True)
+    )
+
+
+def _kept(item):
+    if isinstance(item, _VALUES):
+        return item
+    try:
+        return weakref.ref(item)  # an object is compared by identity; a weak reference keeps none alive
+    except TypeError:
+        return item
+
+
+_VALUES = (bool, int, float, complex, str, bytes, type(None), np.generic, jax.tree_util.PyTreeDef)
+_EMPTY = types.CellType()  # an empty cell compares unequal to a full one without comparing contents
+_PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _mapped(run: Callable, form, chunk: int | None, devices: tuple, member: Callable | None = None):
+    """``run`` (through ``member`` for a list) mapped over axis 0 on ``devices`` and compiled.
+
+    Kept while ``run`` lives (a bound method, new on each access: its instance), reached only through a weak
+    reference, and while what it reads (:func:`_reads`) is unchanged; ``form`` None is not kept.
+    """
+    method = getattr(run, "__func__", None)
+    try:
+        programs = _PROGRAMS.setdefault(run.__self__ if method else run, {})
+        ref = (weakref.WeakMethod if method else weakref.ref)(run)
+    except TypeError:  # not weakly referable (a builtin): compiled on every call
+        programs, ref, form, member = {}, lambda: run, None, member or (lambda call, x: call(x))
+    key, keep = (method, form, chunk, devices), form is not None or member is None
+    reads = _reads(run) if keep else []
+    if not keep or key not in programs or not _unchanged(programs[key][0], reads):
+        local = (lambda x: ref()(x)) if member is None else functools.partial(member, lambda p: ref()(p))
+        mesh = jax.sharding.Mesh(np.asarray(devices), ("members",)) if len(devices) > 1 else None
+        mapped = jax.jit(functools.partial(solvax.chunk_map, local, chunk_size=chunk, mesh=mesh))
+        if mesh is not None or devices[0] != jax.local_devices()[0]:  # members placed elsewhere are moved
+            mapped = functools.partial(_placed, mapped, mesh, devices)
+        if not keep:
+            return mapped
+        programs[key] = ([_kept(item) for item in reads], mapped)
+    return programs[key][1]
+
+
+def _placed(mapped: Callable, mesh, devices: tuple, members):
+    """``mapped`` of ``members`` put on ``devices``: split along axis 0 when they divide it, else on each."""
+    if mesh is None:
+        return mapped(jax.device_put(members, devices[0]))
+    split = len(jax.tree.leaves(members)[0]) % len(devices) == 0
+    sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("members" if split else None))
+    return mapped(jax.device_put(members, sharding))
