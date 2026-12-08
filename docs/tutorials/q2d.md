@@ -125,7 +125,7 @@ print(f"{float(value):.5f} {float(gradient):.5f}")
 
 The same public API selects JAX's active backend.
 
-**CPU against GPU.** A controlled office-host run used JAX 0.6.2, float32
+**CPU against GPU.** A controlled run on 2026-08-22, with JAX 0.6.2 (now unsupported, not rerun since), float32
 fields, a $256\times256$ grid, 80 steps, one compilation run and five warm
 repetitions. The final CPU and NVIDIA RTX A4000 vorticity fields agreed to
 relative $L_2=2.38\times10^{-6}$ and $L_\infty=3.67\times10^{-6}$.

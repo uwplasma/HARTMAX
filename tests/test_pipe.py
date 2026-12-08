@@ -1,11 +1,15 @@
 """Fully developed pipe flow: the other geometry of the validation ladder."""
 
+import dataclasses
 from importlib.resources import files
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import hartmax
+from hartmax.fields import Uniform
 from hartmax.grid import CENTER, FACE, Field, Grid, uniform_faces
 from hartmax.ops import divergence
 from hartmax.pipe import (
@@ -17,12 +21,14 @@ from hartmax.pipe import (
     pipe_problem,
     solve_pipe,
 )
+from hartmax.problem import Sides, Wall, pipe
+from hartmax.units import WallLayer
 
 pytestmark = pytest.mark.numerical
 
 # Hagen-Poiseuille in a unit pipe with unit forcing and unit viscosity: the
-# profile is (1 - r^2)/4 and its mean over the section is exactly 1/8.
-POISEUILLE = 0.125
+# profile is (1 - r^2)/4 and its flux through the section is exactly pi/8.
+POISEUILLE = np.pi / 8
 
 
 def test_the_pipe_reproduces_poiseuille_without_a_field():
@@ -49,7 +55,7 @@ def test_the_field_slows_the_pipe_and_the_mesh_agrees_with_itself():
     coarse = flow_rate(solve_pipe(pipe_problem(hartmann=20.0, radial=32, azimuthal=64))[0])
     fine = flow_rate(solve_pipe(pipe_problem(hartmann=20.0, radial=48, azimuthal=64))[0])
     assert fine < 0.4 * POISEUILLE
-    assert abs(coarse - fine) / fine < 0.01
+    assert abs(coarse - fine) / fine < 5e-4  # measured 3.95e-4 (macOS arm64 and Linux x86-64)
 
 
 def test_a_conducting_wall_short_circuits_the_pipe():
@@ -80,6 +86,11 @@ def test_the_pipe_states_what_it_needs():
     with pytest.raises(ValueError, match="a pipe needs a polar grid"):
         PipeProblem(cartesian, 1.0)
     grid = pipe_grid(8, 8, 0.0)
+    wide = Grid(uniform_faces(8, 0.0, 2.0), grid.y, grid.z, geometry=grid.geometry)
+    with pytest.raises(ValueError, match="normalized to unit radius"):
+        PipeProblem(wide, 1.0, 0.1)
+    with pytest.raises(ValueError, match="normalized to unit radius"):
+        hartmax.solve(pipe(5, 8, 8).replace(grid=wide))
     with pytest.raises(ValueError, match="hartmann must not be negative"):
         PipeProblem(grid, -1.0)
     with pytest.raises(ValueError, match="wall conductance must not be negative"):
@@ -96,23 +107,92 @@ def test_the_mesh_resolves_the_layer_the_field_implies():
 
 # Mean velocity of a unit-forced pipe from validation.pipe, a Fourier-Chebyshev
 # solve on the diameter that shares no operator with the package, at the
-# resolution where 47 and 63 radial points agree to better than 1e-5 relative.
-SPECTRAL_FLOW_RATE = {
+# resolution where 47 and 63 radial points agree to better than 1e-5 relative;
+# the flux is pi times it.
+SPECTRAL_MEAN_VELOCITY = {
     (0.0, 0.0): 0.125000000,
     (5.0, 0.0): 0.089620450,
     (20.0, 0.0): 0.035346710,
     (100.0, 0.0): 0.008151880,
     (20.0, 0.1): 0.015286900,
 }
+SPECTRAL_FLOW_RATE = {key: np.pi * mean for key, mean in SPECTRAL_MEAN_VELOCITY.items()}
+# Error of the insulating pipe against it, measured on macOS arm64 and Linux x86-64; the gates are 1.3 times it.
+PIPE_ERROR = {0.0: 4.34e-4, 5.0: 1.44e-3, 20.0: 3.21e-3, 100.0: 2.02e-3}
 
 
-@pytest.mark.parametrize(("hartmann", "radial", "azimuthal"), [(0.0, 48, 32), (5.0, 48, 64), (20.0, 48, 64)])
-def test_the_pipe_matches_an_independent_spectral_solve(hartmann, radial, azimuthal):
-    """The insulating pipe, against a solve that removes the axis by construction."""
-    problem = pipe_problem(hartmann=hartmann, radial=radial, azimuthal=azimuthal)
-    rate = flow_rate(solve_pipe(problem)[0])
-    exact = SPECTRAL_FLOW_RATE[(hartmann, 0.0)]
-    assert abs(rate - exact) / exact < 5e-3
+@pytest.mark.parametrize(
+    ("hartmann", "conductance", "radial", "azimuthal"),
+    [(0.0, 0.0, 48, 32), (5.0, 0.0, 48, 64), (20.0, 0.0, 48, 64), (20.0, 0.1, 48, 64)],
+)
+def test_the_pipe_matches_an_independent_spectral_solve(hartmann, conductance, radial, azimuthal):
+    """The pipe through ``hartmax.solve``, against a solve that removes the axis by construction."""
+    problem = pipe(hartmann, radial, azimuthal, wall_conductance=conductance)
+    rate = float(hartmax.solve(problem).flow_rate)
+    exact = SPECTRAL_FLOW_RATE[(hartmann, conductance)]
+    limit = 5e-3 if conductance else 1.3 * PIPE_ERROR[hartmann]
+    assert abs(rate - exact) / exact < limit
+
+
+def test_a_pipe_through_solve_honours_or_refuses_every_input():
+    """The flux is Poiseuille's pi/8 at Ha 0, and each input acts as its physics says or is refused."""
+    base, rate = pipe(0.0, 32, 16), (lambda p: float(hartmax.solve(p).flow_rate))
+    assert abs(rate(base) - POISEUILLE) / POISEUILLE < 1.5e-3
+    # An axial field exerts no force on an axial flow, nor a uniform transverse force: that is the pressure's.
+    assert rate(base.replace(B=Uniform(strength=10.0, direction=(0.0, 0.0, 1.0)))) == rate(base)
+    assert rate(base.replace(forcing=(1.0, 2.0, 0.0))) == 0.0
+    conducting = pipe(10.0, 16, 16, wall_conductance=0.1)
+    reference, bc = rate(conducting), lambda wall: conducting.replace(bc=(wall, "periodic", "periodic"))
+    for wall in (Wall(conductivity=2.0, thickness=0.05), Sides("wall", Wall(0.1))):
+        assert rate(bc(wall)) == pytest.approx(reference, rel=1e-15)
+    # A field turned by a quarter turn maps the 16-cell azimuth onto itself.
+    turned = conducting.replace(B=Uniform(0.0, 10.0, 0.0))
+    assert rate(turned) == pytest.approx(reference, rel=1e-12) and rate(turned) < 0.33 * POISEUILLE
+    held = hartmax.solve(conducting.replace(forcing=(0.0, 0.0, 0.0), flow_rate=0.2))
+    assert float(held.flow_rate) == pytest.approx(0.2, rel=1e-14)
+    assert float(held.pressure_gradient) == pytest.approx(0.2 / reference, rel=1e-12)
+    for changes, error in (
+        (dict(bc=("periodic", "periodic", "periodic")), "a pipe's bc"),
+        (dict(bc=(Wall(0.1), "periodic", "wall")), "a pipe's bc"),
+        (dict(bc=(Sides(Wall(0.1), Wall(0.0)), "periodic", "periodic")), "one thin wall"),
+        (
+            dict(bc=(Wall(layers=(WallLayer("steel", 0.1, 0.05, 2),)), "periodic", "periodic")),
+            "one thin wall",
+        ),
+        (dict(flow_rate=0.2), "not both"),
+    ):
+        with pytest.raises((ValueError, NotImplementedError), match=error):
+            hartmax.solve(conducting.replace(**changes))
+
+
+def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_differences_do():
+    """Implicit derivatives through ``hartmax.solve``, the wall's an implicit solve against the traced operator.
+
+    Measured against central differences at 1e-4 relative steps: 5.6e-9 (field), 3.6e-9 (conductance), the
+    forcing exact to round-off, the flow being linear in it; the second derivative in the conductance against
+    central differences of the gradient 8.0e-9 (one correction step, before, gave 10.5 for 3.29). A traced
+    zero conductance, the insulating wall, has no derivative and is refused.
+    """
+    base = pipe(10.0, 16, 16, wall_conductance=0.1)
+    walled = lambda c: hartmax.solve(base.replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate  # noqa: E731
+    objectives = {
+        10.0: lambda s: hartmax.solve(base.replace(B=Uniform(s, 0.0, 0.0))).flow_rate,
+        0.1: walled,
+        1.0: lambda f: hartmax.solve(base.replace(forcing=(0.0, 0.0, f))).flow_rate,
+    }
+    for point, objective in objectives.items():
+        gradient, step = float(jax.grad(objective)(point)), 1e-4 * point
+        central = (float(objective(point + step)) - float(objective(point - step))) / (2.0 * step)
+        assert gradient == pytest.approx(central, rel=5e-8)
+        assert float(jax.jvp(objective, (point,), (1.0,))[1]) == pytest.approx(gradient, rel=1e-12)
+    slope, step = jax.grad(walled), 1e-5
+    second = float(jax.grad(slope)(0.1))
+    assert second == pytest.approx(
+        (float(slope(0.1 + step)) - float(slope(0.1 - step))) / (2.0 * step), rel=3e-8
+    )
+    assert float(jax.jacfwd(slope)(0.1)) == pytest.approx(second, rel=1e-12)
+    with pytest.raises(ValueError, match="traced zero conductance"):
+        jax.grad(walled)(0.0)
 
 
 def test_a_pipe_tolerance_out_of_reach_raises():
@@ -120,6 +200,13 @@ def test_a_pipe_tolerance_out_of_reach_raises():
     problem = pipe_problem(hartmann=20.0, radial=12, azimuthal=16)
     with pytest.raises(RuntimeError, match="did not converge"):
         solve_pipe(problem, tolerance=1e-30)
+    # A concrete primal under jax.grad is checked too, not returned as NaN.
+    with pytest.raises(RuntimeError, match="did not converge"):
+        jax.grad(
+            lambda c: jnp.sum(
+                solve_pipe(dataclasses.replace(problem, wall_conductance=c), tolerance=1e-30)[0].data
+            )
+        )(0.1)
 
 
 def test_the_conducting_pipe_converges_to_the_reference():
@@ -188,7 +275,7 @@ def test_the_current_into_a_conducting_pipe_wall_exerts_no_force():
         currents = _face_currents(velocity, potential, problem, sheets)
         force = _axial_force(currents, problem)
         if not conductance:
-            sine, cosine = _angles(grid)
+            sine, cosine = _angles(problem)
             adjoint = [face_average_adjoint(currents[a], a, c).data for a, c in ((0, _WALL), (1, _WRAP))]
             assert bool(jnp.all(force == -20.0 * (adjoint[0] * sine + adjoint[1] * cosine)))
             continue
@@ -208,7 +295,7 @@ def test_the_current_into_a_conducting_pipe_wall_exerts_no_force():
 def test_the_pipe_holds_at_hartmann_100():
     problem = pipe_problem(hartmann=100.0, radial=64, azimuthal=128)
     exact = SPECTRAL_FLOW_RATE[(100.0, 0.0)]
-    assert abs(flow_rate(solve_pipe(problem)[0]) - exact) / exact < 5e-3
+    assert abs(flow_rate(solve_pipe(problem)[0]) - exact) / exact < 1.3 * PIPE_ERROR[100.0]
 
 
 @pytest.mark.slow
@@ -217,7 +304,7 @@ def test_the_spectral_reference_returns_what_is_cached():
     from validation.pipe import flow_rate as spectral
 
     assert spectral(0.0, 31, 32) == pytest.approx(0.125, rel=1e-12)
-    for (hartmann, conductance), cached in SPECTRAL_FLOW_RATE.items():
+    for (hartmann, conductance), cached in SPECTRAL_MEAN_VELOCITY.items():
         value = spectral(hartmann, 47, 48, wall_conductance=conductance)
         assert value == pytest.approx(cached, rel=1e-5), (hartmann, conductance)
 

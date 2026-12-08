@@ -28,6 +28,14 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$, which lies inside $(0,1]$ wherever
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
+- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest
+  cell is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at
+  most that in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the
+  singular pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so
+  the tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A parallel
+  flow (a Hartmann channel's $u_x(z)$) still makes a round-off divergence of 11 to 35 times $\epsilon$ times that sum
+  in float64 on $64^3$ to $512\times16\times16$, so its stages iterate on it: the implicit viscous solve's dense
+  transforms leave a field uniform along a periodic axis varying by about 12 $\epsilon$ along it.
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.
@@ -44,10 +52,13 @@ Steady Stokes flow between plates has the exact profile $f(1-y^2)/(2\nu)$. The s
 (numerics-rk3)=
 ## The IMEX Runge-Kutta step
 
-`advance(problem, steps, viscous=problem.viscous_factorizations(RK3), scheme=RK3)` takes the low-storage scheme of
-Spalart, Moser and Rogers (1991). Each of its three stages is the constrained step above, with explicit weights
-$(8/15, 5/12, 3/4)$, carried weights $(0, -17/60, -5/12)$ and Crank-Nicolson weights $(4/15, 1/15, 1/6)$ for the
-damping and the viscous term. Transport and the rest of the Lorentz force are explicit, so each stage solves
+`advance(problem, steps, viscous=problem.viscous_factorizations(RK3), scheme=RK3)` takes a low-storage IMEX
+Runge-Kutta scheme. Each of its three stages is the constrained step above. The explicit weights
+$(8/15, 5/12, 3/4)$ and carried weights $(0, -17/60, -5/12)$ are those of Spalart, Moser and Rogers (1991). The
+damping and the viscous term take an even Crank-Nicolson split of each stage, $(4/15, 1/15, 1/6)$ on the old and on
+the new velocity, half the stage's total weight, as in Rai and Moin (1991) and Verzicco and Orlandi (1996).
+Spalart, Moser and Rogers split the implicit part unevenly, $(29/96, -3/40, 1/6)$ on the old velocity and
+$(37/160, 5/24, 1/6)$ on the new; that pair is also second order but is not the one used here. Transport and the rest of the Lorentz force are explicit, so each stage solves
 $H_k\mathbf u+c_k\,\Delta t\,G p/\rho=\mathbf b_k$, $D\mathbf u=0$ exactly. A gradient force at balance leaves the
 fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-stage tableau.
 
@@ -63,7 +74,14 @@ grows at every $C$. Limited transport stays bounded under both.
 - the kinetic-energy change of an unsteady inviscid box converges at order 2.76, 2.95 and 2.99 (Euler gains energy);
 - the energy budget with drive, Lorentz damping and viscosity closes at order 2.0.
 
-The implicit terms are second order, the Crank-Nicolson limit. The transport alone would be third order. The
+The implicit terms are second order, the Crank-Nicolson limit. The transport alone would be third order. By
+self-convergence in $\Delta t$ on $16^3$ cells from a smooth three-dimensional start, the velocity is second order in a
+periodic box, a channel and a closed box, with transport on or off and with no field, the explicit Lorentz force or the
+implicit shift. With explicit viscosity it is third order in all of them, so the walls and the projection do not lower
+it. The pressure and potential a step returns are first order in every case. The pressure is the last stage's,
+and the potential is that of the last stage's start. The potential of the step's final velocity is second order.
+The start must be discretely divergence-free. Otherwise the first stage's explicit terms see the unprojected field,
+and the velocity drops to first order. `project` makes a start divergence-free. The
 Orr-Sommerfeld mode of plane Poiseuille flow at $Re=8000$ grows at $2.6626\times10^{-3}$ on $32\times48$ cells against
 the tabulated $2.66441\times10^{-3}$.
 
@@ -71,7 +89,23 @@ the tabulated $2.66441\times10^{-3}$.
 ## Step control
 
 `courant_step` takes a fraction of the RK3 limit $C=\sqrt3$. The explicit Lorentz force below is stable while
-$\Delta t\,\lambda<2$, and the code checks that bound. The open-duct march takes the smaller of a Courant step and a
+$\Delta t\,\lambda<2$, and the code checks that bound. RK3 under the implicit shift is bounded too, in
+$\beta=\Delta t\,\sigma|\mathbf B|^2/\rho$: the current a potential returns is explicit, and so is the off-diagonal part
+of $\sigma(B^2I-\mathbf B\mathbf B^{\mathsf T})/\rho$, since the shift takes only its diagonal. The step's amplification
+on a periodic Fourier mode is a 3 × 3 map of the field's direction, the wavevector's and $\Delta t\,\nu k^2$. For a field
+along an axis its worst mode is a balanced one across the field, which first grows at $\beta=6.749767$ with
+$\Delta t\,\nu k^2=5.670$. In other directions the off-diagonal force can grow sooner; over every direction, wavevector
+and diffusion rate the least limit is $\beta=4.828713$, for a field 45° between two axes and a wavevector along it
+($\Delta t\,\nu k^2=2.229$). `advance` refuses $\beta\ge6.74976$ for a field along an axis, and $\beta\ge4.8287$ at the
+peak $|\mathbf B|^2$ for a field with two or more components or one that varies in space, unless the field lies along
+the only axis with more than one cell, where no current returns. A field at 17° within a plane, $(0, 0.6, 2)$, has an
+axis's own limit and is held at the oblique one. A duct at $Ha=5$ ran to $10^{12}$ at $\beta=25$; a periodic $8^3$ box
+with $\mathbf B=3(0,\sin45°,\cos45°)$ grew from round-off to $2\times10^{9}$ in 100 steps at $\beta=6$, holds a
+$10^{-12}$ disturbance for 1000 steps at 4.83 and grows at 4.9. Euler under the shift has no such limit on a
+periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at $\beta=5$ on
+$16^3$ at $Ha=100$
+([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
 
