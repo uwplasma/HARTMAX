@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from math import isfinite
@@ -412,7 +413,7 @@ def evolve_q2d(
 
 @cache
 def _announce(shape, route, count, devices, processes, platform):
-    print(f"hartmax q2d {shape[0]}x{shape[1]}: {route} on {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N or all uses more")  # fmt: skip
+    print(f"hartmax q2d {shape[0]}x{shape[1]}: {route} on {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N or all uses more", file=sys.stderr)  # fmt: skip
 
 
 def _route(initial, count):

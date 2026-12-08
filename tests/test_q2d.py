@@ -105,8 +105,8 @@ for dtype in (np.float32, np.float64):
         },
     )
     assert done.returncode == 0, done.stderr
-    assert f"single-device FFT on 1 of {devices} cpu devices" in done.stdout
-    assert f"x-slab FFT on {devices} of {devices} cpu devices" in done.stdout
+    assert f"single-device FFT on 1 of {devices} cpu devices" in done.stderr
+    assert f"x-slab FFT on {devices} of {devices} cpu devices" in done.stderr
 
 
 @pytest.mark.physics
@@ -519,8 +519,8 @@ solve_q2d(Q2DProblem(placed, steps=1))
         },
     )
     assert done.returncode == 0, done.stderr
-    assert "hartmax q2d 12x8: partitioned FFT on 2 of 3 cpu devices" in done.stdout
-    assert "x-slab" not in done.stdout
+    assert "hartmax q2d 12x8: partitioned FFT on 2 of 3 cpu devices" in done.stderr
+    assert "x-slab" not in done.stderr
 
 
 @pytest.mark.physics
@@ -617,7 +617,7 @@ for count, message in (("3", "dividing nx=16"), ("9", "1 <= N <= 8"), ("foo", "p
     )
     assert done.returncode == 0, done.stderr
     assert "Falling back to replicated execution for tiled FFT" not in done.stderr
-    routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
+    routes = [line for line in done.stderr.splitlines() if line.startswith("hartmax q2d")]
     # One line per distinct route and device count: "all" on eight devices is the route already announced, and
     # the traced state under jit takes the partitioned FFT.
     assert [line.split(": ")[1].split(" devices")[0] for line in routes] == [
