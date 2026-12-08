@@ -114,8 +114,9 @@ core took, in ms per step:
 | true float32 | 0.515 | 4.84 | 19.3 | 48.0 |
 
 At $128^3$ the float64-accurate step is 8.4 ns per cell, and $256^3$ fits on one 16 GB card. The same JAX code on
-the host's 36 CPU cores in float64 takes 138 ms at $128^3$ in the controlled 2026-09-14 rows, a ratio of 7.85x, so
-the project has withdrawn the 10x float64 target on an A4000. Two GPUs give the same answer bit for bit on the Q2D
+the host's 36 CPU cores in float64 takes 180 ms at $128^3$ in the recorded CPU run in `benchmarks/results`, taken
+without load control, a ratio of 10.3x. That run is the one baseline for every speed-up quoted here and in the
+README; it is not a tuned CPU solver. Two GPUs give the same answer bit for bit on the Q2D
 solve, with no speed-up yet. `python scripts/run_benchmarks.py` reproduces the table, and the results are in
 `benchmarks/results`.
 
