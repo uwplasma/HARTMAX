@@ -28,7 +28,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -97,7 +97,10 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     for index in range(10, len(frames), 2):
         rgba = cmap(0.5 + 0.5 * np.clip(frames[index].T[::-1] / limit, -1.0, 1.0))
         image = Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((256, 256), Image.LANCZOS)
-        ImageDraw.Draw(image).text((6, 4), f"t = {index * stride * problem.dt:.1f}", fill=(0, 0, 0))
+        label = f"t = {index * stride * problem.dt:.1f}"
+        draw, font = ImageDraw.Draw(image), ImageFont.load_default(size=18)
+        draw.rectangle(draw.textbbox((8, 6), label, font=font), fill=(255, 255, 255))
+        draw.text((8, 6), label, fill=(0, 0, 0), font=font)
         images.append(image)
     images[0].save(
         STATIC / "q2d_turbulence_256.webp",
@@ -120,7 +123,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
     snapshots = (0, len(frames) // 3, len(frames) - 1)
     for axis, index in zip(axes[:3], snapshots, strict=True):
-        axis.imshow(
+        image = axis.imshow(
             frames[index].T,
             origin="lower",
             cmap="RdBu_r",
@@ -131,6 +134,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
         axis.set_title(f"t = {index * stride * problem.dt:.1f}")
         axis.set_xticks([])
         axis.set_yticks([])
+    fig.colorbar(image, ax=axes[:3], shrink=0.85, label=r"Vorticity $\omega$")
     for index, style in zip(snapshots, (":", "--", "-"), strict=True):
         bins, energy = spectrum(frames[index])
         axes[3].loglog(bins, energy, style, color=INK, label=f"t = {index * stride * problem.dt:.1f}")
@@ -261,7 +265,7 @@ def validation_ladder(
 
     markers = {0.0: "o", 0.027: "s", 0.1: "^"}
     for conductance in conductances:
-        values = [errors[(hartmann, conductance)] for hartmann in hartmann_numbers]
+        values = [100 * errors[(hartmann, conductance)] for hartmann in hartmann_numbers]
         axes[1].loglog(
             hartmann_numbers,
             values,
@@ -269,24 +273,24 @@ def validation_ladder(
             color=SERIES[conductances.index(conductance)],
             label=f"c = {conductance:g}" if conductance else "insulating",
         )
-    axes[1].axhline(0.02, color=MUTED, ls="--", label="2 % test bound, insulating")
+    axes[1].axhline(2.0, color=MUTED, ls="--", label="2 % test bound, insulating")
     axes[1].set_xticks(hartmann_numbers, [f"{h:g}" for h in hartmann_numbers])
     axes[1].xaxis.set_minor_formatter(plt.NullFormatter())
     axes[1].set_xlabel("Ha")
     _plain_log(axes[1])
-    axes[1].set_ylabel("Relative error in Q / A")
+    axes[1].set_ylabel("Error in Q / A (%)")
     axes[1].set_title(f"Flow-rate error, {cells}$^2$ cells")
     axes[1].legend()
 
     counts = np.array(sorted(refinement))
-    values = np.array([refinement[count] for count in counts])
+    values = np.array([100 * refinement[count] for count in counts])
     axes[2].loglog(counts, values, "o-", color=INK, **OPEN, label="HARTMAX")
     axes[2].loglog(counts, values[0] * (counts / counts[0]) ** -2.0, "--", color=MUTED, label="second order")
     axes[2].set_xlabel("Cells across the duct")
     _plain_log(axes[2])
     axes[2].set_xticks(counts, [str(c) for c in counts])
     axes[2].xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
-    axes[2].set_ylabel("Relative error in Q / A")
+    axes[2].set_ylabel("Error in Q / A (%)")
     axes[2].set_title("Mesh convergence, Ha = 20")
     axes[2].legend()
     _save_webp(fig, STATIC / "validation_ladder.webp")
@@ -372,7 +376,7 @@ def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) 
     ax_map.set_xlabel("distance along B / a")
     ax_map.set_ylabel("distance across B / a")
     ax_map.set_title(f"$u/u_{{max}}$ at Ha = {hartmann_numbers[-1]:g}")
-    fig.colorbar(image, ax=ax_map, shrink=0.85)
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label=r"$u/u_{max}$")
 
     values = np.array([rates[hartmann] for hartmann in hartmann_numbers])
     finite = np.array(hartmann_numbers) > 0.0

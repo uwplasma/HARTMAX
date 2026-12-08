@@ -14,16 +14,17 @@
 
 HARTMAX solves liquid metal flowing through strong magnetic fields. The Hartmann number Ha measures the magnetic
 force against the viscous one, and the Hartmann layer is the thin boundary layer, about `a/Ha` thick for a duct of
-half-width `a`, that forms on walls normal to the field. It handles ducts and pipes with insulating or
+half-width `a`, that forms on the walls normal to the field (the Hartmann walls). It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
-quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
+quasi-two-dimensional (Q2D) vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
 [documented limits](https://hartmax.readthedocs.io/en/latest/getting_started/problem.html#derivatives), so a design
-study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
-the solvers and implicit derivatives.
+study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX), a JAX library of
+linear and nonlinear solvers, supplies the solvers and implicit derivatives.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)
 
-*A square duct with conducting walls normal to the field (wall conductance 0.05). Left: velocity across the duct at
+*The square duct of `examples/hunt_example.py`: conducting Hartmann walls with wall conductance ratio c = 0.05 (wall
+conductivity times thickness over fluid conductivity times `a`) and insulating side walls. Left: velocity across the duct at
 Ha 20 to 1000. Middle: the cross-section at Ha 1000, with jets along the side walls. Right: the jet's distance from
 the side wall against Ha, with a `Ha^{−1/2}` guide through Ha 100.*
 
@@ -35,6 +36,7 @@ lists what changed. The 1.x releases stay on PyPI as `lmhdx`.
 
 ```console
 pip install hartmax            # JAX runs on the CPU; for a GPU follow the JAX installation guide
+git clone https://github.com/uwplasma/HARTMAX && cd HARTMAX   # for the examples/ decks and scripts
 hartmax examples/hartmann_case.toml
 ```
 
@@ -44,7 +46,7 @@ The same case from Python:
 import hartmax
 
 solution = hartmax.solve(hartmax.duct(100.0, 48, wall_conductance=0.027))
-print(float(solution.velocity[0].data.max()))
+print(float(solution.velocity[0].data.max()))    # peak velocity, about 0.00415
 ```
 
 `solve` takes a `Problem` and a `Solver`, and a TOML file builds the same objects. The
@@ -116,7 +118,7 @@ flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille v
 - Mass and charge are conserved to round-off. The outputs are the extra pressure drop the fringe causes and its
   derivative with respect to the field strength.
 - Inertia is optional (`advection="central"` or `"limited"`). The run then reports whether it reached a steady state
-  (`converged`), stalled (`stagnated`) or kept changing (`unsteady`). At interaction parameter 1000, inertia adds
+  (`converged`), stalled (`stagnated`) or kept changing (`unsteady`). At interaction parameter 1000 (magnetic force over inertia), inertia adds
   0.4–2.3 % to the extra drop; this is reported, not tested against a bound.
 - Only the flow without inertia is covered by tests that must pass. On the Argonne case it agrees within 1 % with a
   simpler HARTMAX model of the core flow at wall conductance 0.1, and within 4–5 % at 0.02. Both are HARTMAX models,
@@ -128,7 +130,9 @@ flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille v
 
 ![A liquid-metal layer heated from below, without a field and in a horizontal field](docs/_static/thermal_convection_3d.webp)
 
-*Liquid metal heated from below (Ra = 10⁴, Pr = 0.1). Without a field the cells keep rearranging; a horizontal field
+*Liquid metal heated from below: Rayleigh number Ra = 10⁴ (buoyancy against diffusion), Prandtl number Pr = 0.1
+(viscosity over heat diffusivity) and Chandrasekhar number Q = Ha² = 1000 for the field. Nu, the Nusselt number, is
+the heat carried across the layer over what conduction alone carries; the movie starts once both layers exceed 1. Without a field the cells keep rearranging; a horizontal field
 leaves rolls along it, as in Burr & Müller (2002). An illustration, not a quantitative result.*
 
 `hartmax.thermal` adds a temperature field to the flow solver: heat conducts, is carried by the flow, is released by
@@ -162,7 +166,7 @@ print(gradient.B.strength)                         # d(pressure gradient) / d(fi
 |---|---|
 | Vorticity of decaying quasi-2D turbulence with Hartmann-layer friction, 256², from t = 1 to 6. | The same run: vorticity at t = 0, 2 and 6, and the energy spectrum. |
 
-- Vortices merge under Hartmann friction. The spectrum panel draws `k^{−3}` as a guide line, not a fitted slope.
+- Hartmann friction drains energy, and the small vortices give way to fewer, larger ones. The spectrum panel draws `k^{−3}` as a guide line, not a fitted slope.
 - Every run checks the energy budget identity.
 - `python scripts/make_showcase_figures.py --only q2d` draws both in about 25 s on a laptop CPU;
   `python examples/q2d_turbulence_demo.py` runs 64² for 160 steps.
@@ -217,7 +221,7 @@ scale at 0.6–0.8.
 
 ![Time per step against problem size, CPU and GPU, both precisions](docs/_static/device_scaling.webp)
 
-*Time per step against problem size for the 3-D core and Q2D, on a CPU and one GPU, in both precisions, drawn from
+*Time per step against problem size for the 3-D core and Q2D, on a 36-core CPU and one RTX A4000 GPU, in both precisions, drawn from
 the recorded runs in [`benchmarks/results`](benchmarks/results).*
 
 On one idle RTX A4000 (JAX 0.10.2, matmul precision `highest`, median of 12 timed runs, not rerun on the current
