@@ -43,7 +43,7 @@ result reports:
 | `bc` | One entry per axis: `"periodic"`, `"wall"`, or from `hartmax.problem` `Wall(conductance=, conductivity=, thickness=, layers=, temperature=, heat_flux=)`, `Sides(lower, upper)` or `Open(profile=None)` (inflow at the lower x end, free outflow at the upper). |
 | `density`, `viscosity`, `conductivity` | Material properties. |
 | `B` | From `hartmax.fields`: `Uniform(bx, by, bz)`, `Fringe`, `Table(path, scale)` and `Func(fn, params)`. |
-| `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. |
+| `forcing`, `flow_rate` | The body force, or the flux that sets the drive of a periodic Stokes duct or the inlet of an `Open` axis; one of them. A run in time without heat holds `flow_rate` at every step and reports the drive in `pressure_gradient` (each step's in `history["pressure_gradient"]`); a heated run takes a forcing. |
 | `advection`, `thermal` | `"off"`, `"central"` or `"limited"` transport; a `Thermal(...)` adds heat transport. |
 
 Each preset has a kernel counterpart for the advanced layer, built from the same code:
@@ -62,6 +62,18 @@ or of Krasnov, Zikanov and Boeck 2011. HARTMAX builds a Hartmann channel, with
 the field normal to the walls, and `solve` solves it: the steady drive of
 `channel(re=100, ha=10)` converges at second order to the exact open-circuit
 value.
+
+`pipe` is a circular pipe of unit radius on a polar grid, axes `(r, theta, z)`,
+in the Stokes limit and unit material. Its `bc` is its thin wall at `r = 1`
+(`Wall(conductance)`, or `conductivity` and `thickness`, which give
+`c = sigma_w t / sigma`, the thin-wall limit with an error of order `t/a`; the
+lower end of `r` is the axis) and `"periodic"` on theta and z. The field and the forcing are
+Cartesian, z along the pipe: only the transverse field and the axial force act
+on the developed flow, so an axial field gives Poiseuille flow and a uniform
+transverse force moves nothing. `flow_rate` is the flux through the section, as
+for a duct: pi/8 for Poiseuille flow at unit forcing (changed in the next
+release: the flux, as for a duct; it was the mean velocity). A resolved wall (`layers`),
+a second wall on the axis, other `bc` or another field refuse in one sentence.
 
 ## Solvers
 
@@ -99,6 +111,30 @@ Three things to know about a `Solver`:
   `cells`. A script or TOML file with `cells` of 56 or more and no `cells_in_layer` now gets a finer layer mesh and a
   slightly different, more accurate answer. `pipe` likewise puts `max(6, radial // 8)` cells in its layer. To
   reproduce an earlier result, pass `cells_in_layer = 6`.
+
+Each kind of run reads only some options. `solve` refuses any other option set
+away from its default, so none is silently ignored. *steady* is a periodic or
+open duct or channel under `stokes`, `newton` or `march`; *projection* a run in
+time without heat; *heated* a run in time with `Problem.thermal`, under `euler`
+or `rk3`; `ThermalProblem` a heated kernel given to `solve` directly, whose flow
+is built already; *pipe* a polar `pipe` problem, solved in the Stokes limit.
+
+| option | steady | projection | heated euler | heated rk3 | `ThermalProblem` | `Q2D` | `pipe` |
+|---|---|---|---|---|---|---|---|
+| `method` | used | used | used | used | used | used | used |
+| `dt` | used | used | used | used | used | used | refused |
+| `steps` | refused | used | used | used | used | used | refused |
+| `tol` | used | refused | refused | refused | refused | refused | used |
+| `precision` | used | used | used | used | refused | refused | refused |
+| `dtype` | used | used | used | used | used | used | used |
+| `checkpoint` | refused | used | used | used | used | refused | refused |
+| `history` | refused | used | used | used | used | used | refused |
+| `advective_cfl_limit` | refused | refused | used | used | used | refused | refused |
+| `buoyancy_courant_limit` | refused | refused | used | used | used | refused | refused |
+| `divergence_tolerance` | refused | refused | used | used | used | refused | refused |
+| `magnetic_damping` | refused | used | used | used | refused | refused | refused |
+| `cfl` | refused | used | refused | used | refused | refused | refused |
+| `statistics` | refused | used | used | used | used | refused | refused |
 
 ## Derivatives
 
