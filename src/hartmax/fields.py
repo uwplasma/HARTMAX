@@ -25,7 +25,7 @@ try:
 except ImportError:  # pragma: no cover - older JAX keeps it in jax.core
     from jax.core import concrete_or_error
 
-from ._programs import is_traced
+from ._programs import host_values, is_traced
 from .core3d import ImposedField, fringe_field
 
 __all__ = ["Func", "Fringe", "Table", "Uniform", "load_tabulated_field", "write_tabulated_field_npz"]
@@ -60,8 +60,19 @@ def primal(value, what: str) -> float:
         ) from error
 
 
+def abstract(value) -> bool:
+    """Whether a leaf is traced with no value on the host (under :func:`jax.vmap` or :func:`jax.jit`)."""
+    return host_values(value) is None
+
+
 def split(value, what: str) -> tuple[float, object]:
-    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative."""
+    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative.
+
+    An abstract leaf (under :func:`jax.vmap` or :func:`jax.jit`) has no host value: the reference is one and the
+    scale is the leaf, which a run in time takes as an argument (:func:`hartmax.core3d.advance`).
+    """
+    if abstract(value):
+        return 1.0, value
     reference = primal(value, what)
     if not is_traced(value):
         return reference, 1.0

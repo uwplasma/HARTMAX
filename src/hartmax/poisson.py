@@ -317,7 +317,7 @@ def _probe(
 
     program = (key, line.shape, line.geometry, offset, tuple(map(tuple, positions)), "cpu")
     # In float64 whatever the run's dtype: the matrix is a host constant that both dtypes share.
-    with jax.default_device(jax.devices("cpu")[0]), x64(True):
+    with jax.default_device(jax.local_devices(backend="cpu")[0]), x64(True):
         # One program per stencil shape, the line's metric its arguments: a new mesh is not traced (2b.1).
         applied = grid_program(program, build, line, jax.ShapeDtypeStruct(units.shape, units.dtype))(units)
     return np.asarray(applied).reshape(len(positions), -1)[:, selection].T

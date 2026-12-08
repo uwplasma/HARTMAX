@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import os
 import pickle
+import threading
 from pathlib import Path
 
 import jax
@@ -48,6 +49,19 @@ def is_traced(*values) -> bool:
     )
 
 
+def host_values(tree):
+    """``tree`` with every leaf's value on the host, a derivative's primal included; None if a leaf has none (vmap, jit)."""
+    try:
+        from jax.extend.core import concrete_or_error
+    except ImportError:  # pragma: no cover - older JAX keeps it in jax.core
+        from jax.core import concrete_or_error
+
+    try:
+        return jax.tree.map(lambda leaf: jnp.asarray(concrete_or_error(None, leaf)), tree)
+    except jax.errors.ConcretizationTypeError:
+        return None
+
+
 def cache(maxsize: int):
     """:func:`functools.lru_cache` keyed also on the working float, so float32 and float64 builds are never shared."""
 
@@ -76,6 +90,29 @@ def _constants_as_constvars():
 
 _EXECUTABLES: collections.OrderedDict = collections.OrderedDict()
 _MAX_EXECUTABLES = 64
+_CACHE_SWAP = threading.Lock()
+
+
+def _compile_uncached(lowered):
+    """``lowered.compile()`` with JAX's persistent compilation cache suspended for this compile alone.
+
+    An executable read back from that cache serializes without its fused kernels (``Function ..._fusion not found``
+    in the process that loads it; jaxlib 0.6.2 and 0.10.2 alike), and a later compile in this process returns that
+    one, so a program that may be stored across processes is compiled with the cache off. JAX decides at a process's
+    first compile whether its cache is used, and its ``enable_compilation_cache`` switch acts only on that decision:
+    the decision is taken as configured and suspended here. ``is_cache_used`` and ``_cache_used`` are as read in JAX
+    0.7.2 to 0.12.1; in a JAX without them these lines are inert. The lock keeps two threads' save and restore from
+    interleaving, which would leave the cache off for the rest of the process.
+    """
+    from jax._src import compilation_cache as cache
+
+    with _CACHE_SWAP:
+        getattr(cache, "is_cache_used", lambda client: None)(jax.devices()[0].client)
+        used, cache._cache_used = getattr(cache, "_cache_used", None), False
+        try:
+            return lowered.compile()
+        finally:
+            cache._cache_used = used
 
 
 def shape_program(function, *arguments):
@@ -355,14 +392,7 @@ class ShapeProgram:
         lowered = staged.lower()
         # Equal for every problem of the shape; a problem's value in the program would change it.
         self.fingerprint = hashlib.sha256(lowered.as_text().encode()).hexdigest()
-        # An executable read back from JAX's persistent cache serializes without its fused kernels
-        # (``Function ..._fusion not found`` in the process that loads it; jaxlib 0.6.2 and 0.10.2
-        # alike), and a later compile in this process returns that one. One that may be stored
-        # across processes is therefore compiled with that cache off.
-        from jax._src import config
-
-        with config.enable_compilation_cache(not jax.config.jax_compilation_cache_dir):
-            self.executable = lowered.compile()
+        self.executable = _compile_uncached(lowered)
         self._first = (problem, values)
 
     def bind(self, problem):
@@ -475,15 +505,20 @@ def cpu_fingerprint() -> str | None:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _store_device() -> jax.Device:
+    """The single device that compiles these programs, including an explicit host CPU for stencil probes."""
+    device = jax.config.jax_default_device
+    return jax.local_devices(backend=device)[0] if device is None or isinstance(device, str) else device
+
+
 @functools.cache
-def _code_stamp() -> str:
+def _code_stamp(device: jax.Device) -> str:
     """The source of every package a solve traces, and the JAX that traced it."""
     import jaxlib
 
-    device = jax.devices()[0]
     flags = os.environ.get("XLA_FLAGS", "")
     stamp = (_STORE_FORMAT, jax.__version__, jaxlib.__version__, device.platform, device.device_kind, flags)
-    stamp += (cpu_fingerprint(),)
+    stamp += (cpu_fingerprint(), device.id)
     digest = hashlib.sha256(repr(stamp).encode() + device.client.platform_version.encode())
     for package in ("hartmax", "solvax"):
         root = Path(importlib.import_module(package).__file__).parent
@@ -501,7 +536,7 @@ def _store_path(key, suffix: str) -> Path | None:
     except (pickle.PicklingError, AttributeError, TypeError):
         return None
     flags = repr((jax.config.jax_enable_x64, jax.config.jax_default_matmul_precision))
-    digest = hashlib.sha256((_code_stamp() + flags).encode() + blob).hexdigest()
+    digest = hashlib.sha256((_code_stamp(_store_device()) + flags).encode() + blob).hexdigest()
     return Path(directory) / "hartmax_shapes" / f"{digest}.{suffix}"
 
 
@@ -537,7 +572,11 @@ class _StoredProgram:
         from jax.experimental.serialize_executable import deserialize_and_load
 
         self.keys, self.signature, self.skeleton = keys, signature, skeleton
-        self.call = deserialize_and_load(*pickle.loads(serialized))
+        # JAX defaults to every device on the backend, but the stored executable uses one.
+        device = _store_device()
+        self.call = deserialize_and_load(
+            *pickle.loads(serialized), backend=device.client, execution_devices=[device]
+        )
         self.path, self.broken = None, False
 
     def bind(self, problem, fallback):
