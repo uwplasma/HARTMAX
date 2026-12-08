@@ -28,7 +28,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -91,22 +91,24 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
         f"{float(result.diagnostics.energy_budget_residual):.2e}"
     )
 
+    # The movie starts at t = 1, once vortices have formed, and shows every second record on 256 pixels.
     cmap = plt.get_cmap("RdBu_r")
     images = []
-    for frame in frames[::2]:
-        rgba = cmap(0.5 + 0.5 * np.clip(frame.T[::-1] / limit, -1.0, 1.0))
-        images.append(
-            Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((320, 320), Image.LANCZOS)
-        )
+    for index in range(10, len(frames), 2):
+        rgba = cmap(0.5 + 0.5 * np.clip(frames[index].T[::-1] / limit, -1.0, 1.0))
+        image = Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((256, 256), Image.LANCZOS)
+        ImageDraw.Draw(image).text((6, 4), f"t = {index * stride * problem.dt:.1f}", fill=(0, 0, 0))
+        images.append(image)
     images[0].save(
         STATIC / "q2d_turbulence_256.webp",
         save_all=True,
         append_images=images[1:],
-        duration=120,
+        duration=200,
         loop=0,
-        quality=52,
+        quality=40,
         method=6,
     )
+    print(f"wrote q2d_turbulence_256.webp: {(STATIC / 'q2d_turbulence_256.webp').stat().st_size // 1024} KiB")
 
     def spectrum(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         k2 = kx**2 + ky**2
@@ -266,7 +268,9 @@ def validation_ladder(
             lw=1.4,
             label=f"c = {conductance:g}" if conductance else "insulating",
         )
-    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % gate")
+    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % test bound, insulating")
+    axes[1].set_xticks(hartmann_numbers, [f"{h:g}" for h in hartmann_numbers])
+    axes[1].xaxis.set_minor_formatter(plt.NullFormatter())
     axes[1].set_xlabel("Ha")
     axes[1].set_ylabel("relative error in Q / A")
     axes[1].set_title(f"Flow rate vs the spectral reference, {cells}² cells", fontsize=11)

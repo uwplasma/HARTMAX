@@ -66,7 +66,7 @@ Hartmann flow between two plates against its exact profile.
 
 - Hartmann profiles at Ha 20, 100 and 300 collapse onto `1 − e^{−ξ}` when plotted against the wall distance in layer
   widths; the points are a spectral solve, the lines are HARTMAX (figure under [Validation](#validation)).
-- The flow rate is within 0.4–2.3 % of the reference on a fixed 48² mesh, across insulating walls and wall
+- The flow rate is within 0.45–2.6 % of the reference on a fixed 48² mesh, across insulating walls and wall
   conductance 0.027 and 0.1.
 - The error is second order in the mesh, so the error at a fixed mesh growing with the field is a resolution
   statement rather than a model one.
@@ -261,7 +261,7 @@ gives every result with its gate, what is still at the research stage, and the m
 
 | Comparison | What it establishes | Status |
 |---|---|---|
-| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls, Ha 0 to 1000 | independent of the package; 0.4–2.3 % on the meshes above |
+| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls, Ha 0 to 1000 | independent of the package; 0.45–2.6 % on the meshes above |
 | [`validation/pipe.py`](validation/pipe.py) spectral solve | Pipe flow rates, insulating and conducting walls, Ha 0 to 100 | independent of the package; 0.04–0.43 % |
 | Analytic Hartmann, Shercliff, Hunt and Poiseuille | Profiles and flow rates in every limit that has a closed form | `python examples/hartmann_example.py` |
 | FreeMHD (OpenFOAM `epotFoam`), B2 case | Both codes run the frozen B2 inputs ([`validation/freemhd.py`](validation/freemhd.py)); HARTMAX through the inertialess core-flow model | executions gated; the cross-code pressure comparison is reported, not gated |

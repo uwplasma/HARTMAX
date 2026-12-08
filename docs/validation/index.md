@@ -29,7 +29,7 @@ Wrote artifacts/examples/hartmann/hartmann_summary.json
 ## Results at a glance
 
 - **Ducts.** Hartmann profiles at Ha 20, 100 and 300 collapse onto $1 - e^{-\xi}$. The flow rate is within
-  0.4–2.3 % of `validation/shercliff.py` on a 48² mesh, converging at second order. That reference is a Chebyshev
+  0.45–2.6 % of `validation/shercliff.py` on a 48² mesh, converging at second order. That reference is a Chebyshev
   solve that shares no operator, mesh or solver with the package.
 - **Pipes.** $Q/A = 1/8$ at zero field (Hagen–Poiseuille), and within 0.04–0.43 % of `validation/pipe.py` over
   Ha 0 to 100.
