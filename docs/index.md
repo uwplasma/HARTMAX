@@ -177,4 +177,5 @@ adr/0009-magnetoconvection-benchmark
 adr/0010-high-re-and-api-2
 adr/0011-blanket-multiphysics-optimization
 adr/0012-one-implementation-per-concept
+adr/0013-flat-free-surface
 ```

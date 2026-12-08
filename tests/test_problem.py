@@ -164,6 +164,9 @@ def test_the_kernel_constructors_build_the_objects_of_the_presets():
     )
     with pytest.raises(NotImplementedError, match="Stokes"):
         hartmax.solve(preset.replace(advection="central"), Solver(method="newton"))
+    for wall in (Wall(slip=True), Wall(grounded=True)):
+        with pytest.raises(NotImplementedError, match="free surface or electrode"):
+            hartmax.solve(preset.replace(bc=(wall,) + preset.bc[1:]))
 
 
 def test_resolved_walls_are_the_kernel_wall_layers():
@@ -301,7 +304,9 @@ def test_the_heated_duct_run_is_the_kernel_thermal_run_bit_for_bit():
     state = initial_thermal_state(heated, 0.0)
     source = Field(jnp.full(flow.grid.shape, 0.5), (CENTER,) * 3, flow.grid)
     step = build_thermal_step(heated, dtype=jnp.result_type(float))
-    final, history = jax.jit(lambda s: advance_thermal(step, s, source, 40))(state)
+    final, history = jax.jit(lambda s, q: advance_thermal(step, s, q, 40))(
+        state, source
+    )  # q as solve passes it
     assert _same((found.temperature, found.velocity), (final.temperature, final.velocity))
     assert _same(found.history, history)
     assert bool(jnp.all(found.history.finite)) and found.history.heat_balance_residual.shape == (40,)
@@ -629,6 +634,8 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
         Problem(stokes.grid, bc=("periodic", "slip", "wall")).ends(1)
     with pytest.raises(NotImplementedError, match="Open axis is x"):
         hartmax.solve(Problem(stokes.grid, bc=("periodic", Open(), "wall"), flow_rate=1.0))
+    with pytest.raises(NotImplementedError, match="no grounded wall"):
+        hartmax.solve(Problem(stokes.grid, bc=(Open(), Wall(grounded=True), "wall"), flow_rate=1.0))
     with pytest.raises(NotImplementedError, match="one conductance"):
         hartmax.solve(stokes.replace(bc=("periodic", Sides(Wall(0.1), Wall(0.2)), "wall")))
     with pytest.raises(ValueError, match="not both"):
@@ -1087,8 +1094,8 @@ _BOX = Grid(axis(8, 0.0, 2.0), axis(8, 0.0, 2.0), axis(8, -1.0, 1.0))
 _RUN = Solver(method="euler", dt=0.01, steps=4)
 
 
-def _channel(strength):
-    field = Uniform(strength=strength, direction=(0.0, 0.0, 1.0))
+def _channel(strength, direction=(0.0, 0.0, 1.0)):
+    field = Uniform(strength=strength, direction=direction)
     return Problem(
         _BOX, bc=("periodic", "periodic", "wall"), B=field, forcing=(1.0, 0.0, 0.0), advection="limited"
     )
@@ -1286,14 +1293,17 @@ def test_forward_mode_through_an_ensemble_meets_reverse_mode():
 
 
 @pytest.mark.parametrize(
-    ("method", "damping", "inside", "outside", "message"),
+    ("method", "damping", "inside", "outside", "message", "direction"),
     [
-        ("euler", "explicit", 14.1, 14.2, "explicit Lorentz force"),
-        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force"),
-        ("rk3", "implicit", 25.9, 26.0, "implicit damping shift"),
+        ("euler", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
+        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
+        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (3 / 7, 2 / 7, 6 / 7)),
+        ("rk3", "implicit", 25.9, 26.0, "implicit damping shift", (0.0, 0.0, 1.0)),
     ],
 )
-def test_magnetic_damping_is_checked_at_each_member_s_field(method, damping, inside, outside, message):
+def test_magnetic_damping_is_checked_at_each_member_s_field(
+    method, damping, inside, outside, message, direction
+):
     """A strength with a host value raises past the bound. A mapped member past it returns NaN and non-finite."""
     solver = dataclasses.replace(_RUN, method=method, magnetic_damping=damping)
 
@@ -1301,7 +1311,7 @@ def test_magnetic_damping_is_checked_at_each_member_s_field(method, damping, ins
         return hartmax.solve(problem.replace(advection="off"), solver)
 
     def energy(strength):
-        return jnp.sum(run(_channel(strength)).velocity[0].data ** 2)
+        return jnp.sum(run(_channel(strength, direction)).velocity[0].data ** 2)
 
     def fields(problem):
         result = run(problem)
@@ -1310,9 +1320,11 @@ def test_magnetic_damping_is_checked_at_each_member_s_field(method, damping, ins
     for call in (energy, jax.grad(energy)):
         with pytest.raises(ValueError, match=message):
             call(outside)
-    velocity, finite = hartmax.ensemble(fields, [_channel(jnp.asarray(b)) for b in (inside, outside)])
+    velocity, finite = hartmax.ensemble(
+        fields, [_channel(jnp.asarray(b), direction) for b in (inside, outside)]
+    )
     assert np.asarray(finite[0]).all() and not np.asarray(finite[1]).any()
-    assert _worst(velocity[0], run(_channel(inside)).velocity[0].data) < 1e-14
+    assert _worst(velocity[0], run(_channel(inside, direction)).velocity[0].data) < 1e-14
     assert np.isnan(np.asarray(velocity[1])).all()
 
 
@@ -1409,9 +1421,14 @@ def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
             k, 6, start, viscous=k.viscous_factorizations(RK3), scheme=RK3, dt=0.01, flow_rate=2.0, **scale
         )  # noqa: E731
 
+    scaled_run = jax.jit(lambda s: held(kernel(1.0), field_scale=s))
+    expected = held(kernel(3.0)).velocity
     for scale in (3.0, jnp.asarray(3.0)):
-        found = jax.jit(lambda s: held(kernel(1.0), field_scale=s).velocity)(scale)
-        assert _worst(found, held(kernel(3.0)).velocity) < 1e-12
+        assert _worst(scaled_run(scale).velocity, expected) < 1e-12
+    rejected = scaled_run(26.0)
+    assert not np.asarray(rejected.finite).any() and float(rejected.time) == 0.0
+    assert np.isnan(np.asarray(rejected.drive)).all()
+    assert np.isnan(np.asarray(rejected.velocity[0].data)).all()
 
 
 def test_two_threads_compiling_probes_leave_the_compilation_cache_as_it_was():

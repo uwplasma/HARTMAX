@@ -14,8 +14,9 @@
 
 HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
-quasi-two-dimensional vortex dynamics. Every result is differentiable end to end, so a design study can take
-gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
+quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
+[documented limits](https://hartmax.readthedocs.io/en/latest/getting_started/problem.html#derivatives), so a design
+study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
 the solvers and implicit derivatives.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)
@@ -55,6 +56,8 @@ Hartmann flow between two plates against its exact profile.
 - **Runs in time,** by `Solver(method="euler" | "rk3", dt=, steps=)`. An `Output` writes records, ParaView files and
   a summary, and a later run restarts from them bit for bit.
 - **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
+- **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into
+  grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
 
 ## Running in parallel
@@ -120,6 +123,7 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
+| `python examples/crucible_pool_example.py` | pool stirred by an arc on its free surface, and the mixing's gradient |
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and

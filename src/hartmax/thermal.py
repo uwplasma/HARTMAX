@@ -58,6 +58,7 @@ smallest eigenvalue of the cross-section.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import NamedTuple
@@ -67,6 +68,7 @@ import jax.numpy as jnp
 import numpy as np
 import solvax
 
+from ._programs import is_traced
 from .axial import _lift
 from .core3d import (
     EULER,
@@ -74,6 +76,8 @@ from .core3d import (
     ChannelProblem,
     Tableau,
     _advance_momentum,
+    _bounded_field,
+    _injected,
     _lorentz_from_currents,
     conjugate_grid,
     enforce_face_constraints,
@@ -131,6 +135,7 @@ __all__ = [
     "developed_wall_temperature",
     "initial_thermal_state",
     "load_attribution",
+    "scalar_variance",
     "thermal_boundary",
     "validate_developed_inputs",
     "validate_thermal_inputs",
@@ -214,6 +219,9 @@ class ThermalProblem:
     ``"reservoir_flux"`` brings in the reservoir temperature each step is given
     as ``backflow_temperature``, a prescribed total heat flux ``C u T_res``.
 
+    ``marangoni`` is the slope of the surface tension in temperature: on the flow's free-slip ends it adds the
+    thermocapillary stress ``marangoni * grad_s T``. ``scalar_diffusivity``, when not ``None``, carries a
+    passive scalar (``ThermalState.scalar``) by the heat's fluxes, with no flux through walls and zero at an inlet.
     ``walls`` adds solid walls that conduct and store heat: per axis ``(lower, upper)``, each
     ``None`` or a :class:`hartmax.core3d.SolidWall`, on axes 1 and 2. The temperature then lives on
     :attr:`thermal_grid`, ``thermal_conditions`` hold on its outer surface, and the flow stays on its own grid
@@ -232,6 +240,8 @@ class ThermalProblem:
     advection: str = "upwind"
     outlet_backflow: str = "error"
     walls: tuple = ((None, None), (None, None), (None, None))
+    marangoni: float = 0.0
+    scalar_diffusivity: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.flow, ChannelProblem):
@@ -282,6 +292,20 @@ class ThermalProblem:
             component and flow.is_periodic for component, flow in zip(self.gravity, self.flow.conditions)
         ):
             raise ValueError("gravity along a periodic axis is refused while expansion_coefficient > 0")
+        if not np.isfinite(self.marangoni):
+            raise ValueError("marangoni must be finite")
+        if float(self.marangoni) and not any(s for pair in self.flow.slip for s in pair):
+            raise ValueError("marangoni requires at least one free-slip wall on flow")
+        if any(
+            s and w is not None
+            for pair, wpair in zip(self.flow.slip, self.walls, strict=True)
+            for s, w in zip(pair, wpair, strict=True)
+        ):
+            raise ValueError("a free-slip surface takes no solid wall")
+        if self.scalar_diffusivity is not None and not (
+            np.isfinite(self.scalar_diffusivity) and float(self.scalar_diffusivity) >= 0.0
+        ):
+            raise ValueError("scalar_diffusivity must be nonnegative and finite")
 
     def _add_walls(self) -> None:
         """Keep ``walls`` as tuples and, with any, the extended grid and each cell's ``k`` and ``rho c_p``."""
@@ -510,6 +534,66 @@ def _buoyancy(temperature: Field, problem: ThermalProblem) -> tuple[Field, Field
     return cell_force_to_faces(force, problem.flow.scalar_conditions, zero_walls=True)
 
 
+def _marangoni(
+    temperature: Field, problem: ThermalProblem, coefficient: float | jnp.ndarray | None = None
+) -> tuple[Field, Field, Field] | None:
+    """Return the thermocapillary shear force density ``(gamma_T / dz) grad_t T_s`` on free-slip wall layers."""
+    gamma_t = problem.marangoni if coefficient is None else coefficient
+    flow = problem.flow
+    if not any(s for pair in flow.slip for s in pair) or (not is_traced(gamma_t) and float(gamma_t) == 0.0):
+        return None
+    grid, block, dtype = flow.grid, problem.fluid_block, temperature.dtype
+    forces = [jnp.zeros(grid.offset_shape(velocity_offset(c)), dtype=dtype) for c in range(3)]
+    for axis, pair in enumerate(flow.slip):
+        if not any(pair):
+            continue
+        padded = pad(temperature.data, axis, problem.thermal_conditions[axis], grid=temperature.grid)
+        n = padded.shape[axis]
+        for side, active in enumerate(pair):
+            if not active:
+                continue
+            i0, i1, cell = (0, 1, 0) if side == 0 else (n - 1, n - 2, -1)
+            wall_t = (
+                0.5
+                * (
+                    jax.lax.slice_in_dim(padded, i0, i0 + 1, axis=axis)
+                    + jax.lax.slice_in_dim(padded, i1, i1 + 1, axis=axis)
+                )[tuple(slice(None) if a == axis else block[a] for a in range(3))]
+            )
+            scale = jnp.asarray(gamma_t, dtype=dtype) / float(grid.widths[axis][cell])
+            for c in range(3):
+                if c == axis:
+                    continue
+                cond_c = BoundaryCondition(PERIODIC if flow.conditions[c].is_periodic else NEUMANN)
+                grad_c = padded_gradient(pad(wall_t, c, cond_c), grid, c, cond_c)
+                if not cond_c.is_periodic:
+                    slab_c = (slice(None),) * c
+                    grad_c = grad_c.at[slab_c + (0,)].set(0.0).at[slab_c + (-1,)].set(0.0)
+                forces[c] = (
+                    forces[c].at[(slice(None),) * axis + (cell,)].add(scale * jnp.squeeze(grad_c, axis=axis))
+                )
+    return tuple(Field(data, velocity_offset(c), grid) for c, data in enumerate(forces))
+
+
+def _sum_forces(*terms: tuple[Field, Field, Field] | None) -> tuple[Field, Field, Field] | None:
+    active = [term for term in terms if term is not None]
+    if not active:
+        return None
+    first = active[0]
+    for other in active[1:]:
+        first = tuple(a.replace_data(a.data + b.data) for a, b in zip(first, other, strict=True))
+    return first
+
+
+def scalar_variance(scalar: Field) -> jnp.ndarray:
+    """Return the volume-weighted concentration variance ``<(c - <c>)^2>``."""
+    ones = scalar.replace_data(jnp.ones_like(scalar.data))
+    volume = cell_inner_product(ones, ones)
+    mean = cell_inner_product(scalar, ones) / volume
+    centered = scalar.replace_data(scalar.data - mean)
+    return cell_inner_product(centered, centered) / volume
+
+
 def _outlet_hydrostatic(buoyancy: tuple[Field, Field, Field], problem: ThermalProblem) -> jnp.ndarray:
     """The outlet face's pressure at rest under the buoyancy of the last layer of cells.
 
@@ -547,6 +631,7 @@ class ThermalState(NamedTuple):
     time: jnp.ndarray
     pressure: Field | None = None
     statistics: dict | None = None
+    scalar: Field | None = None
 
 
 def _with_pressure(state: ThermalState) -> ThermalState:
@@ -642,17 +727,30 @@ def initial_thermal_state(
     temperature: float | np.ndarray,
     velocity: tuple[Field, Field, Field] | None = None,
     time: float = 0.0,
+    scalar: float | np.ndarray | None = None,
 ) -> ThermalState:
     """Return a state from an explicit temperature, a number or an array over the cells.
 
     The velocity is the flow at rest unless given; a given one must already meet
     the face constraints and be divergence free, as :func:`validate_thermal_inputs` checks.
+    ``scalar``, when supplied, initializes the passive concentration field on ``problem.flow.grid``.
     """
     _cartesian(problem)
     grid, dtype = problem.thermal_grid, jnp.result_type(float)
     data = jnp.broadcast_to(jnp.asarray(temperature, dtype=dtype), grid.shape)
     velocity = zero_velocity(problem.flow) if velocity is None else tuple(velocity)
-    return _with_pressure(ThermalState(velocity, Field(data, _CELL, grid), jnp.asarray(time, dtype=dtype)))
+    solute = (
+        None
+        if scalar is None
+        else Field(
+            jnp.broadcast_to(jnp.asarray(scalar, dtype=dtype), problem.flow.grid.shape),
+            _CELL,
+            problem.flow.grid,
+        )
+    )
+    return _with_pressure(
+        ThermalState(velocity, Field(data, _CELL, grid), jnp.asarray(time, dtype=dtype), scalar=solute)
+    )
 
 
 def validate_thermal_inputs(
@@ -695,7 +793,20 @@ def validate_thermal_inputs(
             raise ValueError(f"{name} must be positive and finite")
     advective_cfl_limit = _SCHEMES[problem.advection] if advective_cfl_limit is None else advective_cfl_limit
     flow, dtype = problem.flow, jnp.result_type(float)
-    _check_fields(problem, state.velocity, [(state.temperature, "temperature"), (heat_source, "heat source")])
+    sample = heat_source(state.time) if callable(heat_source) else heat_source
+    _check_fields(problem, state.velocity, [(state.temperature, "temperature"), (sample, "heat source")])
+    if state.scalar is not None:
+        if problem.scalar_diffusivity is None:
+            raise ValueError("a state with scalar requires problem.scalar_diffusivity")
+        if not (
+            isinstance(state.scalar, Field)
+            and state.scalar.grid == flow.grid
+            and state.scalar.offset == _CELL
+            and state.scalar.shape == flow.grid.shape
+            and state.scalar.dtype == dtype
+            and np.all(np.isfinite(np.asarray(state.scalar.data)))
+        ):
+            raise ValueError("the scalar must be a finite cell Field on flow.grid of the compute dtype")
     pressure = _with_pressure(state).pressure
     if not (
         isinstance(pressure, Field)
@@ -772,6 +883,9 @@ def build_thermal_step(
     force: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
     scheme: Tableau = EULER,
     cfl: float | None = None,
+    magnetic_field: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
+    boundary_current: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
+    marangoni: float | jnp.ndarray | None = None,
 ) -> Callable[[ThermalState, Field], tuple[ThermalState, ThermalDiagnostics]]:
     """Factorize on the host and return the pure step ``(state, heat_source) -> (state, diagnostics)``.
 
@@ -779,7 +893,10 @@ def build_thermal_step(
     float64 with x64 enabled before setup, else float32. The step is bound to
     this problem's time step, properties, boundary data and precision; rebuild it
     when any of them changes. ``heat_source`` is the external heat per unit volume
-    and time on the cells.
+    and time on the cells, a field or a function of time; RK3 takes the function at each stage's time.
+
+    ``magnetic_field`` and ``boundary_current`` are functions of time for :func:`hartmax.core3d.face_currents`,
+    which states their bounds; ``marangoni`` replaces the problem's coefficient with a value that may be traced.
 
     Under Euler, the default, everything is taken from the old state, a first-order partitioned step: one
     electric solve gives the Lorentz force and the Joule heat, buoyancy comes from
@@ -825,6 +942,10 @@ def build_thermal_step(
     buoyant = bool(float(problem.expansion_coefficient) and any(problem.gravity))
     if hold_flow and buoyant:
         raise ValueError("a held flow takes no buoyancy")
+    if hold_flow and (float(problem.marangoni) or marangoni is not None):
+        raise ValueError("a held flow takes no Marangoni shear")
+    if marangoni is not None and (is_traced(marangoni) or float(marangoni)) and not any(map(any, flow.slip)):
+        raise ValueError("marangoni requires at least one free-slip wall on flow")
     if hold_flow and force is not None:
         raise ValueError("a held flow takes no force")
     if flow.open_axis is not None and buoyant and problem.gravity[flow.open_axis]:
@@ -840,12 +961,34 @@ def build_thermal_step(
         raise ValueError("central heat transport is unstable under Euler at every step; use RK3")
     factorization = flow.factorization()
     viscous = None if hold_flow else flow.viscous_factorizations(*(() if scheme is EULER else (scheme,)))
-    if flow.conducting_walls:
+    if flow.conducting_walls or flow.electric_conditions is not None:
         flow.potential_factorization()  # built once here, so tracing only looks it up
+    for drive, check in ((magnetic_field, _bounded_field), (boundary_current, _injected)):
+        if drive is not None:  # refuse here what the first step would
+            check(drive(jnp.zeros((), dtype)), flow)
     dt, alpha, capacity = float(flow.dt), problem.diffusivity, problem.heat_capacity
     reference, beta = float(problem.reference_temperature), float(problem.expansion_coefficient)
     upwind = problem.advection != "off"  # either scheme carries heat with the flow
     walled, grid, block = problem.has_walls, problem.thermal_grid, problem.fluid_block
+    scalar_diffusion, scalar_problem = None, None
+    if problem.scalar_diffusivity is not None:
+        s_conds = tuple(
+            BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+            if c.is_mixed
+            else BoundaryCondition(PERIODIC if c.is_periodic else NEUMANN)
+            for c in flow.conditions
+        )
+        scalar_diffusion = fast_diagonal_helmholtz(
+            flow.grid,
+            _CELL,
+            s_conds,
+            shift=1.0,
+            coefficient=dt * float(problem.scalar_diffusivity),
+            precision=flow.precision,
+        )
+        scalar_problem = replace(
+            problem, walls=((None, None),) * 3, thermal_conditions=s_conds, marangoni=0.0
+        )
 
     def total(data):
         return cell_inner_product(Field(data, _CELL, grid), Field(jnp.ones_like(data), _CELL, grid))
@@ -887,9 +1030,19 @@ def build_thermal_step(
         state: ThermalState, heat_source: Field, *, backflow_temperature: float | jnp.ndarray | None = None
     ) -> tuple[ThermalState, ThermalDiagnostics]:
         state = _with_pressure(state)
+        if (state.scalar is None) != (scalar_diffusion is None):
+            raise ValueError("a state carries a scalar exactly when the problem has a scalar_diffusivity")
+        if callable(heat_source):
+            heat_source = heat_source(state.time)
         velocity, temperature, pressure = state.velocity, state.temperature, state.pressure
         reservoir = _reservoir(problem, backflow_temperature, compute)
-        _, currents, field = face_currents(velocity, flow, factorization)
+        _, currents, field = face_currents(
+            velocity,
+            flow,
+            factorization,
+            magnetic_field=None if magnetic_field is None else magnetic_field(state.time),
+            boundary_current=None if boundary_current is None else boundary_current(state.time),
+        )
         joule = problem.on_thermal_grid(_joule_heating(currents, problem).data)
         if hold_flow:
             moved = velocity
@@ -898,14 +1051,11 @@ def build_thermal_step(
             fluid = Field(temperature.data[block], _CELL, flow.grid) if walled else temperature
             buoyancy = _buoyancy(fluid, problem)
             outlet = None if buoyancy is None or inflow is None else _outlet_hydrostatic(buoyancy, problem)
-            extra = buoyancy
-            if force is not None:
-                pushed = force(state.time)
-                extra = (
-                    pushed
-                    if extra is None
-                    else tuple(b.replace_data(b.data + f.data) for b, f in zip(extra, pushed, strict=True))
-                )
+            extra = _sum_forces(
+                buoyancy,
+                _marangoni(temperature, problem, marangoni),
+                None if force is None else force(state.time),
+            )
             moved, pressure = _advance_momentum(
                 velocity,
                 body,
@@ -953,7 +1103,13 @@ def build_thermal_step(
             dt * jnp.max(outgoing_rate(velocity)) if upwind else jnp.zeros((), compute),
             beta * excess,
         )
-        new = state._replace(velocity=moved, temperature=heated, time=state.time + dt, pressure=pressure)
+        solute = state.scalar
+        if solute is not None:
+            s_div = divergence(_upwind_fluxes(solute, velocity, scalar_problem)).data if upwind else 0.0
+            solute = scalar_diffusion.solve(solute.replace_data(solute.data - dt * s_div))
+        new = state._replace(
+            velocity=moved, temperature=heated, time=state.time + dt, pressure=pressure, scalar=solute
+        )
         exchange = _outlet_exchange(velocity, reservoir, problem, compute)
         buoyant = _buoyancy_courant(temperature, problem)
         leaves = jax.tree_util.tree_leaves((new, values, exchange[:3], buoyant))
@@ -961,16 +1117,44 @@ def build_thermal_step(
         return new, ThermalDiagnostics(*values, finite, *exchange, buoyant, iterations)
 
     if scheme is not EULER:
-        thermal_step = _staged(problem, scheme, cfl, factorization, viscous, total, upwind)
+        thermal_step = _staged(
+            problem,
+            scheme,
+            cfl,
+            factorization,
+            viscous,
+            total,
+            upwind,
+            (scalar_diffusion, scalar_problem),
+            (magnetic_field, boundary_current, marangoni),
+        )
     thermal_step.problem = problem
     thermal_step.hold_flow = hold_flow  # load_attribution needs a flow the load cannot move
-    thermal_step.affine = hold_flow and problem.advection in ("upwind", "off")  # and a transport linear in T
+    # advance_thermal keeps a compiled run only of a step that closes over nothing callable or traced.
+    drives = (force, magnetic_field, boundary_current, marangoni, flow.potential_walls)
+    numbers = (*vars(problem).values(), *vars(flow).values())  # a forcing or a coefficient may be a tracer
+    thermal_step.cacheable = all(d is None for d in drives) and not is_traced(*numbers)
+    thermal_step.affine = (
+        hold_flow and problem.advection in ("upwind", "off") and boundary_current is None
+    )  # and a transport linear in T
     return thermal_step
 
 
-def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscous, total, upwind):
+def _staged(
+    problem: ThermalProblem,
+    scheme: Tableau,
+    cfl,
+    factorization,
+    viscous,
+    total,
+    upwind,
+    scalar_pair=(None, None),
+    drives=(None, None, None),
+):
     """The step of :func:`build_thermal_step` under a multi-stage ``scheme``: heat and flow advance stage by stage."""
     flow, capacity, alpha = problem.flow, problem.heat_capacity, problem.diffusivity
+    scalar_diffusion, scalar_problem = scalar_pair
+    magnetic_field, boundary_current, marangoni = drives
     diffusion, conditions, lift = (
         problem.diffusion_factorization(),
         problem.thermal_conditions,
@@ -986,32 +1170,61 @@ def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscou
 
     def thermal_step(state, heat_source, *, backflow_temperature=None):
         state = _with_pressure(state)
+        if (state.scalar is None) != (scalar_diffusion is None):
+            raise ValueError("a state carries a scalar exactly when the problem has a scalar_diffusivity")
         velocity, temperature = state.velocity, state.temperature
         largest = jnp.asarray(flow.dt, temperature.dtype)
         rate = jnp.max(outgoing_rate(velocity))
         dt = largest if limit is None else limit / jnp.maximum(rate, limit / largest)
         u, heated, pressure_field, carried, before = velocity, temperature, state.pressure, None, None
+        solute, s_before, now = state.scalar, None, state.time
         joule_power, transport_sum, conducted_sum, out = 0.0, 0.0, 0.0, 0.0
+        timed = callable(heat_source)  # a source in time is taken at each stage's own time
+        external_rate = 0.0 if timed else heat_source.data
         for k, (explicit, previous, implicit) in enumerate(
             zip(scheme.explicit, scheme.carried, scheme.implicit)
         ):
-            _, currents, field = face_currents(u, flow, factorization)
+            _, currents, field = face_currents(
+                u,
+                flow,
+                factorization,
+                magnetic_field=None if magnetic_field is None else magnetic_field(now),
+                boundary_current=None if boundary_current is None else boundary_current(now),
+            )
             body = face_lorentz_force(_lorentz_from_currents(currents, field, flow), flow)
             joule, transport = heat_rate(heated, u, currents)
-            explicit_rate = (joule + heat_source.data) / capacity - transport
+            source = heat_source(now).data if timed else external_rate
+            explicit_rate = (joule + source) / capacity - transport
             old = explicit + previous - implicit
             conducted = alpha * laplacian(heated, conditions).data
             change = explicit * explicit_rate + old * conducted + implicit * alpha * lift.data
             if before is not None:
                 change = change + previous * before[0]
             solver = replace(diffusion, coefficient=implicit * dt * alpha)
+            extra = _sum_forces(_buoyancy(heated, problem), _marangoni(heated, problem, marangoni))
+            u_prev = u
             u, pressure_field, _, carried = _advance_momentum(
-                u, body, flow, viscous[k], extra_force=_buoyancy(heated, problem),
+                u, body, flow, viscous[k], extra_force=extra,
                 weights=(explicit, previous, implicit), carried=carried, pressure=pressure_field,
                 dynamic=(dt, 1.0, None),
             )  # fmt: skip
             new = solver.solve(heated.replace_data(heated.data + dt * change))
+            if solute is not None:
+                s_diff = float(problem.scalar_diffusivity)
+                s_adv = -divergence(_upwind_fluxes(solute, u_prev, scalar_problem)).data if upwind else 0.0
+                s_change = (
+                    explicit * s_adv
+                    + old * s_diff * laplacian(solute, scalar_problem.thermal_conditions).data
+                )
+                if s_before is not None:
+                    s_change = s_change + previous * s_before
+                s_solver = replace(scalar_diffusion, coefficient=implicit * dt * s_diff)
+                solute, s_before = s_solver.solve(solute.replace_data(solute.data + dt * s_change)), s_adv
             joule_power = joule_power + explicit * joule + (0.0 if before is None else previous * before[1])
+            if timed:
+                external_rate = (
+                    external_rate + explicit * source + (0.0 if before is None else previous * before[3])
+                )
             transport_sum = (
                 transport_sum + explicit * transport + (0.0 if before is None else previous * before[2])
             )
@@ -1019,15 +1232,16 @@ def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscou
                 conducted_sum + old * conducted + implicit * alpha * laplacian(new, conditions).data
             )
             out = out + old * _heat_out(heated, problem) + implicit * _heat_out(new, problem)
-            before, heated = (explicit_rate, joule, transport), new
+            before, heated = (explicit_rate, joule, transport, source), new
+            now = now + (explicit + previous) * dt
         stored = heated.data - temperature.data
-        sources = joule_power + heat_source.data
+        sources = joule_power + external_rate
         balance = stored / dt + transport_sum - conducted_sum - sources / capacity
         storage, sensible = (
             total(capacity * stored) / dt,
             total(capacity * (heated.data - reference)),
         )
-        joule_total, external = total(joule_power), total(heat_source.data)
+        joule_total, external = total(joule_power), total(external_rate)
         excess = jnp.maximum(*(jnp.max(jnp.abs(t.data - reference)) for t in (temperature, heated)))
         zero = jnp.zeros((), temperature.dtype)
         values = (
@@ -1036,7 +1250,9 @@ def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscou
             storage + out - joule_total - external, jnp.max(jnp.abs(balance)),
             dt * rate if upwind else zero, float(problem.expansion_coefficient) * excess,
         )  # fmt: skip
-        new = state._replace(velocity=u, temperature=heated, time=state.time + dt, pressure=pressure_field)
+        new = state._replace(
+            velocity=u, temperature=heated, time=state.time + dt, pressure=pressure_field, scalar=solute
+        )
         buoyant = _buoyancy_courant(temperature, problem) * dt / float(flow.dt)
         leaves = jax.tree_util.tree_leaves((new, values, buoyant))
         finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(leaf)) for leaf in leaves]))
@@ -1049,7 +1265,7 @@ def _staged(problem: ThermalProblem, scheme: Tableau, cfl, factorization, viscou
 def advance_thermal(
     thermal_step: Callable[[ThermalState, Field], tuple[ThermalState, ThermalDiagnostics]],
     state: ThermalState,
-    heat_source: Field,
+    heat_source: Field | Callable[[jnp.ndarray], Field],
     steps: int,
     *,
     checkpoint: bool = True,
@@ -1068,18 +1284,35 @@ def advance_thermal(
     A step whose new state is not finite is not taken, under either scheme: the run holds the last finite state
     and its time, while the step's diagnostics still report.
 
-    ``backflow_temperature`` goes to every step, constant over the call as the
-    heat source is. The carry is the state alone and only the scalar diagnostics are stacked, one
-    per step, so no field history is kept. ``steps`` is static and the heat source
-    is constant over the call. ``checkpoint`` recomputes each step in reverse mode
-    rather than storing its intermediates; a differentiated run still keeps one
-    state per step.
+    ``backflow_temperature`` goes to every step, constant over the call. The carry is the state alone and only
+    the scalar diagnostics are stacked, one per step, so no field history is kept. ``steps`` is static.
+    ``checkpoint`` recomputes each step in reverse mode rather than storing its intermediates; a differentiated
+    run still keeps one state per step.
+
+    An untraced call with a fixed heat source and a step marked ``cacheable`` by :func:`build_thermal_step` (no
+    callable or traced input closed over) reuses one compiled run per step; any other call traces anew, so a
+    source in time or a step built under a transformation is never kept. A wrapper that copies ``cacheable``
+    takes responsibility for it.
     """
     if steps < 1 or diagnostics < 1 or steps % diagnostics:
         raise ValueError("steps must be positive, a multiple of the diagnostics stride")
     state = _with_pressure(state)
 
     options = {} if backflow_temperature is None else {"backflow_temperature": backflow_temperature}
+    timed = heat_source if callable(heat_source) else None
+    run = functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, timed)
+    if (
+        getattr(thermal_step, "cacheable", False)
+        and timed is None
+        and not is_traced(state, heat_source, options)
+    ):
+        run = _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics)
+    return run(state, None if timed else heat_source, options)
+
+
+def _thermal_scan(thermal_step, steps, checkpoint, diagnostics, timed, state, heat_source, options):
+    """The scan of :func:`advance_thermal`; a source in time comes as ``timed``, a fixed one as ``heat_source``."""
+    heat_source = heat_source if timed is None else timed
 
     def single(carry: ThermalState, _) -> tuple[ThermalState, ThermalDiagnostics]:
         # A state that ends non-finite is not taken: the run holds its last finite state (the diagnostics' own
@@ -1105,6 +1338,11 @@ def advance_thermal(
 
     body = jax.checkpoint(block) if checkpoint else block
     return jax.lax.scan(body, state, xs=None, length=steps // diagnostics)
+
+
+@functools.lru_cache(maxsize=8)
+def _compiled_thermal_scan(thermal_step, steps, checkpoint, diagnostics):
+    return jax.jit(functools.partial(_thermal_scan, thermal_step, steps, checkpoint, diagnostics, None))
 
 
 class LoadAttribution(NamedTuple):

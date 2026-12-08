@@ -290,6 +290,8 @@ def _pipe(problem: Problem, solver: Solver) -> Solution:
             "a pipe's bc is (its wall at r = 1, 'periodic', 'periodic'): a closed azimuth, developed along z"
         )
     inner, wall = problem.ends(0)
+    if any(w.slip or w.grounded for w in (inner, wall)):
+        raise NotImplementedError("a pipe wall is a wall: it takes no free surface or electrode")
     if (inner != Wall() and inner is not wall) or wall.layers:
         raise NotImplementedError("a pipe has one thin wall, the upper end of r (the lower end is the axis)")
     rate, (bx, by, _) = problem.flow_rate, problem.B.direction
