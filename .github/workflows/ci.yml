@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - *full-checkout
-      - uses: uwplasma/uwplasma-standards@99cdfb7c0024144745cf91c9a4cefa6c520bb6f6
+      - uses: uwplasma/uwplasma-standards@8c4b2b3f78384e9ce260201f3d4ea5fd25c185ee
 
   quality:
     name: Metadata and architecture
