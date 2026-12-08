@@ -112,6 +112,7 @@ tutorials/q2d
 
 how_to/restart_and_output
 how_to/heated_duct
+how_to/parallel
 ```
 
 ```{toctree}

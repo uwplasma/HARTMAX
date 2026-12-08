@@ -26,7 +26,7 @@ import numpy as np
 
 from .axial import axial_faces, open_duct
 from .core3d import ChannelProblem
-from .fields import Fringe, Func, Table, Uniform, host, is_traced, primal, pytree
+from .fields import Fringe, Func, Table, Uniform, abstract, host, is_traced, primal, pytree
 from .grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, axis
 from .pipe import pipe_grid
 from .q2d import make_q2d_case
@@ -72,11 +72,12 @@ class Wall:
     ``Thermal.marangoni``; ``grounded`` holds its potential at zero, an electrode.
 
     The numbers of a conducting wall are leaves of the :class:`Problem`: ``conductance``, ``conductivity``
-    and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``,
-    ``jax.jvp`` and ``jax.vmap`` pass through them. A conductance that is the literal ``0.0`` is the
+    and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``
+    and ``jax.jvp`` pass through them; ``jax.vmap`` and ``jax.jit`` only through the Stokes solve of a periodic
+    duct, which takes them as arguments. A conductance that is the literal ``0.0`` is the
     insulating wall: it is structure, not a leaf, and a traced one that is zero has no derivative
     (``ValueError``; use a small positive value). Under ``jax.jit`` the primal is unknown, so declare a
-    traced conducting wall with ``conducting=True``.
+    traced conducting wall with ``conducting=True``. A pipe's wall is the upper end of ``r``.
     """
 
     conductance: float = 0.0
@@ -199,9 +200,10 @@ class Problem:
     ``"periodic"``, ``"wall"``, a :class:`Wall`, :class:`Sides` or :class:`Open`.
     ``forcing`` is the body force (a pressure gradient, positive drives the flow)
     and ``flow_rate`` the volumetric flux that sets the drive instead (a periodic
-    Stokes duct) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
-    ``(r, theta, z)``, ``"wall"`` at ``r``, unit material, the field's strength the
-    transverse one. ``thermal`` adds heat transport.
+    Stokes duct, a pipe, or a run in time without heat, which holds it at every step) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
+    ``(r, theta, z)``, ``bc`` its thin wall at ``r = 1`` then ``"periodic"`` twice, unit material; field and
+    forcing are Cartesian with z along the pipe, of which only the transverse field and the axial force act
+    on its developed flow. ``thermal`` adds heat transport.
     """
 
     grid: Grid
@@ -220,6 +222,11 @@ class Problem:
             if missing := sorted(set("xyz") - set(self.bc)):
                 raise ValueError(f"bc needs an entry for each axis, missing {missing}")
             object.__setattr__(self, "bc", tuple(self.bc[name] for name in "xyz"))
+        material = (self.density, self.viscosity, self.conductivity)
+        if not is_traced(material) and not (min(material[:2]) > 0.0 and material[2] >= 0.0):
+            raise ValueError(f"density and viscosity must be positive, conductivity not negative: {material}")
+        if len(self.forcing) != 3:
+            raise ValueError("forcing has three components, (x, y, z)")
 
     def replace(self, **changes) -> Problem:
         return dataclasses.replace(self, **changes)
@@ -327,6 +334,8 @@ def _static(value, wall: Wall | None, carried: bool) -> float:
         return float(value)
     what = (
         "a wall number (declare a conductance with Wall(..., conducting=True) to differentiate it under jit)"
+        if carried
+        else "a wall number, which this solve takes at its value (only a periodic Stokes duct maps one)"
     )
     if wall is not None and not wall.conducting and not primal(value, what) > 0.0:
         raise ValueError(
@@ -388,6 +397,8 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
         else:
             electric.append(BoundaryCondition(PERIODIC if ends is None else NEUMANN))
         if wall:
+            if problem.grid.shape[index] < 2:
+                raise ValueError(f"axis {'xyz'[index]} has walls and needs at least two cells")
             thin = [_thin(ends[0], fluid)]
             thin.append(thin[0] if ends[1] is ends[0] else _thin(ends[1], fluid))
             first, second = (_static(c, w, carried) for c, w in zip(thin, ends, strict=True))
@@ -407,6 +418,10 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
     if opened is not None and any(DIRICHLET in c.kinds for c in electric):
         raise NotImplementedError("an inflow-outflow duct takes no grounded wall")
     field, scale = problem.B.sample(problem.grid)
+    if any(isinstance(entry, Open) for entry in problem.bc) and abstract(scale):
+        raise NotImplementedError(
+            "an open duct's field strength is set up on the host: close over it under vmap or jit"
+        )
     peak = np.max(np.abs(field.components), axis=(1, 2, 3)) if hasattr(field, "components") else np.abs(field)
     # An inflow-outflow duct has no mean current to remove, and u_x B_across would drive one along a periodic axis.
     if isinstance(problem.bc[0], Open) and any(
@@ -526,12 +541,10 @@ def duct(
     """
     ha = float(ha)
     y, z = _cross_section(ha, cells, cells_in_layer)
-    nu = fields.get("density", 1.0) * fields.get("viscosity", 1.0) / fields.get("conductivity", 1.0)
     bc = {"y": Wall(wall_conductance), "z": "wall"} | (walls or {})
-    return Problem(
+    problem = Problem(
         Grid(axis(1, 0.0, 1.0), y, z),
         bc=("periodic", bc["y"], bc["z"]),
-        B=Uniform(0.0, ha * sqrt(nu), 0.0),
         flow_rate=flow_rate,
         **{
             "conductivity": 1.0 if ha else 0.0,
@@ -539,6 +552,10 @@ def duct(
             **fields,
         },
     )
+    if ha and not problem.conductivity > 0.0:
+        raise ValueError("a Hartmann number needs a conducting fluid: give conductivity > 0, or ha = 0")
+    nu = problem.density * problem.viscosity / (problem.conductivity or 1.0)
+    return problem.replace(B=Uniform(0.0, ha * sqrt(nu), 0.0))
 
 
 # Domains (Lx, Ly) / pi in half-widths: Boeck, Krasnov and Zienicke 2007 (JFM 572, 179), Table 1, keyed
@@ -679,7 +696,7 @@ def pipe(
     return Problem(
         pipe_grid(radial, azimuthal, float(ha), cells_in_layer=cells_in_layer),
         bc=(Wall(wall_conductance), "periodic", "periodic"),
-        B=Uniform(strength=float(ha)),
+        B=Uniform(strength=float(ha), direction=(1.0, 0.0, 0.0)),
         forcing=(0.0, 0.0, forcing),
     )
 

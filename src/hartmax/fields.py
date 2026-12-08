@@ -25,7 +25,7 @@ try:
 except ImportError:  # pragma: no cover - older JAX keeps it in jax.core
     from jax.core import concrete_or_error
 
-from ._programs import is_traced
+from ._programs import host_values, is_traced
 from .core3d import ImposedField, fringe_field
 
 __all__ = ["Func", "Fringe", "Table", "Uniform", "load_tabulated_field", "write_tabulated_field_npz"]
@@ -44,8 +44,7 @@ def host(value, what: str) -> np.ndarray:
     """Return ``value`` for the host-side setup of a kernel, which a derivative cannot pass through."""
     if is_traced(value):
         raise NotImplementedError(
-            f"{what} is traced, but its derivative needs the in-trace factorizations of Program H; "
-            "close over it, or difference the solve"
+            f"{what} is traced, but this solve has no derivative in it: close over it, or difference the solve"
         )
     return np.asarray(value, dtype=float)
 
@@ -56,13 +55,24 @@ def primal(value, what: str) -> float:
         return float(concrete_or_error(None, value, what))
     except jax.errors.ConcretizationTypeError as error:
         raise TypeError(
-            f"{what} is abstract (inside jit); the kernels set up on the host, so close over it "
+            f"{what} is abstract (inside jit or vmap); the kernels set up on the host, so close over it "
             "and differentiate with jax.grad outside jit"
         ) from error
 
 
+def abstract(value) -> bool:
+    """Whether a leaf is traced with no value on the host (under :func:`jax.vmap` or :func:`jax.jit`)."""
+    return host_values(value) is None
+
+
 def split(value, what: str) -> tuple[float, object]:
-    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative."""
+    """Return ``(reference, scale)`` of a leaf: its host value, and the factor that restores its derivative.
+
+    An abstract leaf (under :func:`jax.vmap` or :func:`jax.jit`) has no host value: the reference is one and the
+    scale is the leaf, which a run in time takes as an argument (:func:`hartmax.core3d.advance`).
+    """
+    if abstract(value):
+        return 1.0, value
     reference = primal(value, what)
     if not is_traced(value):
         return reference, 1.0

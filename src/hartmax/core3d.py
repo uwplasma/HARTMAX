@@ -116,7 +116,7 @@ import numpy as np
 import solvax
 
 from . import _pin_matmul_precision
-from ._programs import attribute, bound, host_array, host_scalar, is_traced
+from ._programs import attribute, bound, cache, host_array, host_scalar, host_values, is_traced
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -549,7 +549,7 @@ class ChannelProblem:
     axis 0, an inflow-outflow axis among them; velocity and pressure stay on
     ``grid``. They take no thin or resolved wall beside them.
 
-    ``magnetic_damping`` is ``"implicit"`` (the shift, any step) or ``"explicit"`` (the
+    ``magnetic_damping`` is ``"implicit"`` (the shift, subject to the RK3 limit in :func:`advance`) or ``"explicit"`` (the
     whole Lorentz force from the old velocity: time-accurate, refused unless ``dt`` times
     the largest damping rate is under 2). Steady solves keep the shift. The bound assumes
     implicit diffusion, which :func:`advance` takes when given ``viscous`` and every
@@ -818,9 +818,13 @@ class ChannelProblem:
         """Return the damping rates the stage takes implicitly: :attr:`damping_rates`, or zeros when explicit."""
         return (0.0, 0.0, 0.0) if self.magnetic_damping == "explicit" else self.damping_rates
 
-    def _check_explicit_damping(self, dt) -> None:
-        """Refuse an explicit Lorentz force at a step ``dt`` whose ``dt * sigma B^2 / rho`` is 2 or more."""
-        if self.magnetic_damping == "explicit" and (product := float(dt) * self.damping_bound) >= 2:
+    def explicit_damping_product(self, dt, scale=1.0):
+        """``dt * sigma (scale B)^2 / rho`` of an explicit Lorentz force, stable under 2; zero when the force is implicit."""
+        return dt * self.damping_bound * scale * scale if self.magnetic_damping == "explicit" else 0.0
+
+    def _check_explicit_damping(self, dt, scale=1.0) -> None:
+        """Refuse an explicit Lorentz force at a step ``dt`` whose :meth:`explicit_damping_product` is 2 or more."""
+        if (product := float(self.explicit_damping_product(dt, scale))) >= 2:
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -945,8 +949,10 @@ def face_currents(
     current included (it heats, it exerts no force); the field at cell centres, scaled by ``field_scale`` (may be
     traced). The force ``J x B`` must be the discrete adjoint of the electromotive term ``u x B`` under the face
     inner product, so the Lorentz work is exactly minus the Joule power; on an open-circuit periodic axis the
-    net current through each section is zero. ``factorization`` is the potential solve of insulating and thin
-    walls; solid walls solve on their own extended grid and do not read it.
+    net current through each section is zero. ``factorization`` is the pressure's (:meth:`ChannelProblem.factorization`),
+    read as the potential's only where the two operators coincide: insulating walls and no open axis. A thin
+    conducting wall, an open axis and solid walls change the potential's operator, and their solve is
+    :meth:`ChannelProblem.potential_factorization` or the solid walls' own, whatever is passed.
 
     ``magnetic_field`` is the field at this instant in place of the problem's, which then only bounds it: each
     component stays within the largest magnitude of the problem's own, so the stability limit of the explicit
@@ -1098,7 +1104,7 @@ def _solid_wall_currents(
     return Field(potential[conjugate.fluid], (CENTER, CENTER, CENTER), problem.grid), currents
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _solid_wall_solve(grid: Grid, conditions: tuple, walls: tuple, conductivity: float, precision: str):
     """The extended grid and its charge operator, built once per grid, potential conditions, walls, fluid
     conductivity and precision. Its float64 stop is 1e-13, so the charge closes near the direct solves' 1e-13."""
@@ -1471,7 +1477,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
     return inverse, gradient, constrained, jax.jit(solve, static_argnames="rtol")
 
 
-_kept = functools.lru_cache(maxsize=16)(_stage)
+_kept = cache(16)(_stage)
 
 
 def _advance_momentum(
@@ -1631,7 +1637,7 @@ def _undamped_mean(inverse, rate, like: Field, condition: BoundaryCondition):
     return lambda f: (w := inverse(f)) + gain * _face_mean(w, like, condition) * unit
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _neumann_factorization(
     grid: Grid, conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition], precision: str
 ) -> FastDiagonalPoisson:
@@ -1655,10 +1661,10 @@ def _build_thin_wall(
     factorization = fast_diagonal_thin_wall_poisson(
         grid, conditions, walls, precision=precision, layers=layers
     )
-    return dataclasses.replace(factorization, corrections=corrections)
+    return dataclasses.replace(factorization, corrections=max(corrections, factorization.corrections))
 
 
-@functools.lru_cache(maxsize=16)
+@cache(16)
 def _thin_wall_factorization(grid, conditions, conductance, precision, corrections=0, layers=(None,) * 3):
     """Build the thin-wall factorization of concrete walls once, on the host."""
     with jax.ensure_compile_time_eval():
@@ -1757,6 +1763,7 @@ class Trajectory:
     ``dt`` is each step's time step and ``finite`` whether it ended finite; a run given ``dt`` or
     ``cfl`` keeps the last finite state after the first step that is not, so ``time`` is where it stopped.
     ``statistics`` holds the time integrals of :func:`plane_averages`, and their span as ``"time"``.
+    ``drive`` is each step's drive along x under a held ``flow_rate``.
     """
 
     velocity: tuple[Field, Field, Field]
@@ -1770,6 +1777,7 @@ class Trajectory:
     finite: jnp.ndarray | None = None
     time: jnp.ndarray | None = None
     statistics: dict | None = None
+    drive: jnp.ndarray | None = None
 
     @property
     def steps(self) -> int:
@@ -2039,8 +2047,8 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
 _SHIFT_LIMITS = (6.74976, 4.8287)
 
 
-def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None:
-    """Refuse RK3 under the implicit shift where a current can return, at ``dt sigma |B|^2 / rho`` past its limit.
+def _shifted_damping_limit(problem: ChannelProblem, scheme: Tableau) -> float | None:
+    """Give the implicit RK3 limit on ``dt sigma |B|^2 / rho`` where a current can return.
 
     The returning current's force is explicit and the shift Crank-Nicolson, so a balanced mode that also diffuses grows
     past 6.7498 for a field along an axis. The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``, so a
@@ -2048,16 +2056,24 @@ def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt) -> None
     peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
     """
     field, damping = problem.magnetic_field, problem.magnetic_damping
-    if scheme != RK3 or damping != "implicit" or is_traced(dt, field, problem.conductivity, problem.density):
-        return
+    if scheme != RK3 or damping != "implicit":
+        return None
     imposed = isinstance(field, ImposedField)
     returns = imposed or any(
         cells > 1 and np.cross(np.asarray(field, float), np.eye(3)[axis]).any()
         for axis, cells in enumerate(problem.grid.shape)
     )
-    limit = _SHIFT_LIMITS[int(imposed or np.count_nonzero(field) > 1)]
-    product = float(dt) * float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
-    if returns and product >= limit:
+    return _SHIFT_LIMITS[int(imposed or np.count_nonzero(field) > 1)] if returns else None
+
+
+def _shifted_damping_product(problem: ChannelProblem, dt, scale):
+    rate = float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
+    return dt * rate * scale * scale
+
+
+def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt: float, scale: float) -> None:
+    limit = _shifted_damping_limit(problem, scheme)
+    if limit is not None and (product := _shifted_damping_product(problem, dt, scale)) >= limit:
         kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
         raise ValueError(
             f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
@@ -2079,6 +2095,9 @@ def advance(
     dt: float | jnp.ndarray | None = None,
     cfl: float | None = None,
     statistics: dict | bool = False,
+    flow_rate: float | jnp.ndarray | None = None,
+    drive: float | jnp.ndarray | None = None,
+    field_scale: float | jnp.ndarray = 1.0,
 ) -> Trajectory:
     """Run ``steps`` steps of ``scheme`` as one compiled scan, from ``time``.
 
@@ -2099,15 +2118,30 @@ def advance(
     central-transport limit the step is held at, measured as :func:`courant_step` does, by the sum of
     the per-axis maxima of ``|u_j| / dx_j``, so the controlled step never exceeds :func:`courant_step`'s.
     An open (inflow-outflow) axis is refused: it is marched by :mod:`hartmax.axial`. With ``dt`` or ``cfl`` a step
-    that ends non-finite is not taken, and the run holds the last finite state. Under an explicit Lorentz force a
-    concrete ``dt`` is checked as the problem's is; a traced one cannot be.
+    that ends non-finite is not taken, and the run holds the last finite state.
     ``statistics=True`` integrates :func:`plane_averages` over the run inside the scan; a previous
     run's ``Trajectory.statistics`` continues the integral, so a run in chunks is the run in one. The sums are
     plain ``dt``-weighted sums in the state's dtype and a covariance is ``E[ab] - E[a]E[b]``, so use float64 where
     a variance is far below its mean squared. The integral starts with the run, at its first step.
+    ``field_scale`` multiplies the field, and the damping by its square, as an argument on the ``dt`` path: a sweep
+    over the field under :func:`jax.vmap` is one program. If a traced step or scale exceeds the explicit Lorentz
+    force's bound or the implicit RK3 damping limit, the run takes no step, reports every step non-finite and
+    returns NaN fields.
+
+    ``flow_rate`` holds the flux through the first x face at that value after every step, an argument
+    of the compiled run (so it may be traced): the drive along x replaces the problem's ``forcing[0]`` and is a
+    variable, ``drive`` at the start (default, or NaN, the drive that holds the first step at the rate: that step is
+    taken twice). Each step is taken at the previous step's drive, then
+    the multiple of the step's response from rest to a unit drive that meets the flux is added to its velocity,
+    pressure and potential, and to the drive. A step affine in its drive (Euler, or RK3 without advection) is then
+    exactly the step at the new drive; with advection RK3's later stages do not carry the increment, which is the
+    drive's change over one step, so the step is the scheme's to that order.
+    The response is computed once per run at a fixed step, and each step only under a ``cfl`` that varies it.
+    Under a ``cfl`` with advection the first drive is that of the largest step, so the first step, which may be
+    shorter, is held at the rate to the scheme's order and not exactly.
 
     The compiled run is kept per problem, ``steps``, factorizations, ``scheme``, ``checkpoint`` and
-    ``cfl``: a restart in chunks compiles once, and only the state, the time and ``dt`` are
+    ``cfl``: a restart in chunks compiles once, with the state, time, ``dt`` and ``field_scale`` as
     arguments. A problem with a traced parameter, or a ``force``, is traced into the caller's
     program instead (a force may close over the caller's tracers, which a kept program must not).
     """
@@ -2116,11 +2150,16 @@ def advance(
     if cfl is not None and problem.advection != "off" and not scheme.limit:
         raise ValueError("central transport is unstable under this scheme at every step; use RK3")
     velocity = zero_velocity(problem) if velocity is None else velocity
-    dynamic = dt is not None or cfl is not None
+    dynamic = dt is not None or cfl is not None or is_traced(field_scale) or float(field_scale) != 1.0
     dt = problem.dt if dt is None and dynamic else dt
-    if dt is not None and not is_traced(dt):
-        problem._check_explicit_damping(dt)
-    _check_shifted_damping(problem, scheme, problem.dt if dt is None else dt)
+    values = (problem.dt if dt is None else dt, field_scale)
+    if is_traced(values):
+        values = host_values(values)  # a derivative's primal too
+    if values is not None:
+        step_size, scale = map(float, values)
+        if dt is not None:
+            problem._check_explicit_damping(step_size, scale)
+        _check_shifted_damping(problem, scheme, step_size, scale)
     kept = force is None
     try:
         hash(problem)
@@ -2133,7 +2172,9 @@ def advance(
     if statistics is True:
         zero = jnp.zeros((), velocity[0].dtype)
         statistics = jax.tree.map(jnp.zeros_like, plane_averages(velocity, problem)) | {"time": zero}
-    found = run(velocity, time, pressure, dt, statistics or None)
+    if flow_rate is not None and drive is None:
+        drive = jnp.nan
+    found = run(velocity, time, pressure, dt, statistics or None, flow_rate, drive, field_scale)
     finite = None if dynamic or is_traced(found.finite) else np.asarray(found.finite)  # a copy, not a program
     if finite is not None and not finite.all():  # a fixed step does not hold the last finite state
         from .solver import NumericalFailure
@@ -2144,17 +2185,55 @@ def advance(
     return found
 
 
+def _flux(axial: Field) -> jnp.ndarray:
+    """The volumetric flux of an axial velocity through its first x face."""
+    return jnp.sum(axial.data[0] * jnp.asarray(axial.grid.face_areas(0)[0], axial.data.dtype))
+
+
+def _body(problem: ChannelProblem, values) -> tuple[Field, Field, Field]:
+    """A uniform body force on the velocity faces, one number per axis, broadcast where the step adds it."""
+    return tuple(Field(jnp.asarray(v), velocity_offset(a), problem.grid) for a, v in enumerate(values))
+
+
 def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoint, dynamic=False, cfl=None):
     """The run of ``steps`` steps as a function of the starting velocity, time and, if ``dynamic``, step."""
     factorization = problem.factorization() if factorization is None else factorization
     limit = None if cfl is None or problem.advection == "off" else cfl * scheme.limit
+    shift_limit = _shifted_damping_limit(problem, scheme) if dynamic else None
 
-    def single(carry, _):
-        velocity, pressure, potential, now, largest, good, sums = carry
-        if largest is None:
-            updated, pressure, potential, solves = _step(
-                velocity, problem, factorization, viscous, scheme, force, now, pressure
+    def response(now, dynamic=None):
+        """The step from rest under a unit drive along x alone: what a unit change of the drive adds to a step."""
+        rest, alone = (
+            zero_velocity(problem),
+            _body(problem, [float(a == 0) - f for a, f in enumerate(problem.forcing)]),
+        )
+        return _step(rest, problem, factorization, viscous, scheme, lambda t: alone, now, None, dynamic)
+
+    def stepped(velocity, pressure, now, rate, drive, unit, dynamic=None):
+        """One step; under a ``rate``, at ``drive`` and then held at the rate by the ``unit`` response (from rest)."""
+        if rate is None:
+            return (
+                *_step(velocity, problem, factorization, viscous, scheme, force, now, pressure, dynamic),
+                drive,
             )
+        extra = _body(problem, (drive - problem.forcing[0], 0.0, 0.0))
+
+        def pushed(t):  # the caller's force, if any, and the drive in place of forcing[0]
+            return (
+                extra
+                if force is None
+                else tuple(f.replace_data(f.data + e.data) for f, e in zip(force(t), extra))
+            )
+
+        out = _step(velocity, problem, factorization, viscous, scheme, pushed, now, pressure, dynamic)
+        unit = unit or response(now, dynamic)
+        change = (rate - _flux(out[0][0])) / _flux(unit[0][0])
+        return (*jax.tree.map(lambda a, b: a + change * b, out[:3], unit[:3]), out[3], drive + change)
+
+    def single(carry, _, rate=None, unit=None, scale=1.0):
+        velocity, pressure, potential, now, largest, good, sums, drive = carry
+        if largest is None:
+            updated, pressure, potential, solves, drive = stepped(velocity, pressure, now, rate, drive, unit)
             dt = jnp.asarray(problem.dt, now.dtype)
             leaves = jax.tree.leaves((updated, pressure, potential))  # what the cfl path checks too
             finite = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in leaves]))
@@ -2165,15 +2244,19 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
                 dt = jnp.minimum(largest, limit * advective_step_limit(velocity))
 
             def taken():
-                out = _step(
-                    velocity, problem, factorization, viscous, scheme, force, now, pressure, (dt, 1.0, None)
-                )
-                return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)))
+                out = stepped(velocity, pressure, now, rate, drive, unit, (dt, scale, None))
+                return (*out[:3], (out[3][0].astype(jnp.int32), out[3][1].astype(now.dtype)), out[4])
 
-            held = (velocity, pressure, potential, (jnp.zeros((), jnp.int32), jnp.zeros((), now.dtype)))
+            held = (
+                velocity,
+                pressure,
+                potential,
+                (jnp.zeros((), jnp.int32), jnp.zeros((), now.dtype)),
+                drive,
+            )
             out = jax.lax.cond(good, taken, lambda: held)
             finite = good & jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in jax.tree.leaves(out[:3])]))
-            updated, pressure, potential, solves = jax.tree.map(
+            updated, pressure, potential, solves, drive = jax.tree.map(
                 lambda a, b: jnp.where(finite, a, b), out, held
             )
             now, good = now + jnp.where(finite, dt, 0.0), finite
@@ -2183,21 +2266,46 @@ def _trajectory(problem, steps, factorization, viscous, scheme, force, checkpoin
             sums = jax.tree.map(
                 lambda a, b: a + weight * b, sums, plane_averages(updated, problem) | {"time": 1.0}
             )
-        return (updated, pressure, potential, now, largest, good, sums), history
+        return (updated, pressure, potential, now, largest, good, sums, drive), (history, drive)
 
-    def run(velocity, time, pressure=None, dt=None, sums=None):
+    def run(velocity, time, pressure=None, dt=None, sums=None, rate=None, drive=None, scale=1.0):
         # The last pressure and potential ride in the carry: stacked as scan outputs they cost two
         # cell fields per step (3.1 GiB over 100 steps at 128^3 in float64) to return the last one.
         real = velocity[0].dtype
         cell = Field(jnp.zeros(problem.grid.shape, real), (CENTER,) * 3, problem.grid)
         largest = jnp.asarray(dt, real) if dynamic else None
+        scale = jnp.asarray(scale, real)
         start = (velocity, cell if pressure is None else pressure, cell, jnp.asarray(time, real), largest)
-        start = (*start, jnp.asarray(True), sums)
-        body = jax.checkpoint(single) if checkpoint else single
-        (final, pressure, potential, now, *_, sums), history = jax.lax.scan(
+        # The bound the host checks, in the trace: a member past it takes no step and returns NaN.
+        bounded = problem.explicit_damping_product(largest, scale) < 2 if dynamic else True
+        if shift_limit is not None:
+            bounded = bounded & (_shifted_damping_product(problem, largest, scale) < shift_limit)
+        unit, fixed = None, (largest, scale, None) if dynamic else None
+        # A fixed step (no Courant control of transport) takes the unit response once per run.
+        if rate is not None and (not dynamic or limit is None):
+            unit = (
+                jax.lax.cond(bounded, lambda: response(start[3], fixed)[:3], lambda: (velocity, cell, cell))
+                if dynamic
+                else response(start[3], fixed)[:3]
+            )
+        if (
+            rate is not None
+        ):  # an unknown (NaN) drive is that of the first step held at the rate, taken again at it
+            drive = jnp.asarray(drive, real)
+            guess = jnp.asarray(problem.forcing[0], real)
+            held = lambda: stepped(velocity, start[1], start[3], rate, guess, unit, fixed)[-1]  # noqa: E731
+            drive = jax.lax.cond(bounded & jnp.isnan(drive), held, lambda: drive)
+        start = (*start, jnp.asarray(bounded), sums, drive)
+        body = functools.partial(single, rate=rate, unit=unit, scale=scale)
+        body = jax.checkpoint(body) if checkpoint else body
+        (final, pressure, potential, now, *_, sums, _), (history, drives) = jax.lax.scan(
             body, start, xs=None, length=steps
         )
-        return Trajectory(final, pressure, potential, *history, now, sums)
+        if dynamic:
+            final, pressure, potential = jax.tree.map(
+                lambda a: jnp.where(bounded, a, jnp.nan), (final, pressure, potential)
+            )
+        return Trajectory(final, pressure, potential, *history, now, sums, drives)
 
     return run
 

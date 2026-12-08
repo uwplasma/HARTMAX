@@ -742,6 +742,8 @@ def _wide(data, axis: int, condition: BoundaryCondition, grid, *, layers: int, d
     """
     if condition.is_periodic:
         shift = 1 if duplicated else 0
+        if (count := data.shape[axis] - shift) < layers:  # fewer distinct entries than ghosts: one cell
+            return jnp.take(data, np.arange(-layers, data.shape[axis] + layers) % count, axis=axis)
         below = _take(data, axis, slice(-layers - shift, -shift or None))
         above = _take(data, axis, slice(shift, layers + shift))
         return jnp.concatenate((below, data, above), axis=axis)

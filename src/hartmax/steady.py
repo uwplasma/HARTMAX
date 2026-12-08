@@ -70,6 +70,7 @@ from .ops import face_inner_product, momentum_advection, staggered_laplacian
 from .poisson import (
     FastDiagonalHelmholtz,
     FastDiagonalPoisson,
+    _box_corrections,
     assemble_staggered_axis_operator,
     fast_diagonal_helmholtz,
 )
@@ -592,20 +593,13 @@ def _stokes_limit_root(
         return jax.tree.map(lambda u, a, q: u - a - q, velocity, operator(scale, inside), inside)
 
     def staged_cg(weights, scale, inside, start):
-        rest = jax.tree.map(jnp.zeros_like, inside) if start is None else start
-        rest_leaves = jax.tree.leaves(rest)
-
         def matvec(y):
-            # CG's first product is with a zero start, and the operator is linear: skip it rather
-            # than put a whole operator application into the program. Anything else is applied.
-            if start is None and all(a is b for a, b in zip(jax.tree.leaves(y), rest_leaves, strict=True)):
-                return jax.tree.map(jnp.zeros_like, y)
             return jax.tree.map(jnp.negative, operator(scale, jax.tree.map(jnp.divide, y, weights)))
 
         result = solvax.pcg(
             matvec,
             inside,
-            x0=rest,
+            x0=start,  # None is SOLVAX's zero start: no operator application before the loop
             precond=lambda r: jax.tree.map(jnp.multiply, precond(r), weights),
             rtol=tolerance,
             max_steps=max_iterations,
@@ -774,7 +768,7 @@ def solve_compiled(problem: ChannelProblem) -> SteadySolution:
     return SteadySolution(velocity, pressure, potential, residual)
 
 
-@functools.lru_cache(maxsize=16)
+@_programs.cache(16)
 def _program(problem: ChannelProblem):
     return shared_or_embedded(problem, _solve_program)
 
@@ -807,10 +801,12 @@ def shape_key(problem: ChannelProblem) -> tuple:
         problem.precision,
         pattern,
         tuple(bool(c) for c in problem.wall_conductance),
+        all(problem.wall_conductance) and _box_corrections(problem.wall_conductance),  # box corrections
         tuple(pair and tuple(end and len(end[1]) for end in pair) for pair in problem.wall_layers),
         tuple(tuple(wall and wall.cells for wall in pair) for pair in problem.solid_walls),
         bool(problem.conductivity),
         jax.default_backend(),
+        jnp.result_type(float).name,
     )
 
 
