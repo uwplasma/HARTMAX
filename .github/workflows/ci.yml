@@ -182,8 +182,11 @@ jobs:
       - name: Run the physics and API shards on the newest JAX
         run: |
           uv pip list --python "$RUNNER_TEMP/venv/bin/python" | grep -Ei '^(jax|jaxlib|solvax) '
-          python scripts/run_full_test_suite.py --budget-seconds 1500 --test-timeout-seconds 600 \
-            --no-coverage --shard physics --shard api --shard api_gradients
+          ensemble_test=tests/test_problem.py::test_an_ensemble_over_four_devices_is_the_one_device_ensemble
+          python -m pytest -n 0 --timeout 600 "$ensemble_test"
+          PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} --deselect=$ensemble_test" \
+            python scripts/run_full_test_suite.py --budget-seconds 1500 --test-timeout-seconds 600 \
+              --no-coverage --shard physics --shard api --shard api_gradients
 
   coverage:
     name: Combined branch coverage
