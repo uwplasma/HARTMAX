@@ -105,8 +105,8 @@ for dtype in (np.float32, np.float64):
         },
     )
     assert done.returncode == 0, done.stderr
-    assert f"1 of {devices} cpu devices" in done.stdout
-    assert f"{devices} of {devices} cpu devices" in done.stdout
+    assert f"single-device FFT on 1 of {devices} cpu devices" in done.stdout
+    assert f"x-slab FFT on {devices} of {devices} cpu devices" in done.stdout
 
 
 @pytest.mark.physics
@@ -453,6 +453,77 @@ def test_q2d_model_contract_refinement_and_failures():
 
 
 @pytest.mark.physics
+def test_q2d_slab_route_is_differentiable_and_matches_one_device():
+    code = """
+import jax, jax.numpy as jnp, numpy as np
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+from hartmax.q2d import _slab_transforms, _x_slab_mesh, evolve_q2d, make_q2d_case
+
+assert len(jax.devices()) == 4
+initial = make_q2d_case(shape=(16, 16)).initial_vorticity
+rows = NamedSharding(Mesh(np.array(jax.devices()), ("x",)), P("x", None))
+placed, alone = jax.device_put(initial, rows), jax.device_put(initial, jax.devices()[0])
+assert _x_slab_mesh(placed) is not None and _x_slab_mesh(alone) is None
+objective = lambda field: lambda friction: jnp.mean(evolve_q2d(field, hartmann_friction=friction, steps=4, dt=0.01)[0] ** 2)
+routes = (jax.value_and_grad, lambda f: jax.jit(jax.value_and_grad(f)), lambda f: lambda x: jax.jvp(f, (x,), (1.0,)))
+_slab_transforms.cache_clear()
+for name, route in zip(("grad", "jit(grad)", "jvp"), routes):
+    expected = [float(v) for v in route(objective(alone))(0.1)]
+    assert _slab_transforms.cache_info().currsize == 0, "one device must not use slabs"
+    actual = [float(v) for v in route(objective(placed))(0.1)]
+    assert _slab_transforms.cache_info().currsize == 1, "the slab route must be taken"
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-8, err_msg=name)
+    assert abs(actual[1] + 0.0198089) < 1e-6, (name, actual)
+    _slab_transforms.cache_clear()
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={
+            **{key: value for key, value in os.environ.items() if key != "HARTMAX_DEVICES"},
+            "JAX_PLATFORMS": "cpu",
+            "JAX_ENABLE_X64": "false",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=4",
+            "JAX_NUM_CPU_DEVICES": "4",
+        },
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.physics
+def test_q2d_announces_the_route_taken_not_the_device_count():
+    code = """
+import jax, numpy as np
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+from hartmax.q2d import Q2DProblem, _x_slab_mesh, solve_q2d
+
+assert len(jax.devices()) == 3
+field = np.sin(np.arange(96, dtype=np.float32)).reshape(12, 8)
+along_y = NamedSharding(Mesh(np.array(jax.devices()[:2]), ("y",)), P(None, "y"))
+placed = jax.device_put(field, along_y)
+assert _x_slab_mesh(placed) is None
+solve_q2d(Q2DProblem(placed, steps=1))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={
+            **{key: value for key, value in os.environ.items() if key != "HARTMAX_DEVICES"},
+            "JAX_PLATFORMS": "cpu",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=3",
+            "JAX_NUM_CPU_DEVICES": "3",
+        },
+    )
+    assert done.returncode == 0, done.stderr
+    assert "hartmax q2d 12x8: partitioned FFT on 2 of 3 cpu devices" in done.stdout
+    assert "x-slab" not in done.stdout
+
+
+@pytest.mark.physics
 def test_q2d_device_route_matches_single_device_and_shards_the_state():
     # Several modes make J(psi, omega) nonzero, so the sharded solve must reproduce the nonlinear term too.
     code = """
@@ -547,7 +618,12 @@ for count, message in (("3", "dividing nx=16"), ("9", "1 <= N <= 8"), ("foo", "p
     assert done.returncode == 0, done.stderr
     assert "Falling back to replicated execution for tiled FFT" not in done.stderr
     routes = [line for line in done.stdout.splitlines() if line.startswith("hartmax q2d")]
-    # One line per distinct route: "all" on eight devices is the route already announced.
+    # One line per distinct route and device count: "all" on eight devices is the route already announced, and
+    # the traced state under jit takes the partitioned FFT.
     assert [line.split(": ")[1].split(" devices")[0] for line in routes] == [
-        f"{count} of 8 cpu" for count in (1, 2, 4, 8)
+        "single-device FFT on 1 of 8 cpu",
+        "x-slab FFT on 2 of 8 cpu",
+        "x-slab FFT on 4 of 8 cpu",
+        "x-slab FFT on 8 of 8 cpu",
+        "partitioned FFT on 8 of 8 cpu",
     ]

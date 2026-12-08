@@ -195,18 +195,22 @@ def _slab_transforms(ny, mesh):
         local = jax.lax.all_to_all(local, axis, split_axis=0, concat_axis=1, tiled=True)
         return local[:, :half]
 
+    # Every operand and result is sharded over the one axis, so there is no replication for JAX to check.
+    # JAX 0.7 transposes the checked form of these transforms with a mismatched cotangent type.
+    shard = partial(jax.shard_map, mesh=mesh, check_vma=False)
+
     @jax.jit
-    @partial(jax.shard_map, mesh=mesh, in_specs=x_slabs, out_specs=ky_slabs)
+    @partial(shard, in_specs=x_slabs, out_specs=ky_slabs)
     def forward(local):
         return jnp.fft.fft(to_ky_slabs(jnp.fft.rfft(local)), axis=0)
 
     @jax.jit
-    @partial(jax.shard_map, mesh=mesh, in_specs=ky_slabs, out_specs=x_slabs)
+    @partial(shard, in_specs=ky_slabs, out_specs=x_slabs)
     def inverse(local):
         return jnp.fft.irfft(to_x_slabs(jnp.fft.ifft(local, axis=0)), n=ny)
 
-    pack = jax.jit(jax.shard_map(to_ky_slabs, mesh=mesh, in_specs=x_slabs, out_specs=ky_slabs))
-    unpack = jax.jit(jax.shard_map(to_x_slabs, mesh=mesh, in_specs=ky_slabs, out_specs=x_slabs))
+    pack = jax.jit(shard(to_ky_slabs, in_specs=x_slabs, out_specs=ky_slabs))
+    unpack = jax.jit(shard(to_x_slabs, in_specs=ky_slabs, out_specs=x_slabs))
     return forward, inverse, pack, unpack
 
 
@@ -382,6 +386,10 @@ def evolve_q2d(
     ``O(sqrt(steps))`` trajectory states in reverse mode. State, forcing and
     coefficients use JAX's common real dtype, with at least float32 precision;
     float64 requires enabling JAX x64 before constructing inputs.
+
+    A state placed on several devices along ``x`` takes slab transforms, also under ``grad`` with respect to the
+    other arguments. A traced state, as under ``jit`` or when differentiating with respect to the state, has no
+    placement and takes the partitioned FFT.
     """
     initial_vorticity, forcing = _state_arrays(
         initial_vorticity, forcing, *length, viscosity, hartmann_friction, dt
@@ -403,8 +411,15 @@ def evolve_q2d(
 
 
 @cache
-def _announce(shape, count, devices, processes, platform):
-    print(f"hartmax q2d {shape[0]}x{shape[1]}: {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N or all uses more")  # fmt: skip
+def _announce(shape, route, count, devices, processes, platform):
+    print(f"hartmax q2d {shape[0]}x{shape[1]}: {route} on {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N or all uses more")  # fmt: skip
+
+
+def _route(initial, count):
+    """Name the transform the solve takes: slabs only for placed x-sharded data, else the partitioned FFT."""
+    if count == 1:
+        return "single-device FFT"
+    return "x-slab FFT" if _x_slab_mesh(initial) is not None else "partitioned FFT"
 
 
 def spread(problem: Q2DProblem) -> Q2DProblem:
@@ -417,7 +432,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
     (``hartmax.configure(distributed=True)``) the devices span every process. The count must include every device
     and defaults to ``all``. Each process calls this with the same problem. Gather global results with
     ``jax.experimental.multihost_utils.process_allgather``.
-    Under ``jit`` or ``grad`` the state gets a sharding constraint instead of being placed.
+    Under ``jit`` or ``grad`` the state gets a sharding constraint instead of being placed. A traced state has no
+    placement, so the solve then takes the partitioned FFT, not the slab transforms. The printed line names the
+    transform taken.
     """
     devices, shape = jax.devices(), problem.initial_vorticity.shape
     requested = os.environ.get("HARTMAX_DEVICES")
@@ -432,9 +449,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
     existing = getattr(problem.initial_vorticity, "sharding", None)
     if count == 1 and requested is None:
         placed_count = 1 if existing is None else len(existing.device_set)
-        _announce(shape, placed_count, len(devices), jax.process_count(), devices[0].platform)
+        route = _route(problem.initial_vorticity, placed_count)
+        _announce(shape, route, placed_count, len(devices), jax.process_count(), devices[0].platform)
         return problem
-    _announce(shape, count, len(devices), jax.process_count(), devices[0].platform)
     sharding = (
         existing
         if count == 1 and existing is not None and len(existing.device_set) == 1
@@ -454,6 +471,7 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
         return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
 
     initial = place(problem.initial_vorticity)
+    _announce(shape, _route(initial, count), count, len(devices), jax.process_count(), devices[0].platform)
     forcing = place(problem.forcing)
     spectrum = None if problem.spectrum is None else place(jnp.asarray(problem.spectrum))
     if initial is problem.initial_vorticity and forcing is problem.forcing and spectrum is problem.spectrum:

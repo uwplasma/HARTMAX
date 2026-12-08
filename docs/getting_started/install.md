@@ -90,13 +90,17 @@ precedence.
 (several-devices-and-nodes)=
 ## Several devices and nodes
 
-The quasi-2D solve prints its device count and shards vorticity along `x`.
+The quasi-2D solve prints the transform it takes and the devices it uses, and shards vorticity along `x`.
 Set `HARTMAX_DEVICES=N` to use the first `N` devices, or `all` to use every device.
 On one process, leaving the setting unset preserves the input placement, which defaults to one device.
 The number of rows `nx` must be a multiple of `N`.
 With several devices, each device transforms its local rows along `y`. An all-to-all exchange gives
 each device complete columns for the transform along `x`. Each device holds roughly `1/N` of
 the field during the transform. Padding, FFT workspaces and saved output frames also consume memory.
+The slab transforms need a state placed on the devices, and they support derivatives with respect to the other
+arguments, such as the friction or the viscosity. A traced state takes the partitioned FFT of JAX, which is
+slower on several devices. This holds for `jax.jit` around `evolve_q2d` and for a derivative with respect to the
+state. Place the state first and keep it outside `jit` to use the slab transforms.
 The staggered 3-D core runs on one device.
 
 - Several CPU devices: `XLA_FLAGS=--xla_force_host_platform_device_count=4 HARTMAX_DEVICES=4 python case.py`.
