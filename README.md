@@ -10,7 +10,7 @@
 
 | ![Streamwise velocity fluctuations on three faces of a turbulent channel](docs/_static/channel_turbulence_3d.webp) | ![Electric current loops and side-wall jets in a duct leaving a magnet](docs/_static/fringe_currents_3d.webp) |
 |---|---|
-| Turbulent channel, Re 6667, Ha 30 along the span: streamwise velocity fluctuations, 128³ cells, five minutes on one A100 GPU. | Duct leaving a magnet, Ha 100 to 0, insulating walls: current loops in the fringe drive jets along the side walls. Inertialess steady solve on 140 × 48 × 48 cells, 30 s on a laptop CPU. |
+| Turbulent channel, Re 6667, Ha 30 along the span: streamwise velocity fluctuations, 128³ cells on one GPU (`python scripts/make_showcase_figures.py --only turbulence`). | Duct leaving a magnet, Ha 100 to 0, insulating walls: current loops in the fringe drive jets along the side walls. Inertialess steady solve on 140 × 48 × 48 cells, 30 s on a laptop CPU. |
 
 HARTMAX solves liquid metal flowing through strong magnetic fields. The Hartmann number Ha measures the magnetic
 force against the viscous one, and the Hartmann layer is the thin boundary layer, about `a/Ha` thick for a duct of
@@ -90,7 +90,7 @@ Hartmann flow between two plates against its exact profile.
 - Conducting Hartmann walls drive jets in the side layers that carry a growing share of the flow as the field rises.
 - The jet moves toward the side wall as the field rises: 0.43, 0.13, 0.040 and 0.028 of the half-width at Ha 20,
   100, 500 and 1000 on 72² cells, against a side-layer thickness that scales as `Ha^{−1/2}`.
-- The same steady solver reaches Ha 1000 in the insulating duct, 0.5 % from the spectral reference on a
+- The same steady solver reaches Ha 1000 in the insulating duct, 1.1 % from the spectral reference on a
   wall-resolving 64² mesh.
 
 ### Pipes
@@ -106,7 +106,7 @@ flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille v
   separable in `(r, z)`.
 - `Q/A = 1/8` at zero field, the exact Hagen–Poiseuille value, at second order; `Q/A` falls as `Ha^{−1}` once the field takes
   over, as the figure shows.
-- Within 0.04–0.43 % of [`validation/pipe.py`](validation/pipe.py) at Ha 0 to 100 (Ha 400 in the figure is not compared), a Fourier–Chebyshev solve on the
+- Within 0.04–0.32 % of [`validation/pipe.py`](validation/pipe.py) at Ha 0 to 100 (Ha 400 in the figure is not compared), a Fourier–Chebyshev solve on the
   diameter, which removes the axis singularity by construction.
 
 ## A duct leaving a magnet
@@ -156,7 +156,7 @@ print(gradient.B.strength)                         # d(pressure gradient) / d(fi
 ```
 
 - One adjoint solve at the root, through the implicit function theorem, not a tape of the iteration.
-- Adjoints agree with central differences to 7e-12 in the drive and 1.2e-10 in the field scale on the Ha ≤ 5 test
+- Adjoints agree with central differences to 3e-11 in the drive and 1.9e-10 in the field scale on the Ha ≤ 5 test
   ducts, where the test gate is 1e-6.
 - A solve that stops short raises, rather than returning a plausible field and a gradient taken away from a root.
 
@@ -271,8 +271,8 @@ gives every result with its gate, what is still at the research stage, and the m
 
 | Comparison | What it establishes | Status |
 |---|---|---|
-| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls | 0.45–2.6 % at Ha 20 to 300 on 48² cells; 0.5 % at Ha 1000, insulating, 64² |
-| [`validation/pipe.py`](validation/pipe.py) spectral solve | Pipe flow rates, insulating and conducting walls, Ha 0 to 100 | independent of the package; 0.04–0.43 % |
+| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls | 0.45–2.6 % at Ha 20 to 300 on 48² cells; 1.1 % at Ha 1000, insulating, 64² |
+| [`validation/pipe.py`](validation/pipe.py) spectral solve | Pipe flow rates, insulating and conducting walls, Ha 0 to 100 | independent of the package; 0.04–0.32 % |
 | Analytic Hartmann, Shercliff, Hunt and Poiseuille | Profiles and flow rates in every limit that has a closed form | `python examples/hartmann_example.py` |
 | FreeMHD (OpenFOAM `epotFoam`), B2 case | Both codes run the frozen B2 inputs ([`validation/freemhd.py`](validation/freemhd.py)); HARTMAX through the inertialess core-flow model | executions gated; the cross-code pressure comparison is reported, not gated |
 | [`validation/thermal.py`](validation/thermal.py): exact series, Shah & London (1978), the Graetz expansion, Chandrasekhar (1961) | Developed and entrance Nusselt numbers, magnetoconvection onset | the references are tested against their tables and limits |

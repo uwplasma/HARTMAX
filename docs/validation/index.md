@@ -31,11 +31,11 @@ Wrote artifacts/examples/hartmann/hartmann_summary.json
 - **Ducts.** Hartmann profiles at Ha 20, 100 and 300 collapse onto $1 - e^{-\xi}$. The flow rate is within
   0.45–2.6 % of `validation/shercliff.py` on a 48² mesh, converging at second order. That reference is a Chebyshev
   solve that shares no operator, mesh or solver with the package.
-- **Pipes.** $Q/A = 1/8$ at zero field (Hagen–Poiseuille), and within 0.04–0.43 % of `validation/pipe.py` over
+- **Pipes.** $Q/A = 1/8$ at zero field (Hagen–Poiseuille), and within 0.04–0.32 % of `validation/pipe.py` over
   Ha 0 to 100.
-- **Blanket scale.** The Ha 1000 insulating duct is 0.5 % from the reference. All eight rows of Smolentsev et al.
+- **Blanket scale.** The Ha 1000 insulating duct is 1.1 % from the reference on 64² cells. All eight rows of Smolentsev et al.
   (2015) Table I (Ha 500 to 15,000) converge at second order, with the analytic value inside the GCI band.
-- **Gradients.** Implicit adjoints agree with central differences to 7e-12 in the drive and 1.2e-10 in the field.
+- **Gradients.** Implicit adjoints agree with central differences to 3e-11 in the drive and 1.9e-10 in the field.
 - **Heat transfer.** Nusselt numbers of rectangular ducts and Hartmann plates are within 0.35 %, and
   Chandrasekhar's critical Rayleigh number within 0.8 %. In Mistrangelo et al.'s six-code benchmark of a heated duct
   with conducting steel walls, Case 1 (buoyant, steady) is gated on two meshes and two outlet lengths and holds on

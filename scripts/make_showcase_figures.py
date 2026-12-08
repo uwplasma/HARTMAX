@@ -11,7 +11,7 @@ thermal benchmarks about eight; the convection movie takes about six minutes
 on one RTX A4000. The small thermal solves
 are pinned to the CPU, where they run faster than on a GPU. Sizes are kept under
 the documented Git media budget. The README's two movies: ``--only turbulence``, the channel of
-``examples/channel_turbulence_example.py`` on 128^3 cells (about five minutes on one A100), and ``--only
+``examples/channel_turbulence_example.py`` on 128^3 cells (a GPU run), and ``--only
 currents``, current loops in a duct leaving a magnet (a minute on a laptop CPU). Their runs are kept in
 ``artifacts/showcase``, so a second call only redraws.
 """
