@@ -21,4 +21,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: uwplasma/uwplasma-standards@087b85c1a1f6d7a2073bc059553d0be641e59aa1
+      - uses: uwplasma/uwplasma-standards@41a975e02216429278f662d5adb72d7afaac7a86
