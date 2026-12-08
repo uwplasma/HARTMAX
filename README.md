@@ -25,7 +25,7 @@ the solvers and implicit derivatives.
 
 *A square duct with conducting walls normal to the field (wall conductance 0.05). Left: velocity across the duct at
 Ha 20 to 1000. Middle: the cross-section at Ha 1000, with jets along the side walls. Right: the jet's distance from
-the side wall falls as `Ha^{−1/2}`; Ha 20 sits above the line because its side layer is not yet thin.*
+the side wall against Ha, with a `Ha^{−1/2}` guide through Ha 100.*
 
 ## Install and run
 
@@ -74,18 +74,20 @@ Hartmann flow between two plates against its exact profile.
   widths; the points are a spectral solve, the lines are HARTMAX (figure under [Validation](#validation)).
 - The flow rate is within 0.45–2.6 % of the reference on a fixed 48² mesh, across insulating walls and wall
   conductance 0.027 and 0.1.
-- The error is second order in the mesh, so the error at a fixed mesh growing with the field is a resolution
-  statement rather than a model one.
+- The error falls with the mesh at about second order from 24 to 40 cells at Ha 20, and levels near 0.55 % at 48
+  (right panel of the validation figure). The 2 % line in the middle panel is the test bound for insulating ducts,
+  which stay under 0.8 %; the conducting duct at c 0.1, Ha 300 is above it at 2.6 %.
 - The reference, [`validation/shercliff.py`](validation/shercliff.py), is Chebyshev collocation of the governing
   system. It shares no operator, mesh or solver with the package, and at zero field it
   returns the analytic Poiseuille maximum `0.29468541`.
 
 ### Side layers at blanket-scale Hartmann numbers
 
-`python examples/hunt_example.py` (figure at the top of this page):
+`python examples/hunt_example.py` (the figure above the install section):
 
 - Conducting Hartmann walls drive jets in the side layers that carry a growing share of the flow as the field rises.
-- The jet maximum tracks `Ha^{−1/2}`, the side-layer thickness, over Ha 20 to 1000.
+- The jet moves toward the side wall as the field rises: 0.43, 0.13, 0.040 and 0.028 of the half-width at Ha 20,
+  100, 500 and 1000 on 72² cells, against a side-layer thickness that scales as `Ha^{−1/2}`.
 - The same steady solver reaches Ha 1000 in the insulating duct, 0.5 % from the spectral reference on a
   wall-resolving 64² mesh.
 
@@ -102,7 +104,7 @@ flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille v
   separable in `(r, z)`.
 - `Q/A = 1/8` at zero field, the exact Hagen–Poiseuille value, at second order; `Q/A` falls as `Ha^{−1}` once the field takes
   over, as the figure shows.
-- Within 0.04–0.43 % of [`validation/pipe.py`](validation/pipe.py) at Ha 0 to 100, a Fourier–Chebyshev solve on the
+- Within 0.04–0.43 % of [`validation/pipe.py`](validation/pipe.py) at Ha 0 to 100 (Ha 400 in the figure is not compared), a Fourier–Chebyshev solve on the
   diameter, which removes the axis singularity by construction.
 
 ## A duct leaving a magnet
@@ -158,7 +160,7 @@ print(gradient.B.strength)                         # d(pressure gradient) / d(fi
 
 | ![Decaying quasi-2D MHD turbulence](docs/_static/q2d_turbulence_256.webp) | ![Q2D turbulence snapshots and energy spectrum](docs/_static/q2d_turbulence_poster.webp) |
 |---|---|
-| Decaying quasi-2D turbulence with Hartmann-layer friction, 256², 3,000 steps. | Three snapshots of the vorticity and the energy spectrum. |
+| Vorticity of decaying quasi-2D turbulence with Hartmann-layer friction, 256², from t = 1 to 6. | The same run: vorticity at t = 0, 2 and 6, and the energy spectrum. |
 
 - Vortices merge under Hartmann friction. The spectrum panel draws `k^{−3}` as a guide line, not a fitted slope.
 - Every run checks the energy budget identity.
@@ -265,7 +267,7 @@ gives every result with its gate, what is still at the research stage, and the m
 
 | Comparison | What it establishes | Status |
 |---|---|---|
-| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls, Ha 0 to 1000 | independent of the package; 0.45–2.6 % on the meshes above |
+| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls | 0.45–2.6 % at Ha 20 to 300 on 48² cells; 0.5 % at Ha 1000, insulating, 64² |
 | [`validation/pipe.py`](validation/pipe.py) spectral solve | Pipe flow rates, insulating and conducting walls, Ha 0 to 100 | independent of the package; 0.04–0.43 % |
 | Analytic Hartmann, Shercliff, Hunt and Poiseuille | Profiles and flow rates in every limit that has a closed form | `python examples/hartmann_example.py` |
 | FreeMHD (OpenFOAM `epotFoam`), B2 case | Both codes run the frozen B2 inputs ([`validation/freemhd.py`](validation/freemhd.py)); HARTMAX through the inertialess core-flow model | executions gated; the cross-code pressure comparison is reported, not gated |
