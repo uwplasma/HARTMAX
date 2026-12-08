@@ -14,6 +14,13 @@ one-device warm time by the warm time at each count for the same hardware model 
 The eight-GPU run spans two nodes. The cold time of the one-node A100 weak run at two devices repeats the grid of its
 strong run and is not a clean cold measurement; see the note in `benchmarks/results/scaling/a100-80gb-slab-1-node.json`.*
 
+The slab-FFT records are `benchmarks/results/scaling/a100-80gb-slab-1-node.json`,
+`benchmarks/results/scaling/a100-80gb-slab-2-nodes.json`, `benchmarks/results/scaling/epyc-slab-cpu.json` and
+`benchmarks/results/scaling/xeon-slab-cpu.json`. The earlier partitioned-FFT records are
+`benchmarks/results/scaling/a100-40gb-2-nodes.json`, `benchmarks/results/scaling/a100-80gb-1-node.json`,
+`benchmarks/results/scaling/a4000-gpu.json`, `benchmarks/results/scaling/epyc-cpu.json`,
+`benchmarks/results/scaling/m3-cpu.json` and `benchmarks/results/scaling/xeon-cpu.json`.
+
 HARTMAX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
 methods elsewhere. The operators come from [the staggered grid](grid.md). SOLVAX supplies the generic algorithms.
 

@@ -35,6 +35,6 @@ problem = Problem(
 )
 
 # Run: the time loop of the thermal duct.
-print(f"Heated duct, {CELLS} x {CELLS} cells, {STEPS} steps of {DT:g}...", flush=True)
+print(f"Heated duct, {CELLS} x {CELLS} cells, {STEPS} steps of {DT:g}...")
 solution = hartmax.solve(problem, Solver(dt=DT, steps=STEPS))
-print(f"mean temperature after {STEPS} steps: {float(solution.temperature.data.mean()):.6g}", flush=True)
+print(f"mean temperature after {STEPS} steps: {float(solution.temperature.data.mean()):.6g}")
