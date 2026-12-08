@@ -8,6 +8,7 @@
  "x64": true,
  "steps": 10,
  "fft": "slab",
+ "note": "The weak-scaling cold time at 2 devices (10.66 s) is not a clean cold measurement. It is the same 16384 x 16384 grid as the strong-scaling row at 2 devices (17.58 s cold) with the same warm time, so it was probably partly warm. Warm times are unaffected.",
  "strong": [
   {
    "devices": 1,

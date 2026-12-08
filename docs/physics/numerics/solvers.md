@@ -11,7 +11,8 @@ Bottom panels time the slab-FFT Q2D solve. The strong grid is 4,096² on CPU and
 The weak grid adds 2,048 × 4,096 cells per CPU device or 8,192 × 16,384 per GPU.
 Open markers include compilation. Filled markers show the warm median. Weak efficiency divides the
 one-device warm time by the warm time at each count for the same hardware model and local grid.
-The eight-GPU run spans two nodes.*
+The eight-GPU run spans two nodes. The cold time of the one-node A100 weak run at two devices repeats the grid of its
+strong run and is not a clean cold measurement; see the note in `benchmarks/results/scaling/a100-80gb-slab-1-node.json`.*
 
 HARTMAX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
 methods elsewhere. The operators come from [the staggered grid](grid.md). SOLVAX supplies the generic algorithms.
