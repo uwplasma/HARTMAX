@@ -36,7 +36,8 @@ $$
 | $c_p$, $k$ | specific heat, thermal conductivity | `ThermalProblem.specific_heat`, `.thermal_conductivity` |
 | $\alpha=k/(\rho_0 c_p)$ | thermal diffusivity | `ThermalProblem.diffusivity`, derived |
 | $T_r$, $\beta$, $\mathbf g$ | reference temperature, expansion coefficient, gravity (pointing down) | `.reference_temperature`, `.expansion_coefficient`, `.gravity` |
-| $q$ | external heat per unit volume and time | the `heat_source` cell field passed to each step |
+| $\gamma_T = \partial\gamma/\partial T$, $D_c$ | surface-tension temperature slope, passive-scalar diffusivity | `.marangoni`, `.scalar_diffusivity` |
+| $q$ | external heat per unit volume and time | the `heat_source` cell field, or function of time, passed to each step |
 
 The model assumes a small magnetic Reynolds number, an incompressible flow, Fourier conduction with
 constant properties, and density that varies only in the buoyancy force. The flow should satisfy
@@ -123,6 +124,111 @@ Buoyancy goes onto the velocity faces by the same averaging as the Lorentz force
 on wall faces and adds it before the division by density and the projection. While $\beta>0$,
 building the problem refuses a component of $\mathbf g$ along a periodic axis, because no periodic
 pressure balances its mean and the step does not subtract the mean temperature (ADR 0008, D32).
+
+### A free surface, a driven current and a carried scalar
+
+A wall end can be a flat free surface instead: `Wall(slip=True)`, or `ChannelProblem.slip`. The normal
+velocity is zero there and the tangential velocity has no normal gradient. With
+`ThermalProblem.marangoni` set to $\gamma_T=\partial\gamma/\partial T$, the surface carries the
+thermocapillary stress
+
+$$
+\mu\,\partial_n\mathbf u_t=\gamma_T\,\nabla_s T_s ,
+$$
+
+with $T_s$ the temperature on the surface. The step applies it as the force density
+$\gamma_T\nabla_s T_s/\Delta n$ in the layer of cells under the surface, $\Delta n$ their height. That
+is the stress integrated over the control volume, so the viscous operator keeps its homogeneous
+condition and its fast solve.
+
+A test compares a free surface with the midplane of a no-slip duct of twice the depth, where symmetry makes
+the potential even under a field normal to the plane (no current crosses it) and odd under a field along it
+(the plane is at zero potential, as a grounded end). That mirror is a verification device. A real free
+surface facing a gas is insulating for any field direction; `grounded=True` on it models an electrode.
+
+A boundary can be an electrode. `Wall(grounded=True)`, or `ChannelProblem.electric_conditions`, holds
+the potential at zero on that end: an ideal conductor, which returns any net current, so the periodic
+axes beside it are short-circuited. `boundary_current` drives a normal current density through insulating
+ends (`core3d.boundary_current_faces` builds it). It must have somewhere to go: a grounded end, or a
+zero sum over the boundary. Otherwise the potential problem has no solution and the step refuses it. It
+is also refused beside thin, resolved or solid conducting walls, where the closure of a driven current is
+not formulated. With a driven current the mechanical balance gains a term: the Lorentz work plus the
+Joule heat equals the electrical power $-\sum J_n\phi_s A$ fed in through the driven faces, with
+$\phi_s$ the surface potential of Ohm's law. The test of the driven current checks it to round-off.
+`core3d.energy_budget` given the same `boundary_current` counts that power in its `wall` term.
+
+`magnetic_field`, `boundary_current` and `heat_source` may be functions of time. RK3 takes each at the
+time of each stage. The problem's own `magnetic_field` then acts as a bound: every component of the
+field in time stays within the largest magnitude of the static one, which is what the stability limit
+of the explicit damping (`magnetic_damping="explicit"`, required here) and the open-circuit axes are
+computed from. A field beyond its bound is refused. One that passes it only after the start is caught inside the
+run: the step is not finite, `history.finite` is false and the run holds its last finite state. A traced
+`boundary_current` that is refused (no grounded end and a nonzero sum, or a current on a grounded or periodic
+face) shows the same way.
+
+`core3d.self_field` returns the magnetic field of a driven current: the Biot-Savart integral of the
+current that `boundary_current` drives through the fluid at rest, times the permeability of vacuum in
+the problem's units. Each face current fills the prism between the two cell centres it joins, and the
+current through a boundary face continues straight out to infinity, a lead normal to the wall, so the
+whole current is closed. The field of a prism is in closed form. A uniform current through a box is
+then an infinite bar, and its field is the exact one (Clem 2009) to round-off on any mesh: that checks
+the leads, the prisms of a uniform current cancelling. A current bent from the top to a side wall checks
+the prisms, to round-off against Biot-Savart by quadrature over the same prisms and leads. The field
+converges at second order (Ampère's law around a loop); $\nabla\times\mathbf B = \mu_0\mathbf J$
+differenced cell by cell converges at second order in the mean but more slowly in the largest cell
+(orders 1.6 and 1.4 on 8, 16 and 32 cells), as the field has kinks at the planes where the prisms
+meet. The field is linear in the current, so build it once, scale it, and add it to the imposed field
+as a `core3d.ImposedField`. It is finite everywhere, on faces, edges and walls as well. The cost is
+one term per cell and point, the square of the cell count for the whole mesh. A uniform current then
+only pinches: its force is a gradient, and the fluid stays at rest to the truncation error, at second
+order. A current spreading from a spot drives
+a jet away from it, the electro-vortex flow, whose speed in slow flow goes as $\mu_0 I^2$.
+
+`scalar_diffusivity` adds a passive scalar on the fluid cells, `ThermalState.scalar`, carried by the same
+fluxes as the heat with no flux through any wall. Its total is conserved to round-off. In an inflow-outflow
+duct the inlet value is zero, fixed and not an argument, so the inflow carries none in and the outflow takes
+it out.
+`thermal.scalar_variance` measures how mixed it is.
+
+```{image} ../_static/thermal_marangoni.webp
+:alt: Thermocapillary return flow against its exact profile at three Hartmann numbers; surface flow and solute in a pool stirred by an arc; the solute's variance in time at rest, with a fixed spot and with a moving one
+:align: center
+```
+
+What the model leaves out decides where it applies:
+
+- **The surface is flat and fixed.** Thermocapillary deflection is of the order of the capillary number
+  $|\gamma_T|\Delta T/\gamma$ (Zebib, Homsy and Meiburg 1985), and a current $I$ through a pool of radius
+  $R$ and depth $H$ lifts the surface by about $\mu_0 I^2/(2\rho g R^2)$: the kinetic energy of the
+  electro-vortex flow it drives spent against gravity (Herreman et al. 2019, eq. 20). The static pinch
+  pressure of a current uniform over the section, $\mu_0 I^2/(4\pi^2 R^2)$ on the axis, alone lifts it
+  $2\pi^2$ times less. The deflection and the lift must be small against $H$. Melting, solidification
+  and the arc's pressure are not modelled.
+- **The current's own field is its field at rest.** `core3d.self_field` gives the field of the driven
+  current, which the electro-vortex flow needs (Shercliff 1970; Bojarevičs et al. 1989); without it the
+  field is the imposed one alone, which holds where that is much the larger of the two, the self-field
+  being about $\mu_0 I/(2\pi R)$. The field of the currents the flow induces is left out in either
+  case, which needs a small magnetic Reynolds number, and so are instabilities that live on it, the
+  Tayler instability among them (Weber et al. 2013).
+- **The leads are straight and infinite.** The field inside depends on where the current goes outside.
+  In a 2 × 2 × 1 pool with a spot on 16 cells, leads cut at one box height change the field by up to
+  14 % of its peak and the curl of the force by 5 %; at three box heights by 3 % and 0.7 %; with no
+  leads by 55 %. Real leads that bend within a few box heights need their own field added.
+- **A field in time induces nothing.** The currents a changing field induces are left out, which
+  needs $\mu_0\sigma\omega R^2\ll1$ and $\sigma\omega B R\ll J$ for a field of frequency $\omega$ beside
+  a driven current density $J$. The stirring of a rotating field is that induced current, so this model
+  does not give it.
+- **The scheme mixes too.** First-order upwind adds the diffusivity $u\,\Delta x\,(1-c)/2$ at Courant
+  number $c$ (LeVeque 2002), which the tests reproduce to round-off with the scalar's own diffusivity at
+  zero. `advection="van_leer"` keeps the scalar within its bounds, but under the Euler step it steepens a
+  smooth profile, so the variance can rise: after one period of a sine on 32 cells at $c=0.25$ it is 1.31
+  times its start, where upwind leaves 0.40. In the pool example the variance left with the moving spot
+  is 0.74 with `van_leer` and 0.67 with upwind on 16 × 16 × 8 cells, and 0.78 and 0.71 on 32 × 32 × 16.
+  The order of its three cases holds on both meshes and with both schemes; the values are not converged.
+  A variance used as an objective is meaningful where the scalar's own diffusivity exceeds the scheme's,
+  or the mesh is refined until it does.
+- **The stress acts in runs in time.** The steady solves carry no temperature, so a free surface there
+  is stress-free.
 
 The step is first order and partitioned, with every source taken from the old state $n$:
 
