@@ -12,7 +12,9 @@
 |---|---|
 | Turbulent channel, Re 6667, Ha 30 along the span: streamwise velocity fluctuations, 128³ cells, five minutes on one A100 GPU. | Duct leaving a magnet, Ha 100 to 0, insulating walls: current loops in the fringe drive jets along the side walls. Inertialess steady solve on 140 × 48 × 48 cells, 30 s on a laptop CPU. |
 
-HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
+HARTMAX solves liquid metal flowing through strong magnetic fields. The Hartmann number Ha measures the magnetic
+force against the viscous one, and the Hartmann layer is the thin boundary layer, about `a/Ha` thick for a duct of
+half-width `a`, that forms on walls normal to the field. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
 quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
 [documented limits](https://hartmax.readthedocs.io/en/latest/getting_started/problem.html#derivatives), so a design
@@ -20,6 +22,10 @@ study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLV
 the solvers and implicit derivatives.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)
+
+*A square duct with conducting walls normal to the field (wall conductance 0.05). Left: velocity across the duct at
+Ha 20 to 1000. Middle: the cross-section at Ha 1000, with jets along the side walls. Right: the jet's distance from
+the side wall falls as `Ha^{−1/2}`; Ha 20 sits above the line because its side layer is not yet thin.*
 
 ## Install and run
 
@@ -103,20 +109,17 @@ flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille v
 
 `python examples/fringe_duct_example.py`
 
-- `hartmax.fringe_duct` gives the duct an inlet and an outlet: the inlet carries HARTMAX's own fully developed profile
-  at the imposed flow rate, the outlet a zero gradient and `p = 0`, through the ANL fringe (ANL/FPP/TM-228) with
-  uniform-field and field-free buffers.
-- The flow rate through every station, mass and charge hold to round-off; the upstream gradient is the fully
-  developed one; the pressure drop across the fringe and its derivative with respect to the field strength are
-  outputs.
-- With `advection="central"` or `"limited"`, the solve takes the Stokes solution to its steady state by
-  Newton-Krylov or by marching the Runge-Kutta step (`method="auto"` picks one from the Courant step against the damping rate) and reports `converged`,
-  `stagnated` or `unsteady`. At N = 1000 the inertial share of the excess drop is 0.4–2.3 % (reported, not gated).
-- Research stage: the gated checks (tests that must pass) are the inertialess flow. On the ANL case the excess drop agrees within 1 % with
-  the core-flow model carrying the layers' conductance (c 0.1, Ha 2×10⁴), and within 4–5 % at c 0.02. Both models
-  are HARTMAX's, so this is internal consistency, not validation. TM-228's uncorrected 0.0178 is an inertialess
-  thin-layer Ha → ∞ asymptote, out of reach in 3-D; HARTMAX's Ha → ∞ fits give 0.0183–0.0211 (3–18 % above it), a
-  fit band rather than a 1 % check. The
+- `hartmax.fringe_duct` builds a duct with an inlet and an outlet that runs from a uniform field to no field, using
+  the field profile of the Argonne report ANL/FPP/TM-228. Fully developed flow enters; the outlet is open.
+- Mass and charge are conserved to round-off. The outputs are the extra pressure drop the fringe causes and its
+  derivative with respect to the field strength.
+- Inertia is optional (`advection="central"` or `"limited"`). The run then reports whether it reached a steady state
+  (`converged`), stalled (`stagnated`) or kept changing (`unsteady`). At interaction parameter 1000, inertia adds
+  0.4–2.3 % to the extra drop; this is reported, not tested against a bound.
+- Only the flow without inertia is covered by tests that must pass. On the Argonne case it agrees within 1 % with a
+  simpler HARTMAX model of the core flow at wall conductance 0.1, and within 4–5 % at 0.02. Both are HARTMAX models,
+  so this is a consistency check, not validation. The report's 0.0178 is a limit for infinite Ha; HARTMAX's
+  extrapolations to that limit land 3–18 % above it. The
   [fringe tutorial](https://hartmax.readthedocs.io/en/latest/tutorials/fringing.html) walks through it.
 
 ## Heat transfer
@@ -227,8 +230,9 @@ stack) one step of the 3-D core takes:
 
 - 256³ fits on one 16 GB card in every mode. Q2D at 2048² takes 75.9 ms per step in float64 and 16.0 ms in true
   float32.
-- Against the same JAX code on XLA:CPU on the host's 36 cores in float64 (138 ms per step at 128³ in the controlled 2026-09-14 rows), the GPU's mixed
-  mode is 7.85× faster. The baseline is this code on XLA:CPU, not a tuned CPU solver.
+- One baseline for every speed-up here: the recorded CPU run in `benchmarks/results` (this code on XLA:CPU, 36 cores,
+  180 ms per step at 128³ in float64, taken without load control). Against it the GPU's mixed mode is 10.3× faster
+  at 128³, and the right panel draws the same ratio at every size. It is not a tuned CPU solver.
 - Every number carries an `accepted` flag judged against the precision it was computed in; a run that lost its
   divergence-free constraint is reported, not quoted.
 - `python scripts/run_benchmarks.py --output benchmarks/results/mine.json` measures your machine, and
@@ -248,8 +252,8 @@ gives every result with its gate, what is still at the research stage, and the m
 
 - **Validated:** Hartmann, Shercliff and Hunt ducts against an independent spectral solve and against analytical
   profiles; the pipe against a second, independent spectral solve over Ha 0 to 100; implicit adjoints against finite
-  differences; the steady mechanical power balance within a 1e-10 relative test gate, insulating and at wall
-  conductance 0.027; all eight rows of Smolentsev et al. (2015) Table I (Ha 500 to 15,000), each
+  differences; the steady mechanical power balance within a 1e-10 relative test gate (measured 3.9e-15 insulating and 7.0e-15 at wall
+  conductance 0.027, Ha 20 on 32² cells); all eight rows of Smolentsev et al. (2015) Table I (Ha 500 to 15,000), each
   gated on three meshes for a monotone error, an observed order of 1.8–2.2 and a Richardson value within 1.5× its
   measured offset from the analytic column; Q2D decay identities.
 - **Research stage:** three-dimensional convective transport (`advection="central"` or `"limited"`) is tested for

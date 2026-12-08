@@ -858,7 +858,7 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
     )
     frames = []
     with plt.rc_context(PAPER):
-        for index in range(3, shape[0], 2):  # every 5 d/U_ff, from when the instability has grown
+        for index in range(15, shape[0], 2):  # every 5 d/U_ff, from when the rolls and cells have formed
             fig = plt.figure(figsize=(6.4, 3.28), dpi=200)  # 1280 px across; small inches keep the text large
             for column, (title, (temperatures, nusselt)) in enumerate(runs.items()):
                 axis = fig.add_axes((0.5 * column, 0.25, 0.5, 0.62), **SOLID)
@@ -875,7 +875,7 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
             fig.text(0.98, 0.04, conditions, ha="right", color=MUTED)
             _colorbar(fig, (0.31, 0.16, 0.38, 0.03), cmap, norm, label, (-0.5, 0, 0.5))
             frames.append(_rgb(fig))
-    _animate(frames, "thermal_convection_3d", width=720, duration=160, quality=44)  # inside 1.18 MB
+    _animate(frames, "thermal_convection_3d", width=720, duration=160, quality=36)  # inside 1.18 MB
 
 
 def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> None:
@@ -1324,16 +1324,13 @@ def benchmark_scaling() -> None:
             )
     low, high = axes[2].get_ylim()
     axes[2].set_ylim(min(low, 5.0), max(high, 30.0))
-    for target, name in ((10.0, "3-D core target"), (20.0, "Q2D target")):
-        axes[2].axhline(target, color="k", ls=":", lw=1)
-        axes[2].annotate(name, (axes[2].get_xlim()[0], target), fontsize=7, va="bottom")
     plain = matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}x")
     axes[2].yaxis.set_major_formatter(plain)
     axes[2].yaxis.set_minor_formatter(plain)
     axes[2].tick_params(axis="y", which="minor", labelsize=7)
     axes[2].set_xlabel("cells")
     axes[2].set_ylabel("GPU speed-up over CPU")
-    axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
+    axes[2].set_title("GPU over CPU, same code, recorded CPU run", fontsize=11)
     axes[2].legend(frameon=False, fontsize=8)
     _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
 
