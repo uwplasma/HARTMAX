@@ -592,7 +592,7 @@ assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or mentions of automated authorship."""
     import re
     import subprocess
     from pathlib import Path
