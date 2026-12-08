@@ -23,6 +23,10 @@ env:
   OPENBLAS_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
   NUMEXPR_NUM_THREADS: "1"
+  # One value for the worker count of the pull-request test jobs. Every process
+  # is single-threaded (above), so a job uses about this many cores. Three
+  # runners share a 10-core Mac; set the repository variable CI_THREADS to change it.
+  CI_THREADS: ${{ vars.CI_THREADS || '3' }}
 
 jobs:
   scope:
@@ -311,7 +315,7 @@ jobs:
         run: |
           shard=()
           for name in $SHARD; do shard+=(--shard "$name"); done
-          python scripts/run_full_test_suite.py --tier "$TIER" "${shard[@]}" --workers 3 --no-coverage \
+          python scripts/run_full_test_suite.py --tier "$TIER" "${shard[@]}" --workers "$CI_THREADS" --no-coverage \
             --budget-seconds "$BUDGET" --test-timeout-seconds 300
       # A run stopped by its budget skips the cache's own save, so a lane whose key prefix is new (a new
       # Python) would start cold every time; keep what it compiled.
