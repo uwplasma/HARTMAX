@@ -10,6 +10,7 @@ import contextlib
 import dataclasses
 import inspect
 import itertools
+import json
 import os
 import subprocess
 import sys
@@ -1330,7 +1331,7 @@ def test_magnetic_damping_is_checked_at_each_member_s_field(
 def test_an_ensemble_over_four_devices_is_the_one_device_ensemble(tmp_path):
     """Four CPU devices, forced in a child process before JAX starts: five members (padded to eight), two devices,
     chunks of one, and the gradient through the sharded map all give the one-device answer to round-off; members on
-    other devices are moved onto the mesh. A plain solve still restores its single-device probes in a fresh process."""
+    other devices are moved onto the mesh. A second process restores single-device probes and reruns the ensemble."""
     code = """
 import json, jax, jax.numpy as jnp, numpy as np, hartmax
 from unittest.mock import patch
@@ -1341,12 +1342,12 @@ from hartmax.grid import Grid, axis
 hartmax.enable_x64()
 with jax.default_device("cpu"):
     assert _programs._store_device() == jax.local_devices(backend="cpu")[0]
-grid = Grid(axis(8, 0.0, 2.0), axis(8, 0.0, 2.0), axis(8, -1.0, 1.0))
+# Two Stokes steps from rest give a field-dependent update without compiling transport for every device layout.
+grid = Grid(axis(4, 0.0, 2.0), axis(4, 0.0, 2.0), axis(4, -1.0, 1.0))
 def run(b):
     p = Problem(grid, bc=("periodic", "periodic", "wall"), B=Uniform(strength=b, direction=(0.0, 0.0, 1.0)),
-                forcing=(1.0, 0.0, 0.0), advection="limited")
-    return hartmax.solve(p, Solver(method="euler", dt=0.01, steps=8)).velocity[0].data
-b = jnp.linspace(1.0, 3.0, 5)
+                forcing=(1.0, 0.0, 0.0), advection="off")
+    return hartmax.solve(p, Solver(method="euler", dt=0.01, steps=2)).velocity[0].data
 loaded = []
 stored = _programs.stored
 def observe_load(key):
@@ -1358,14 +1359,20 @@ with patch.object(_programs, "stored", side_effect=observe_load):
     direct = run(1.0)
 assert direct.devices() == {jax.local_devices()[0]}
 assert all(not entry.broken for entry in loaded)
+b = jnp.linspace(1.0, 3.0, 5)
+four = hartmax.ensemble(run, b)
+result = {"devices": jax.device_count(), "loaded": len(loaded), "direct": np.asarray(direct).tolist(),
+          "has_fingerprint": _programs.cpu_fingerprint() is not None,
+          "members": np.asarray(four).tolist(), "spread": len(four.sharding.device_set)}
+"""
+    ensemble_checks = """
 one = np.asarray(hartmax.ensemble(run, b, devices=1))
 assert np.max(np.abs(np.asarray(direct) - one[0])) < 1e-14
-found = {k: hartmax.ensemble(run, b, devices=d, chunk=c) for k, d, c in (("four", None, None), ("two", 2, None), ("chunk", 4, 1))}
+found = {"four": four, "two": hartmax.ensemble(run, b, devices=2),
+         "chunk": hartmax.ensemble(run, b, devices=4, chunk=1)}
 grad = [jax.grad(lambda s: jnp.sum(hartmax.ensemble(run, s * b, devices=d) ** 2))(1.0) for d in (1, None)]
-print(json.dumps({"devices": jax.device_count(), "grad": [float(g) for g in grad], "loaded": len(loaded),
-    "has_fingerprint": _programs.cpu_fingerprint() is not None,
-    **{k: float(np.max(np.abs(np.asarray(v) - one))) for k, v in found.items()},
-    "spread": len(found["four"].sharding.device_set)}))
+result.update({"grad": [float(g) for g in grad],
+    **{k: float(np.max(np.abs(np.asarray(v) - one))) for k, v in found.items()}})
 x = hartmax.ensemble(lambda v: 2 * v, jnp.arange(6.0))  # members on other devices are moved, not refused
 placed = [x[:3], x, jax.device_put(jnp.arange(6.0), jax.local_devices()[1])]
 for members, devices in zip(placed, (None, 2, None)):
@@ -1383,18 +1390,30 @@ for members, devices in zip(placed, (None, 2, None)):
         env["JAX_COMPILATION_CACHE_DIR"] = str(tmp_path)
     # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
     env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
-    # A fresh process must still work with the compilation cache populated.
-    for warm in (False, True):
+
+    def run_child(checks):
         child = subprocess.run(
-            [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=300
+            [sys.executable, "-c", code + checks + "\nprint(json.dumps(result))"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
         )
         assert child.returncode == 0, child.stderr[-4000:]
-        found = __import__("json").loads(child.stdout.splitlines()[-1])
-        assert found["devices"] == 4 and found["spread"] == 4
-        if cache_safe and found["has_fingerprint"]:
-            assert bool(found["loaded"]) == warm, found
-        assert max(found[k] for k in ("four", "two", "chunk")) < 1e-14
-        assert found["grad"][1] == pytest.approx(found["grad"][0], rel=1e-12)
+        return json.loads(child.stdout.splitlines()[-1])
+
+    cold = run_child(ensemble_checks)
+    assert cold["devices"] == 4 and cold["spread"] == 4
+    assert all(cold[k] < 1e-14 for k in ("four", "two", "chunk"))
+    assert np.isfinite(cold["grad"][0]) and cold["grad"][0] != 0.0
+    assert cold["grad"][1] == pytest.approx(cold["grad"][0], rel=1e-12, abs=0.0)
+    # Check the ordinary restore and a four-device call with the cache populated.
+    warm = run_child("")
+    assert warm["devices"] == 4 and warm["spread"] == 4
+    if cache_safe and warm["has_fingerprint"]:
+        assert cold["loaded"] == 0 and warm["loaded"] > 0
+    np.testing.assert_allclose(warm["direct"], cold["direct"], rtol=0, atol=1e-14)
+    np.testing.assert_allclose(warm["members"], cold["members"], rtol=0, atol=1e-14)
 
 
 def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
