@@ -179,8 +179,8 @@ class Solution(NamedTuple):
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
-    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
+    the volumetric flux (through the first x face of a duct, through the section of a pipe, whose
+    mean axial velocity is this over the area pi), ``residual`` the kernel's residual norm, ``status`` how a marched
     open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
