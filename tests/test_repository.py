@@ -307,7 +307,7 @@ def test_shipped_example_toml_files_parse():
     decks = {path.stem for path in examples.glob("*.toml")} - {"catalog"}
     # The crucible pool moves its arc in time and drives a boundary current by functions, which a deck cannot hold.
     scripts = {path.stem for path in examples.glob("*.py")} - {"crucible_pool_example"}
-    # Every other script has a deck of the same stem that the CLI loads; hartmann and heated_duct are the older names.
+    # Every other script has a deck of the same stem that the CLI loads, except the hartmann and heated_duct decks.
     assert {
         s.replace("hartmann_example", "hartmann_case").replace("heated_duct_example", "heated_duct")
         for s in scripts
