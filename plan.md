@@ -2,6 +2,8 @@
 
 **Authoritative plan** of HARTMAX, a differentiable liquid-metal MHD and heat-transfer code in JAX. It is current at `main` `689a119` (2026-11-13): Section 2 is the measured state, Section 6 the steps with their status and PRs, Section 4 the registry of decisions.
 
+*Status at `main` `1c1185c` (2026-12-05):* the newest state is the first block of Section 2; the owner decisions of 2026-12-05 (parallel execution, induction, size target, layer refinement, releases, CI) are ADR 0014, DR1-DR6, entered below as added rows and dated notes.
+
 Change control (D22, ADR 0006): with every merged batch update Section 2 and the step's row in Section 6, and add a row to `plan-log.md`. A decision changes only through a new ADR in `docs/adr/`. Each pull request carries its own handoff (what, why, how verified, plan step, next step); discussion stays in PRs and issues.
 
 History: the plan before this cleanup is `plan.md` at commit `7f8b8dddaf46b70ec6180f2956e39ec217be07fa` (`git show 7f8b8dddaf46b70ec6180f2956e39ec217be07fa:plan.md`). Its Sections 0-12 keep their numbers there: ADRs 0005, 0006 and 0008-0010 cite Sections 2.1, 2.5, 3.6, 3.7, H.0 and H.10.x of that text, and every sentence below that says "at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section N" means that file under that number. `plan-log.md` is the log that was Section 13.
@@ -16,6 +18,7 @@ History: the plan before this cleanup is `plan.md` at commit `7f8b8dddaf46b70ec6
 | reviewing a PR | the phase's exit gates in Section 6 and the validation rows in Section 7 it claims | require the numbers, not "implemented" |
 | deciding whether to change the numerics | Section 3 (what the literature says) and the relevant ADR in Section 4 | write a new ADR before coding |
 | looking for the current state | Section 2 (state at 689a119), then the order of work at the end of Section 6 | update Section 2 with every merged batch |
+| looking for the current state (from 2026-12-05) | Section 2, its first block (state at 1c1185c), and ADR 0014 | the same |
 | logging a merged batch or a review | Section 2 (state), the step's row in Section 6, `plan-log.md` | one plan PR per batch; its description is the handoff |
 
 
@@ -50,6 +53,10 @@ serve one benchmark; *gate* = a measured condition with a stated tolerance.
 | G11 | Steady solves and adjoints at blanket Ha | Certified adjoints to Ha 1000 in the regression tier; a 3-D 128³ steady solve within 16 GB; Krylov iterations reported against Ha | Met: Ha 100 and 300 adjoints (#127), Ha 1000 (#180, 2e-9 to 1.5e-7), 128³ peak 1.46 GiB (#181), O(1)-memory PCG (#135) |
 | G12 | Fast, cheap derivatives (added 2026-09-22, D29) | Reverse-mode gradient of a steady objective ≤ 1.5× the warm forward solve (≤ 1.1× if self-adjoint); zero recompilation across a sweep of field, drive, conductance or Ha; cold compile ≤ 5 s in 2-D, ≤ 20 s in 3-D; varying-field CG iterations within 3× of the uniform counts (restated to ≥ 1.9×, 2b.4) | Partly: gradient 1.0–1.16× forward for drive-weighted objectives (#174); no retrace from the third problem of a shape (#186); varying-field exit restated to ≥ 1.9× and met (#188, #215) |
 | G13 | Time-accurate high-Re DNS and a stable public API (added 2026-10-21, ADR 0010) | Program H: IMEX RK3 stepper at order 3 with energy-conserving stretched advection (T23, T28); Hartmann-channel DNS at (R, Ha) = (700, 20) within Re_tau 2 % (T26); open-duct march agreeing with the Newton root to 1e-6 at 2 to 4 orders fewer iterations at Re 40; `Problem`/`Solver`/`Output`, TOML schema 3, differentiable wall conductance (T35) in 2.0.0 | In progress; the additive part released in 1.12.0 (#313): H0.1-H0.4 (#292-#295), `Problem`/`Solver` (#296), #297, RK3 stepper (#298), schema 3 (#300), differentiable conductance (#301), the march to the steady open duct with Newton kept (#302), `Output` (#303), `Solver` rk3 (#312). H4.5 (#323) and H4.7 (#329: the 1.x entry points deleted; the release is the next step). Open: H2.3-H2.8, H3.2, H4.6, H5 |
+| G3 note | Status at `1c1185c` (2026-12-05) | **Restated 2026-12-05 (ADR 0014 DR3)**: about 12,000 source lines after the solver consolidation of H4.6 (about −880 lines), with no loss of capability; ≤ 9,000 lines in ≤ 14 modules is withdrawn, since it is not reachable without dropping Q2D (`q2d.py`, 425 lines), the pipe path (`pipe.py`, 270) or the thermal walls (`thermal.py`, 1,610). Tests ≤ 1.2× source lines stays | Measured by `scripts/audit_architecture.py` at `1c1185c`: 19 modules, 12,758 lines (largest `core3d.py`, 1,831); tests 26 files, 16,931 lines (1.33×). The ratio was 1.32 at 7f8b8dd and 1.33 at e54b32f, through H4.7's cut of 3,144 source and 1,726 test lines; at 12,000 source lines the 1.2× target means at most 14,400 test lines, 2,531 below today, with T50–T63 still to add. Not met, and no scheduled step meets it |
+| G5 note | Status at `1c1185c` (2026-12-05) | **Decided 2026-12-05 (ADR 0014 DR1)**: a run is a one-device job; G5b (spatial decomposition, step 2.4b) is dropped; ensembles (G5a) are the supported parallel path | Measured on nodes of four A100-40GB cards, JAX 0.12.1: 512³ float64 and 768³ float32 (channel, Euler) fit on one 40 GB card; one run sharded along an axis reaches efficiency 0.18–0.36, the only speed-up 1.15× at 256³ on four cards; sharded Q2D is slower than one card in every case (0.10–0.28), bitwise identical; the fast-diagonalisation solves need all-to-all transposes and the cost per cell grows as cells^1.2 above 128³. Ensembles: one process sharding a batch over a node's cards 1.04 on two, 0.97 on four; independent processes on 1, 2 and 4 nodes (16 cards) 0.98–1.00 counting compute, 0.31–0.35 wall-clock (9–11 s per process of tracing, host factorisation and compilation); weak scaling flat within 8 %. G5a is closed by the `feat/parallel-ensembles` pull request (defaults, API, scaling tables) |
+| G13 note | Status at `1c1185c` (2026-12-05) | — | 2.0.0 was released on 2026-12-01 (#353) and 2.0.1 the same day (#358); "the release is the next step" above is the state before them. Next (ADR 0014 DR5): 2.0.2 with #372 once the matching SOLVAX release is out; 2.1.0 after #364 and #366. Open steps as listed above |
+| Non-goals note | 2026-12-05 (ADR 0014 DR2) | — | The induced magnetic field (finite magnetic Reynolds number) stays out of scope, as "magnetic induction (Rm ≪ 1 stays)" below says: the model is inductionless. The Tayler-instability and electro-vortex anchors that need the induced field are cylinder problems covered by other codes |
 | G13 (restated 2026-12-05, owner) | The RK3 stepper's order, restating "IMEX RK3 stepper at order 3" above | As used (implicit viscosity, even Crank-Nicolson split of each stage), the stepper is second order in velocity and first order in the pressure and potential it returns; "order 3" describes the explicit part only (transport, explicit forces, explicit viscosity), measured at 3.01 to 3.10 (H2.8a). A second-order returned pressure (about 20 lines, one more pressure solve at output time) and potential (about 30 lines) are an optional follow-up, built when a benchmark needs them. The implicit-weight choice is a separate lane | Met at the restated orders, pinned by `tests/test_stepper.py` (#382) |
 
 Non-goals before the release after 2.0: buoyancy beyond the optional
@@ -63,6 +70,12 @@ wetting and contact lines, and induction stay out.
 ---
 
 ## 2. State
+
+### State at 1c1185c (2026-12-05, owner decisions of ADR 0014)
+
+- **Package.** Measured by `scripts/audit_architecture.py` at `1c1185c`: 19 modules in `src/hartmax/`, 12,758 lines (largest `core3d.py`, 1,831); 10 root exports. Tests: 26 files, 16,931 lines (1.33× the package). Validation: 14 files, the largest 599 lines. Every budget equals its measured value.
+- **Decisions (ADR 0014, accepted 2026-12-05).** DR1: a run is a one-device job; G5b and step 2.4b are dropped; ensembles (G5a) are the parallel path, closed by the `feat/parallel-ensembles` pull request. DR2: the model stays inductionless. DR3: G3 is about 12,000 source lines after H4.6, with no loss of capability. DR4: the duct presets refine the layers with the cell count, `max(6, cells // 8)` (#371, row H3.2a). DR5: 2.0.2 carries #372 after the matching SOLVAX release; 2.1.0 follows #364 and #366. DR6: every pull request that runs the full tiers also runs the Ubuntu `compatibility` matrix (Python 3.11, JAX 0.7.2, SOLVAX 0.36.2) beside the macOS regression jobs; a `newest-jax` job tests the newest JAX (#370). DR7: Python 3.11 to 3.13, JAX 0.7.2 or newer.
+- **Open PRs.** #364, #366 and #368 (free surface, the driven current's own field, ADR 0013); #367 (test collection on JAX 0.8); #369 (Hessian-vector products of a run); #370 (newest JAX); #371 (layer refinement, H3.2a); #372 (non-finite RK3 stage on GPUs); #373 (H5.5).
 
 ### State at e54b32f (2026-12-01, release 2.0.1)
 
@@ -312,6 +325,8 @@ reviewer's reconciliation of #64/#65/#66. New decisions go to `docs/adr/`.
 
 Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 0007, D31-D34 and D31.1-D31.3 in ADR 0008, D35-D38 in ADR 0009, DH1-DH18 in ADR 0010, DB1-DB9 in ADR 0011, DC1-DC8 in ADR 0012 (all `docs/adr/`). D1-D14 exist only in this file (below); D1's oracle result is in ADR 0002, D3-D5 are accepted by ADR 0003 and D12 by ADR 0004. ADR 0009 (D35-D38) and the revision of ADR 0010 (DH9-DH18) read "proposed"; their steps are merged, and marking them accepted is the maintainer's decision. DB and DC are proposed 2026-11-12 and revised 2026-11-13.
 
+*Added 2026-12-05:* DR1-DR6 have their text in ADR 0014 (accepted 2026-12-05). ADR 0013 (DF1-DF3, #368) precedes it.
+
 | ID | Decision | Recorded in | Status |
 |---|---|---|---|
 | D1 | One new 3-D core on the Ni/MAC fast-diagonalisation recipe; oracle first | Sec. 4, ADR 0002 | active |
@@ -392,6 +407,12 @@ Text and reasons: D15-D21 in ADR 0005, D22-D29 and D27a in ADR 0006, D30 in ADR 
 | DC6 | The loan ledger of H.10.8 restated with every open loan; HC1-HC3 (−605 lines) repay oldest first; H3.5 is done (#302) | ADR 0012 | proposed 2026-11-12, revised 2026-11-13; approved 2026-11-16 (#316) |
 | DC7 | Not consolidated, by decision: thin and solid walls, Newton beside the march, the core-flow model, the developed polar pipe, the two limited reconstructions, the mean-removal sites | ADR 0012 | proposed 2026-11-12, revised 2026-11-13; approved 2026-11-16 (#316) |
 | DC8 | House style for new code: `NamedTuple` results, error classes (`NumericalFailure` moves to `solver.py` in H4.7), validation where a kernel problem is built, the restart digest | ADR 0012 | proposed 2026-11-12, revised 2026-11-13; approved 2026-11-16 (#316) |
+| DR1 | A run is a one-device job; G5b (spatial decomposition, step 2.4b) dropped; ensembles (G5a) are the parallel path | ADR 0014 | accepted 2026-12-05; G5a closed by the `feat/parallel-ensembles` pull request |
+| DR2 | The model stays inductionless: the induced field (finite Rm) out of scope | ADR 0014 | accepted 2026-12-05 |
+| DR3 | G3 restated: about 12,000 source lines after H4.6, no capability lost; tests ≤ 1.2× kept | ADR 0014 | accepted 2026-12-05 |
+| DR4 | Duct presets refine the layers with the cell count, `max(6, cells // 8)` | ADR 0014 | accepted 2026-12-05; implemented by #371 (H3.2a) |
+| DR5 | 2.0.2 carries #372 after the matching SOLVAX release; 2.1.0 follows #364 and #366 | ADR 0014 | accepted 2026-12-05; amends D13's schedule |
+| DR6 | Every full-tier pull request also runs the suite on Linux; a scheduled newest-JAX lane (#370) | ADR 0014 | accepted 2026-12-05 |
 
 ### Text of D1-D14
 
@@ -483,6 +504,12 @@ Phase 3 goes to an undergraduate research assistant, with the maintainer reviewi
 *Amended 2026-12-01 (owner):* 2.0.0 is released with 2.3 and the restated 4.6 size target deferred past it, and
 the Zenodo DOI of 7.1 to follow the tag.
 
+*Amended 2026-12-05 (ADR 0014 DR5):* 2.0.2 is a patch release carrying the fix for the silent non-finite RK3 stage on
+GPUs (#372), once the matching SOLVAX release is out; 2.1.0 follows the free-surface pull requests (#364, #366), with
+the README's differentiability sentence corrected (#368). Steps 7.4 and 7.5. H.10.8's rule that an unpaid loan blocks
+a tag meets open loans at `1c1185c` (H2.2 and H3, 169 lines; the explicit Lorentz force, 47; both repaid by H4.6), and
+#364 draws another; 2.0.0 and 2.0.1 were tagged with the first two open.
+
 **D14. Reconciliation record.**
 
 | Topic | #64 | #65 | #66 | Adopted |
@@ -554,12 +581,15 @@ Hygiene with no concept of its own (chronology comments, plan IDs in messages, t
 - Steady, advective, open duct: the RK3 march to the fixed point of one step (`solvax.fixed_point_iteration`) or Newton-GMRES with `solvax.gcrot`, both branches of `axial._steady_root` on the same steady residual and differentiated by `solvax.root_solve`; `Solver(method="auto")` picks by `axial.method_for` (#302).
 - Transient: projection step or IMEX RK3 under `lax.scan` (D3; #297, #298; `Solver(method="rk3")`, #312); the constrained stage takes an inflow-outflow axis through SOLVAX 0.36.2's mixed ends (#312); an unsteady run through `solve` is a loop of compiled chunks with `Output` (#303).
 - Sharding: none in `src/`; G5b is gated by D23.
+- Sharding, 2026-12-05 (ADR 0014 DR1): a run is a one-device job and G5b is dropped; multi-device code serves ensembles (G5a), whose defaults and API come with the `feat/parallel-ensembles` pull request.
 
 ---
 
 ## 6. Phased work plan
 
 Statuses are at `689a119`. A done step is one row; an open step keeps what remains and its exit. Step text and measurements of done steps: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, same IDs. Schedules and effort estimates are dropped.
+
+*Status at `1c1185c` (2026-12-05):* rows changed since `689a119` carry their PRs in the rows above and in `plan-log.md`; the decisions of ADR 0014 enter as the note rows 2.4a′ note, 2.4b note, 4.6 note and H4.6 note, and the new steps 7.4 and 7.5.
 
 ### Phase 0 — Integration and hygiene (complete 2026-09-07)
 
@@ -619,6 +649,8 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.4a' | G5a ensembles through `solvax.shard_batch`. Exit: ≥ 0.9 efficiency for a Ha sweep on two A4000s, fields identical | open | |
 | 2.4a' (2026-12-05) | G5a by `hartmax.ensemble` over SOLVAX `chunk_map` on a one-axis mesh of the process's devices, the field strength an argument of the run in time (`advance(field_scale=)`) so a Hartmann sweep is one program. Exit met on four A100-40GB cards instead of two A4000s: 0.98 for a 64³ float64 Ha sweep, fields to 6.4e-15 of the serial runs | done | #380 |
 | 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | deferred past 2.0 (D13, #342) | |
+| 2.4b note | Dropped 2026-12-05 (ADR 0014 DR1): a run is a one-device job. 512³ float64 and 768³ float32 fit one A100-40GB; one run sharded along an axis reaches 0.18–0.36 (1.15× at 256³ on four cards, the only speed-up), sharded Q2D 0.10–0.28, bitwise identical; the fast-diagonalisation transposes are all-to-all and the cost per cell grows as cells^1.2 above 128³ | dropped | |
+| 2.4a′ note | 2026-12-05 (ADR 0014 DR1): ensembles are the supported parallel path. On A100-40GB nodes (JAX 0.12.1): one process sharding a batch, 1.04 on two cards and 0.97 on four; independent processes on 1/2/4 nodes (16 cards), 0.98–1.00 counting compute, 0.31–0.35 wall-clock (9–11 s per process of tracing, host factorisation and compilation); weak scaling flat within 8 %. The exit above names two A4000s; the closing PR states its hardware | to be closed by the `feat/parallel-ensembles` pull request | |
 | 2.5 | Compile hygiene, partly through 2b.1. Exit: cold 2-D steady solve ≤ 5 s, zero retraces across a Ha sweep | partly | see 2b.1 |
 
 Logical CPU devices share cores and memory, so they qualify placement correctness only; G5 stays open until fixed-resource measurements exist. Performance PRs name the profiled share of runtime they target (≥ 10 %) and the measured change; trims below that are batched (D21).
@@ -677,6 +709,7 @@ Logical CPU devices share cores and memory, so they qualify placement correctnes
 | 4.4 | Code-to-code: core-flow model, 3-D core and FreeMHD. Exit: within 1–2 % of each other, or `external_validation_open` with the numbers | open (reported, not gated) | #185 |
 | 4.5 | B1 through the core-flow model; KIT MEKKA pipe entry. B1 is met at the open-pipe side-wall tap. Exit: documented either way | partly | #219 #282 |
 | 4.6 | Lanes deleted. Remains: the ≤ 14 modules and ≤ 9,000 lines exit (see G3). Removed symbols and Lane B outcome: `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6, "Step 4.6 status" | partly; the size target deferred past 2.0 (D13, 2026-12-01) | #185 #187 #192 #193 #195-#199 #207 #208 #210-#212 #223 |
+| 4.6 note | Size exit restated 2026-12-05 (ADR 0014 DR3): about 12,000 source lines after H4.6, with no loss of capability, in place of ≤ 14 modules and ≤ 9,000 lines; at `1c1185c` 19 modules and 12,758 lines | open; with H4.6 | |
 
 ### Phase 5 — Thermal transport (D31–D34, D35–D38)
 
@@ -738,6 +771,9 @@ Not started. `fields.py` holds the pytrees of `Problem`, not the 6.1 provider; n
 | 7.1 | `v2.0.0`, CITATION.cff, Zenodo, PyPI, release assets; realised by H4.7, D13 governs the tag. Exit: clean-install smoke on 3.11 and 3.13; DOI in `CITATION.cff`; metadata names HARTMAX, not PPPL's LMX-U (D30) | released 2026-12-01 as `hartmax` 2.0.0 on PyPI with docs at hartmax.readthedocs.io; the Zenodo DOI is open | #345, #352 |
 | 7.2 | Docs pass (equation, implementation, example, validation). Exit: Sphinx `-W`; gallery complete | partly | |
 | 7.3 | Methods-paper outline with figures mapped to release assets. Exit: `docs/paper/outline.md` | not started | |
+| 7.4 | 2.0.2 patch release (ADR 0014 DR5): the fix for the silent non-finite RK3 stage on GPUs (#372). Exit: the matching SOLVAX release on PyPI; #372 merged; release notes | open; after #372 and the SOLVAX release | |
+| 7.5 | 2.1.0 (ADR 0014 DR5): the flat free surface, driven current and carried scalar (#364, ADR 0013), the driven current's own field (#366), with the README's differentiability sentence corrected (#368). Exit: those merged; the changes in behaviour from 2.0.x listed in #368's log row in the release notes | open; after #364, #366, #368 | |
+| 7.4 and 7.5 note | Added 2026-12-06 after review (#374): the 2.0.2 notes list the `NumericalFailure` raise of #372 first, as a change of behaviour; the 2.1.0 notes open with what ships (Marangoni stress on a flat, non-deforming free surface, driven currents with their own field, a passive scalar) and list the layer default of DR4 for the duct presets and the pipe from 56 cells. Exit: the notes of each release say so | open | |
 
 ### Dependency graph
 
@@ -780,6 +816,10 @@ Blanket (after the plan cleanup):
    - Program H: H1.1, H1.2 (a march driver, SOLVAX #174) and H1.4 in SOLVAX; H2.3–H2.8; H3.2 (T4, T5); H4.5–H4.7; H5; H6; H7.4; H8.1–H8.3; H9.1, H9.2, H9.4, H9.5.
 
 The two older "Order of work" blocks (2026-09-13, 2026-09-22): `plan.md` at `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, Section 6.
+
+*Addendum 2026-12-05 (ADR 0014).* 2.4b is dropped (its item in the Phase 2 list above is read with the 2.4b note); 2.4a′ is closed by the
+`feat/parallel-ensembles` pull request. 4.6's size exit is about 12,000 lines after H4.6. Releases: 2.0.2 (7.4) after
+#372 and its SOLVAX release, 2.1.0 (7.5) after #364, #366 and #368. Layer refinement by cell count is #371 (H3.2a).
 
 ### Program H — high Reynolds number and the 2.0 API (from 2026-10-21)
 
@@ -955,6 +995,7 @@ equivalence tests pin it before anything moves.
 | H4.4 | `output`: `Output` (chunked records, restart, ParaView `.vtr`/`.vts`/`.pvd` for every run type, summary, profiles, log). The banner, footer and ETA text of `StreamingSolverLogger` are ported into `Output.log` (same text, same sections), with the JSON-lines chunk record added beside it | 20 + 20 steps equal 40 bit for bit for every run type; thermal records and summaries pinned byte for byte; existing logger tests keep pinning the text; the result summary carries the true residual, divergence, charge defect, power and heat ledger, iterations and an accepted flag, and a rejected or non-converged solve exits non-zero with a reason (H.10.4) | restart and logger tests | done, #303 (with `Start`, `write_vtk`, the summary and the JSON-lines log; the thermal record, `run_thermal` and the schema 1 loader removed; loan +125, H.10.8); follow-up #318: every step of a heated chunk is checked, and `hold_flow` is a `Thermal` field that `upgrade` carries |
 | H4.5 | Migration: codemod the tests and examples, rewrite the docs, README and tutorials to the new calls, one `docs/reference/toml.md`, switch on warnings for every old name (pytest runs with `filterwarnings = ["error"]`, so they are enabled here, in the PR that migrates the tests, and not before) | docs build with `-W` green; no test or example uses an old name; migration guide drafted; validation numbers and goldens unchanged | all | done, #323: examples, scripts, validation and docs on `Problem`, `Solver`, `Output` and `solve`; every 1.x entry point warns; `docs/reference/migration.md`; `channel_*`, `DuctResponse`, `pressure_drop` and `hydraulic_power` moved from `fully_developed` to `steady` for H4.7; loan +71, H.10.8 |
 | H4.6 (B) | SOLVAX moves, no API effect: HARTMAX switches to `solvax.separable` (−450), `solvax.compile_cache` (−330) and the constrained CG with its derivative rule (−100); three small PRs | goldens unchanged; ideally merged before H4.7 so 2.0 ships slim | existing | open; SOLVAX has `separable` since 0.34.0; `poisson.FastDiagonalPoisson` remains (−0.9k) |
+| H4.6 note | 2026-12-05 (ADR 0014 DR3): this step carries the restated G3 target, about 12,000 source lines (12,758 at `1c1185c`; the three moves estimated at −880) | — | — | note |
 | H4.7 | **2.0.0** (the deletion; the release is a later step): delete `cases`, `io`, `fully_developed`, the argparse CLI, the `lmx` alias and the duplicated design-law API; move `coreflow` to `validation/`; drop the test-only helpers; stop flipping x64 and setting `XLA_FLAGS` at import (`hartmax.configure(...)` does it, announced once); changelog and migration guide; SOLVAX pin | `scripts/audit_architecture.py` passes with lowered budgets; a grep gate for the old names; src about 12,000 lines after H7.2r, H4.6 and this step, with ADR 0011's steps in (ADR 0012 estimate; the count in the PR replaces it); D13's gates; plotting, digitization and movie code stay out of the importable package, and generated fields, meshes and movies are versioned release assets with checksums and a short regenerator (H.10.4) | all | done, #329: `cases.py` (1,166), `io.py` (1,134) and `fully_developed.py` (809) deleted, `coreflow.py` (439) moved to `validation/`, `cli.py` added; `NumericalFailure` moved to `solver.py`; the units, ratios and `WallLayer` kept as `units.py`, the field tables in `fields.py`; package 15,445 to 12,301 lines (−3,144) and 21 to 19 modules; tests 26 to 25 files and 17,932 to 16,206 lines; no import-time `XLA_FLAGS` (`configure(gpu_gemm=True)`); migration guide final; the release (version, CITATION.cff, Zenodo, PyPI) is not in this PR |
 | H4.8 | `Coupling`, one declaration of the coupling modes (ADR 0011 DB1): a frozen dataclass in `problem.py`, `Problem.coupling: Coupling = Coupling()`, static, with `advection`, `buoyancy`, `electric_heat` (H8.4 adds `seebeck`) over the ordered modes `off`, `one_way`, `lagged`, `monolithic`. `one_way` holds the partner field: for `advection` the flow is held fixed in time (the kernel's `hold_flow`), and `buoyancy` must then be `off` (the name stays `one_way`, 2026-11-13, approved in #316). A mode a path does not implement raises `NotImplementedError` naming the plan step from `Solver.resolve`; `Thermal.joule_heating` is removed and `Thermal.advection` names the scheme only | T61: the default `Coupling()` builds today's kernel calls bit for bit; every unimplemented mode raises | T61 | proposed (ADR 0011); after H7.7b (+70) |
 
@@ -1006,6 +1047,9 @@ Timing figures are inferences from cell and step counts of the sources (about
   radial wall in the polar kernel first (a spike).
 - The induction model (`State.b`, curl-curl term) is reserved in the API and not
   built.
+- *2026-12-05 (ADR 0014 DR2):* the induced field (finite magnetic Reynolds number)
+  stays out of scope; the model is inductionless. The Tayler-instability and
+  electro-vortex anchors that need it are cylinder problems covered by other codes.
 
 Fidelity ladder of the blanket work (ADR 0011 DB6). **L0**: the thermally
 developed cross-section (wall stacks, nuclear heating, film coefficient with a
@@ -1625,6 +1669,14 @@ iterates marked, fixed colour scales and physical time in movies.
   stack (Python 3.11, JAX 0.7.2, SOLVAX 0.36.2), the only JAX version CI tests;
   a PR that changes numerics merges after its regression jobs report, or after
   the floor stack ran locally (#151).
+- **Tests, 2026-12-05 (ADR 0014 DR6).** A pull request whose tests run as the four
+  jobs above also runs the eight Ubuntu `compatibility` jobs of `ci.yml` (Python
+  3.11, JAX 0.7.2, SOLVAX 0.36.2, every shard under coverage, no threshold, no
+  evidence saved) on hosted runners beside the macOS regression jobs; a draft
+  defers them as it defers the others. Before, they ran on a push to `main`
+  only, so a test that was bit for bit on macOS and 42 ulp apart on x86 passed
+  its pull request unnoticed. The combined coverage gate stays on `main`. A scheduled lane
+  tests the newest JAX and SOLVAX (#370).
 - **Nightly (office box, cron, never a PR runner).** `git pull main`; `slow`,
   `gpu`, `external` (FreeMHD Docker); benchmark JSON to a `benchmarks` branch;
   failures open one issue.
@@ -1647,6 +1699,10 @@ iterates marked, fixed colour scales and physical time in movies.
   clone ≤ 5 MB. About 9,000 source lines and
   14 modules are the direction of H4.7, not a gate. No history rewrite unless a
   measured size problem appears.
+- **Size, 2026-12-05 (ADR 0014 DR3).** At `1c1185c`: 19 modules, 12,758 package
+  lines (largest `core3d.py`, 1,831), 26 test files with 16,931 lines. The
+  direction is about 12,000 source lines after H4.6, with no capability lost;
+  the 9,000 lines and 14 modules above are withdrawn.
 - **AI-assisted work.** Same rules; the reviewer reads the diff; CONTRIBUTING
   carries the disclosure JOSS requires.
 - **Authorship.** All commits authored by the project owner; no tool attribution.
