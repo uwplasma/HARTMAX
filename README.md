@@ -254,7 +254,7 @@ gives every result with its gate, what is still at the research stage, and the m
 
 - **Validated:** Hartmann, Shercliff and Hunt ducts against an independent spectral solve and against analytical
   profiles; the pipe against a second, independent spectral solve over Ha 0 to 100; implicit adjoints against finite
-  differences; the steady mechanical power balance within a 1e-10 relative test gate (measured 3.9e-15 insulating and 7.0e-15 at wall
+  differences; the steady mechanical power balance within a 1e-10 relative test gate (measured 3.6e-15 insulating and 6.8e-15 at wall
   conductance 0.027, Ha 20 on 32² cells); all eight rows of Smolentsev et al. (2015) Table I (Ha 500 to 15,000), each
   gated on three meshes for a monotone error, an observed order of 1.8–2.2 and a Richardson value within 1.5× its
   measured offset from the analytic column; Q2D decay identities.
