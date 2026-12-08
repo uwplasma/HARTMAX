@@ -35,6 +35,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import configure
+from ._programs import x64
 from .axial import _lift, method_for, solve_open_duct
 from .axial import pressure_drop as _pressure_drop
 from .core3d import (
@@ -47,13 +48,13 @@ from .core3d import (
     turbulence_statistics,
     zero_velocity,
 )
-from .fields import Uniform, host, is_traced, primal
+from .fields import Uniform, is_traced, primal
 from .grid import CENTER, Field
 from .ops import cell_average
 from .output import Output, Session, Start, digest, read_record, rejection
 from .pipe import PipeProblem, solve_pipe
 from .pipe import flow_rate as _pipe_flow_rate
-from .problem import Q2D, Open, Problem, channel_kernel, hold_walls, thermal_kernel
+from .problem import Q2D, Open, Problem, Wall, _thin, channel_kernel, hold_walls, thermal_kernel
 from .q2d import Q2DProblem, _setup, evolve_q2d, solve_q2d
 from .steady import _MAX_STEPS, solve_compiled, solve_steady_state, with_inflow
 from .thermal import ThermalProblem
@@ -93,7 +94,7 @@ class Solver:
 
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
-    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11); ``Solution.residual`` is the absolute
+    solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11 in float64); ``Solution.residual`` is the absolute
     norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
     a run in time returns (default every step; a heated run checks every step against the limits) or of the Q2D frames
     (default none). ``precision`` is
@@ -153,6 +154,8 @@ class Solver:
             raise ValueError(f"method {method!r} does not fit this problem; use one of {allowed}")
         if method in ("euler", "rk3", "ifrk4") and (self.dt is None or self.steps is None):
             raise ValueError(f"method {method!r} needs dt and steps")
+        if self.steps is not None and not (self.steps >= 1 and int(self.steps) == self.steps):
+            raise ValueError(f"steps is a whole number of time steps, at least 1, got {self.steps!r}")
         return method
 
 
@@ -171,8 +174,9 @@ class Solution(NamedTuple):
 
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
-    drive of a periodic duct (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the flux through the first x face, ``residual`` the kernel's residual norm, ``status`` how a marched
+    drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
+    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
+    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
     open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
@@ -275,16 +279,33 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
 def _pipe(problem: Problem, solver: Solver) -> Solution:
     if (problem.density, problem.viscosity, problem.conductivity) != (1.0, 1.0, 1.0) or problem.thermal:
         raise NotImplementedError("a pipe is solved in unit properties, without heat")
-    if problem.flow_rate is not None or not isinstance(problem.B, Uniform) or problem.advection != "off":
-        raise NotImplementedError("a pipe takes a forcing, a Uniform field and the Stokes limit")
+    if not isinstance(problem.B, Uniform) or problem.advection != "off":
+        raise NotImplementedError("a pipe takes a Uniform field and the Stokes limit")
+    if problem.bc[0] == "periodic" or isinstance(problem.bc[0], Open) or problem.bc[1:] != ("periodic",) * 2:
+        raise ValueError(
+            "a pipe's bc is (its wall at r = 1, 'periodic', 'periodic'): a closed azimuth, developed along z"
+        )
+    inner, wall = problem.ends(0)
+    if (inner != Wall() and inner is not wall) or wall.layers:
+        raise NotImplementedError("a pipe has one thin wall, the upper end of r (the lower end is the axis)")
+    rate, (bx, by, _) = problem.flow_rate, problem.B.direction
+    if rate is not None and any(primal(f, "the forcing") for f in problem.forcing):
+        raise ValueError("give forcing or flow_rate, not both")
     ends = problem.ends(0)
     pipe = PipeProblem(
         problem.grid,
-        float(host(problem.B.strength, "the field strength")),
-        float(host(ends[0].conductance, "a wall conductance")),
-        float(host(problem.forcing[2], "the forcing")),
+        problem.B.strength * float(np.hypot(bx, by)),  # an axial field exerts no force on an axial flow
+        _thin(ends[1], 1.0),
+        1.0 if rate is not None else problem.forcing[2],  # a uniform transverse force is the pressure's
+        float(np.arctan2(by, bx)),
     )
-    velocity, potential = solve_pipe(pipe, **({} if solver.tol is None else {"tolerance": solver.tol}))
+    tolerance = (
+        solver.tol if solver.tol is not None else 1e-11 if jnp.result_type(float) == jnp.float64 else 1e-5
+    )
+    velocity, potential = solve_pipe(pipe, tolerance=tolerance)
+    if rate is not None:  # the flow is linear in its drive
+        pipe = dataclasses.replace(pipe, forcing=rate / _pipe_flow_rate(velocity))
+        velocity, potential = (f.replace_data(f.data * pipe.forcing) for f in (velocity, potential))
     return Solution(
         {"velocity": (velocity,), "potential": potential}, pipe.forcing, _pipe_flow_rate(velocity)
     )
@@ -716,6 +737,30 @@ def _written(solution: Solution, problem, solver: Solver, method: str, output: O
         raise
 
 
+def _in_dtype(function):
+    """Run :func:`solve` in ``Solver.dtype`` whatever JAX's process-wide choice: float64 is switched on for
+    the process (:func:`hartmax.configure`), float32 off for the call only, and each keys its own programs. An
+    outer trace fixes the width of what it traces, so traced inputs of the other width are refused."""
+
+    @functools.wraps(function)
+    def run(problem, solver=None, *args, **options):
+        dtype = (solver or getattr(problem, "solver", None) or Solver()).dtype
+        traced = {str(v.dtype) for v in jax.tree.leaves(problem) if isinstance(v, jax.core.Tracer)}
+        cast = isinstance(problem, Q2D) and jax.config.jax_enable_x64  # a Q2D's arrays take the dtype below
+        if not cast and traced & {"float32", "float64"} - {dtype}:
+            raise ValueError(
+                f"Solver.dtype is {dtype}: trace {dtype} inputs (float64 needs hartmax.enable_x64())"
+            )
+        configure(dtype=dtype)
+        with x64(dtype == "float64"):
+            if isinstance(problem, Q2D):  # its arrays were built before the call, in the width then on
+                problem = jax.tree.map(lambda a: a.astype(dtype) if hasattr(a, "astype") else a, problem)
+            return function(problem, solver, *args, **options)
+
+    return run
+
+
+@_in_dtype
 def solve(
     problem: object, solver: Solver | None = None, output: Output | None = None, start: object = None
 ) -> object:
@@ -736,8 +781,9 @@ def solve(
     unless they are given.
 
     With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
-    steady solve writes its fields once. Without one it does no I/O and ``jax.jit``, ``grad`` and ``vmap``
-    apply as before.
+    steady solve writes its fields once. Without one it does no I/O, and ``jax.grad`` and ``jax.jvp`` apply.
+    ``jax.jit`` and ``jax.vmap`` apply to an input the solve takes as an argument (a periodic duct's forcing and
+    flow rate, the wall numbers of its Stokes solve, a pipe's forcing); a field strength, for one, is closed over.
     """
     if isinstance(problem, Case):
         case = problem
