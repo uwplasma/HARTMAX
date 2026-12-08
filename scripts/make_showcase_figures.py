@@ -1,12 +1,12 @@
 """Regenerate the README gallery assets from the public HARTMAX API.
 
 Run ``python scripts/make_showcase_figures.py``. Outputs go to ``docs/_static``:
-a 256^2 quasi-2D turbulence poster, a Hunt-duct Hartmann-number
+a 256^2 quasi-2D turbulence animation and poster, a Hunt-duct Hartmann-number
 sweep, the validation ladder of the staggered core against the spectral
-reference, and the heat-transfer set: three benchmarks against the
+reference, the pipe, and the heat-transfer set: three benchmarks against the
 literature (developed Nusselt numbers, the thermal entrance, magnetoconvection
 onset) and two 3-D movies (convection with and without a field, a heated duct).
-The duct and Q2D figures take about three minutes on a laptop CPU, the
+The duct, pipe and Q2D figures take about three minutes on a laptop CPU, the
 thermal benchmarks about eight; the convection movie takes about twelve minutes
 on a laptop GPU. The small thermal solves
 are pinned to the CPU, where they run faster than on a GPU. Sizes are kept under
@@ -89,6 +89,23 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     print(
         f"q2d: {result.status}, {frames.shape[0]} frames, energy defect "
         f"{float(result.diagnostics.energy_budget_residual):.2e}"
+    )
+
+    cmap = plt.get_cmap("RdBu_r")
+    images = []
+    for frame in frames[::2]:
+        rgba = cmap(0.5 + 0.5 * np.clip(frame.T[::-1] / limit, -1.0, 1.0))
+        images.append(
+            Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((320, 320), Image.LANCZOS)
+        )
+    images[0].save(
+        STATIC / "q2d_turbulence_256.webp",
+        save_all=True,
+        append_images=images[1:],
+        duration=120,
+        loop=0,
+        quality=52,
+        method=6,
     )
 
     def spectrum(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -287,6 +304,101 @@ def _reference_rate(hartmann: float, conductance: float) -> float:
     from validation.shercliff import flow_rate
 
     return flow_rate(hartmann, 48, hartmann_wall=conductance)
+
+
+# Heat transfer (hartmax.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
+# Journal style: STIX type, ticks inside boxed axes, panel letters. The series colors pass a check for
+# color-vision deficiency on adjacent pairs; exact and published references are drawn in ink.
+SERIES, INK, MUTED = ("#2a78d6", "#eb6834", "#1baf7a"), "#1a1a1a", "#6b6a66"
+OPEN = {"mfc": "white", "mew": 1.6}  # open markers for HARTMAX over a reference line
+SOLID = {"projection": "3d", "computed_zorder": False}  # 3-D axes painted back to front
+ROW = {"right": 0.985, "top": 0.9, "bottom": 0.14}  # a row of three panels
+PAPER = {
+    "font.family": "STIXGeneral",
+    "mathtext.fontset": "stix",
+    "font.size": 13.5,
+    "axes.titlesize": 13.5,
+    "legend.fontsize": 11.5,
+    "legend.frameon": False,
+    **{f"{a}tick.direction": "in" for a in "xy"},
+    **{f"{a}tick.minor.visible": True for a in "xy"},
+    "xtick.top": True,
+    "ytick.right": True,
+}
+_WRAP = BoundaryCondition(PERIODIC)
+
+
+def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) -> None:
+    """A circular pipe across the Hartmann range: core, layers and flow rate."""
+    from hartmax.pipe import flow_rate, pipe_problem, solve_pipe
+
+    hartmax.enable_x64()
+    profiles, rates, maps = {}, {}, None
+    for hartmann in hartmann_numbers:
+        problem = pipe_problem(hartmann=hartmann, radial=64, azimuthal=128)
+        velocity, _ = solve_pipe(problem)
+        radius = np.asarray(problem.grid.centers[0])
+        angle = np.asarray(problem.grid.centers[1])
+        values = np.asarray(velocity.data)[:, :, 0]
+        rates[hartmann] = flow_rate(velocity)
+        along = np.argmin(np.abs(angle - 0.0))
+        across = np.argmin(np.abs(angle - 0.5 * np.pi))
+        scale = np.max(values)
+        profiles[hartmann] = (radius, values[:, along] / scale, values[:, across] / scale)
+        if hartmann == hartmann_numbers[-1]:
+            maps = (
+                np.asarray(problem.grid.faces[0]),
+                np.asarray(problem.grid.faces[1]),
+                values / scale,
+            )
+        print(f"pipe Ha={hartmann:g}: Q/A = {rates[hartmann]:.6g}")
+
+    fig = plt.figure(figsize=(13.5, 4.2), constrained_layout=True)
+    grid = fig.add_gridspec(1, 3, width_ratios=[1.25, 0.95, 1.0])
+    ax_profile, ax_map, ax_rate = (fig.add_subplot(grid[index]) for index in range(3))
+    colors = plt.cm.viridis(np.linspace(0.05, 0.85, len(hartmann_numbers)))
+    for (hartmann, (radius, along, across)), color in zip(profiles.items(), colors, strict=True):
+        ax_profile.plot(radius, along, color=color, lw=1.8, label=f"Ha = {hartmann:g}")
+        ax_profile.plot(radius, across, color=color, lw=1.2, ls="--")
+    ax_profile.set_xlabel("r / a")
+    ax_profile.set_ylabel("u / max u")
+    ax_profile.set_title("Radial profiles: solid along B, dashed across it", fontsize=11)
+    ax_profile.set_xlim(0.0, 1.0)
+    ax_profile.legend(frameon=False, fontsize=9)
+
+    radial_faces, azimuthal_faces, values = maps
+    mesh_angle, mesh_radius = np.meshgrid(azimuthal_faces, radial_faces)
+    image = ax_map.pcolormesh(
+        mesh_radius * np.cos(mesh_angle),
+        mesh_radius * np.sin(mesh_angle),
+        values,
+        cmap="magma",
+        shading="flat",
+    )
+    ax_map.set_aspect("equal")
+    ax_map.set_xlabel("distance along B / a")
+    ax_map.set_ylabel("distance across B / a")
+    ax_map.set_title(f"u / max u at Ha = {hartmann_numbers[-1]:g}", fontsize=11)
+    fig.colorbar(image, ax=ax_map, shrink=0.85)
+
+    values = np.array([rates[hartmann] for hartmann in hartmann_numbers])
+    finite = np.array(hartmann_numbers) > 0.0
+    ax_rate.loglog(np.array(hartmann_numbers)[finite], values[finite], "o-", color="k", label="HARTMAX")
+    guide = np.array([10.0, 600.0])
+    reference = np.array(hartmann_numbers)[finite][1]
+    ax_rate.loglog(
+        guide,
+        values[finite][1] * (guide / reference) ** -1.0,
+        "--",
+        color="tab:red",
+        label=r"$\propto Ha^{-1}$",
+    )
+    ax_rate.axhline(0.125, color="tab:blue", ls=":", lw=1.2, label="Poiseuille, Ha = 0")
+    ax_rate.set_xlabel("Ha")
+    ax_rate.set_ylabel("Q / A")
+    ax_rate.set_title("Flow rate at fixed pressure gradient", fontsize=11)
+    ax_rate.legend(frameon=False, fontsize=9)
+    _save_webp(fig, STATIC / "pipe_flow.webp")
 
 
 # Heat transfer (hartmax.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
@@ -1765,7 +1877,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--only",
-        choices=("q2d", "hunt", "ladder", "scaling", *THERMAL, *NUMERICS, *MOVIES),
+        choices=("q2d", "hunt", "ladder", "pipe", "scaling", *THERMAL, *NUMERICS, *MOVIES),
         help="Regenerate one asset group.",
     )
     args = parser.parse_args()
@@ -1776,6 +1888,8 @@ def main() -> None:
         hunt_sweep()
     if args.only in (None, "ladder"):
         validation_ladder()
+    if args.only in (None, "pipe"):
+        pipe_sweep()
     for name, figure in THERMAL.items():
         if args.only in (None, name):
             figure()

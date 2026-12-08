@@ -60,6 +60,108 @@ Hartmann flow between two plates against its exact profile.
   grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
 
+## Fully developed ducts and pipes
+
+### Duct flows against an independent reference
+
+- Hartmann profiles at Ha 20, 100 and 300 collapse onto `1 − e^{−ξ}` when plotted against the wall distance in layer
+  widths; the points are a spectral solve, the lines are HARTMAX (figure under [Validation](#validation)).
+- The flow rate is within 0.4–2.3 % of the reference on a fixed 48² mesh, across insulating walls and wall
+  conductance 0.027 and 0.1.
+- The error is second order in the mesh, so the error at a fixed mesh growing with the field is a resolution
+  statement rather than a model one.
+- The reference, [`validation/shercliff.py`](validation/shercliff.py), is Chebyshev collocation of the governing
+  system. It shares no operator, mesh or solver with the package, and at zero field it
+  returns the analytic Poiseuille maximum `0.29468541`.
+
+### Side layers at blanket-scale Hartmann numbers
+
+`python examples/hunt_example.py` (figure at the top of this page):
+
+- Conducting Hartmann walls drive jets in the side layers that carry a growing share of the flow as the field rises.
+- The jet maximum tracks `Ha^{−1/2}`, the side-layer thickness, over Ha 20 to 1000.
+- The same steady solver reaches Ha 1000 in the insulating duct, 0.5 % from the spectral reference on a
+  wall-resolving 64² mesh.
+
+### Pipes
+
+![Pipe profiles, cross-section and flow rate against Hartmann number](docs/_static/pipe_flow.webp)
+
+*A circular pipe at Ha 0 to 400: radial profiles along and across the field, the cross-section at Ha 400, and the
+flow rate at a fixed pressure gradient for Ha 20 to 400 against the Poiseuille value. `python scripts/make_showcase_figures.py --only pipe`, 18 s on a laptop CPU.*
+
+- A polar grid with the metric in `hartmax.grid`, so the same flux-form operators solve a circular pipe. The axis
+  needs no condition: the face at `r = 0` has zero area.
+- The potential Poisson equation still factorizes exactly: a Fourier transform in the azimuth leaves each mode
+  separable in `(r, z)`.
+- `Q/A = 1/8` at zero field, the exact Hagen–Poiseuille value, at second order; `Q/A` falls as `Ha^{−1}` once the field takes
+  over, as the figure shows.
+- Within 0.04–0.43 % of [`validation/pipe.py`](validation/pipe.py) at Ha 0 to 100, a Fourier–Chebyshev solve on the
+  diameter, which removes the axis singularity by construction.
+
+## A duct leaving a magnet
+
+`python examples/fringe_duct_example.py`
+
+- `hartmax.fringe_duct` gives the duct an inlet and an outlet: the inlet carries HARTMAX's own fully developed profile
+  at the imposed flow rate, the outlet a zero gradient and `p = 0`, through the ANL fringe (ANL/FPP/TM-228) with
+  uniform-field and field-free buffers.
+- The flow rate through every station, mass and charge hold to round-off; the upstream gradient is the fully
+  developed one; the pressure drop across the fringe and its derivative with respect to the field strength are
+  outputs.
+- With `advection="central"` or `"limited"`, the solve takes the Stokes solution to its steady state by
+  Newton-Krylov or by marching the Runge-Kutta step (`method="auto"` picks one from the Courant step against the damping rate) and reports `converged`,
+  `stagnated` or `unsteady`. At N = 1000 the inertial share of the excess drop is 0.4–2.3 % (reported, not gated).
+- Research stage: the gated checks (tests that must pass) are the inertialess flow. On the ANL case the excess drop agrees within 1 % with
+  the core-flow model carrying the layers' conductance (c 0.1, Ha 2×10⁴), and within 4–5 % at c 0.02. Both models
+  are HARTMAX's, so this is internal consistency, not validation. TM-228's uncorrected 0.0178 is an inertialess
+  thin-layer Ha → ∞ asymptote, out of reach in 3-D; HARTMAX's Ha → ∞ fits give 0.0183–0.0211 (3–18 % above it), a
+  fit band rather than a 1 % check. The
+  [fringe tutorial](https://hartmax.readthedocs.io/en/latest/tutorials/fringing.html) walks through it.
+
+## Heat transfer
+
+![A liquid-metal layer heated from below, without a field and in a horizontal field](docs/_static/thermal_convection_3d.webp)
+
+*Liquid metal heated from below (Ra = 10⁴, Pr = 0.1). Without a field the cells keep rearranging; a horizontal field
+leaves rolls along it, as in Burr & Müller (2002). An illustration, not a quantitative result.*
+
+`hartmax.thermal` adds a temperature field to the flow solver: heat conducts, is carried by the flow, is released by
+the currents as Joule heat and drives buoyant flow, and every step records the residual of the heat budget. Far down a heated duct
+HARTMAX matches the exact Nusselt numbers of rectangular ducts and of Hartmann plates to within 0.35 %, and in a
+vertical field it follows Chandrasekhar's tenfold rise of the critical Rayleigh number to within 0.8 %. The
+[heat transport pages](https://hartmax.readthedocs.io/en/latest/physics/thermal.html) give each comparison, its
+conditions and the command that redraws it.
+
+## Design with gradients
+
+```python
+import jax
+import hartmax
+
+hartmax.configure(dtype="float64")
+problem = hartmax.duct(20.0, 48, flow_rate=4.0)    # Hartmann duct, mean velocity one
+
+gradient = jax.grad(lambda p: hartmax.solve(p).pressure_gradient)(problem)
+print(gradient.B.strength)                         # d(pressure gradient) / d(field strength)
+```
+
+- One adjoint solve at the root, through the implicit function theorem, not a tape of the iteration.
+- Adjoints agree with central differences to 7e-12 in the drive and 1.2e-10 in the field scale on the Ha ≤ 5 test
+  ducts, where the test gate is 1e-6.
+- A solve that stops short raises, rather than returning a plausible field and a gradient taken away from a root.
+
+## Quasi-two-dimensional turbulence
+
+| ![Decaying quasi-2D MHD turbulence](docs/_static/q2d_turbulence_256.webp) | ![Q2D turbulence snapshots and energy spectrum](docs/_static/q2d_turbulence_poster.webp) |
+|---|---|
+| Decaying quasi-2D turbulence with Hartmann-layer friction, 256², 3,000 steps. | Three snapshots of the vorticity and the energy spectrum. |
+
+- Vortices merge under Hartmann friction. The spectrum panel draws `k^{−3}` as a guide line, not a fitted slope.
+- Every run checks the energy budget identity.
+- `python scripts/make_showcase_figures.py --only q2d` draws both in about 25 s on a laptop CPU;
+  `python examples/q2d_turbulence_demo.py` runs 64² for 160 steps.
+
 ## Running in parallel
 
 A study of many cases is an ensemble. `hartmax.ensemble(run, members)` runs `run` on every member as one compiled
@@ -106,6 +208,34 @@ set `HARTMAX_COMPILATION_CACHE` to one directory on scratch shared by every job;
 shape (members per device and steps) fills it. Members too small to fill a card (32³, or few per card) and float32
 scale at 0.6–0.8.
 
+## Performance
+
+![Time per step against problem size, CPU and GPU, both precisions](docs/_static/device_scaling.webp)
+
+*Time per step against problem size for the 3-D core and Q2D, on a CPU and one GPU, in both precisions, drawn from
+the recorded runs in [`benchmarks/results`](benchmarks/results).*
+
+On one idle RTX A4000 (JAX 0.10.2, matmul precision `highest`, median of 12 timed runs, not rerun on the current
+stack) one step of the 3-D core takes:
+
+| 3-D core, one A4000 | 64³ | 128³ | 192³ | 256³ |
+|---|---|---|---|---|
+| float64-accurate (mixed), ms per step | 2.14 | 17.5 | 69.7 | 166 |
+| ns per cell per step | 8.2 | 8.4 | 9.8 | 9.9 |
+| true float32, ms per step | 0.515 | 4.84 | 19.3 | 48.0 |
+| ns per cell per step | 2.0 | 2.3 | 2.7 | 2.9 |
+
+- 256³ fits on one 16 GB card in every mode. Q2D at 2048² takes 75.9 ms per step in float64 and 16.0 ms in true
+  float32.
+- Against the same JAX code on XLA:CPU on the host's 36 cores in float64 (138 ms per step at 128³ in the controlled 2026-09-14 rows), the GPU's mixed
+  mode is 7.85× faster. The baseline is this code on XLA:CPU, not a tuned CPU solver.
+- Every number carries an `accepted` flag judged against the precision it was computed in; a run that lost its
+  divergence-free constraint is reported, not quoted.
+- `python scripts/run_benchmarks.py --output benchmarks/results/mine.json` measures your machine, and
+  `python scripts/make_showcase_figures.py --only scaling` redraws the figure. The
+  [validation record](https://hartmax.readthedocs.io/en/latest/validation/index.html) has the RK3 channel step and
+  CPU timings.
+
 ## Validation
 
 ![Hartmann layers, flow-rate error and mesh convergence](docs/_static/validation_ladder.webp)
@@ -114,13 +244,39 @@ HARTMAX is checked against exact solutions, independent spectral references, exp
 adjoints against finite differences. The [validation record](https://hartmax.readthedocs.io/en/latest/validation/index.html)
 gives every result with its gate, what is still at the research stage, and the measured speed on a CPU and a GPU.
 
+### What is validated, what is research
+
+- **Validated:** Hartmann, Shercliff and Hunt ducts against an independent spectral solve and against analytical
+  profiles; the pipe against a second, independent spectral solve over Ha 0 to 100; implicit adjoints against finite
+  differences; the steady mechanical power balance within a 1e-10 relative test gate, insulating and at wall
+  conductance 0.027; all eight rows of Smolentsev et al. (2015) Table I (Ha 500 to 15,000), each
+  gated on three meshes for a monotone error, an observed order of 1.8–2.2 and a Richardson value within 1.5× its
+  measured offset from the analytic column; Q2D decay identities.
+- **Research stage:** three-dimensional convective transport (`advection="central"` or `"limited"`) is tested for
+  conservation, order and boundedness but not validated against a reference flow; the fringe is gated in the
+  inertialess limit only; the ALEX B1/B2 benchmarks are open. What the tests check for heat transport is listed under
+  [Heat transfer](#heat-transfer).
+
+### Comparison with other codes
+
+| Comparison | What it establishes | Status |
+|---|---|---|
+| [`validation/shercliff.py`](validation/shercliff.py) spectral solve | Duct flow rates, insulating and Hunt walls, Ha 0 to 1000 | independent of the package; 0.4–2.3 % on the meshes above |
+| [`validation/pipe.py`](validation/pipe.py) spectral solve | Pipe flow rates, insulating and conducting walls, Ha 0 to 100 | independent of the package; 0.04–0.43 % |
+| Analytic Hartmann, Shercliff, Hunt and Poiseuille | Profiles and flow rates in every limit that has a closed form | `python examples/hartmann_example.py` |
+| FreeMHD (OpenFOAM `epotFoam`), B2 case | Both codes run the frozen B2 inputs ([`validation/freemhd.py`](validation/freemhd.py)); HARTMAX through the inertialess core-flow model | executions gated; the cross-code pressure comparison is reported, not gated |
+| [`validation/thermal.py`](validation/thermal.py): exact series, Shah & London (1978), the Graetz expansion, Chandrasekhar (1961) | Developed and entrance Nusselt numbers, magnetoconvection onset | the references are tested against their tables and limits |
+| ALEX B1 pipe and B2 square duct experiments | Fringing-field pressure drop | open; specs and digitised references are frozen in [`src/hartmax/data/benchmarks`](src/hartmax/data/benchmarks) |
+
 ## Examples
 
 | Command | Physics |
 |---|---|
 | `hartmax examples/hartmann_case.toml` | Hartmann duct from a TOML file |
 | `hartmax examples/heated_duct.toml` | heated duct with buoyancy |
+| `python examples/hartmann_example.py` | analytical error, conservation, ParaView/CSV/NPZ output |
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
+| `python examples/li_aln_wall_stack_example.py` | explicit wall material layers and interface currents |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
 | `python examples/crucible_pool_example.py` | pool stirred by an arc on its free surface, and the mixing's gradient |
