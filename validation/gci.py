@@ -136,9 +136,14 @@ def _campaign():
         yield "3/4/27", name, case["analytical_flow_rate"], values, TABLE_I_RATIO
     # Row 5: the conducting pipe, Ha 20, c 0.1, every length doubled (tests/test_pipe.py).
     pipe = tuple(
-        flow_rate(
-            solve_pipe(PipeProblem(pipe_grid(radial, azimuthal, 20.0, cells_in_layer=layer), 20.0, 0.1))[0]
+        float(
+            flow_rate(
+                solve_pipe(PipeProblem(pipe_grid(radial, azimuthal, 20.0, cells_in_layer=layer), 20.0, 0.1))[
+                    0
+                ]
+            )
         )
+        / np.pi  # the mean velocity, as the reference
         for radial, azimuthal, layer in ((24, 32, 3), (48, 64, 6), (96, 128, 12))
     )
     yield "5", "pipe Ha 20, c 0.1 (spectral reference)", 0.015286900, pipe, 2.0

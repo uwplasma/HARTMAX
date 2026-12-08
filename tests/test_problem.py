@@ -6,7 +6,11 @@ kernel run it dispatches to, bit for bit. The derivative tests differentiate the
 remainders, central differences and the JVP/VJP pairing.
 """
 
+import contextlib
 import dataclasses
+import inspect
+import itertools
+import json
 import os
 import subprocess
 import sys
@@ -16,11 +20,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import solvax
 
 import hartmax
 from hartmax import Problem, Solver, duct
 from hartmax.axial import fringe_duct as kernel_fringe_duct
-from hartmax.core3d import ChannelProblem, advance, duct_problem
+from hartmax.core3d import RK3, ChannelProblem, advance, duct_problem
 from hartmax.fields import Fringe, Func, Table, Uniform
 from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
 from hartmax.pipe import pipe_problem
@@ -57,6 +62,27 @@ def _same(first, second) -> bool:
     )
 
 
+def _near(first, second, rel=1e-13) -> bool:
+    """Equal to ``rel`` of each leaf's largest magnitude: the round-off of the same steps compiled differently."""
+    leaves = zip(jax.tree.leaves(first), jax.tree.leaves(second), strict=True)
+    return all(np.max(np.abs(np.subtract(a, b))) <= rel * np.max(np.abs(a)) for a, b in leaves)
+
+
+def _fresh(code: str) -> str:
+    """Run ``code`` in a new process as a user's starts (no x64, no compilation cache); return what it prints."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("JAX_ENABLE_X64", "JAX_DEFAULT_MATMUL_PRECISION")
+        and not key.startswith(("JAX_COMPILATION_CACHE", "JAX_PERSISTENT_CACHE"))
+    }
+    environment["HARTMAX_COMPILATION_CACHE"] = "0"
+    run = [sys.executable, "-c", code]
+    return subprocess.run(
+        run, check=True, timeout=120, env=environment, capture_output=True, text=True
+    ).stdout
+
+
 def test_importing_the_facade_changes_no_jax_configuration():
     """The new modules flip no x64, pin no precision and open no cache; ``configure`` does it, explicitly."""
     code = """
@@ -74,14 +100,7 @@ except ValueError:
 else:
     raise AssertionError
 """
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in ("JAX_ENABLE_X64", "JAX_DEFAULT_MATMUL_PRECISION")
-        and not key.startswith(("JAX_COMPILATION_CACHE", "JAX_PERSISTENT_CACHE"))
-    }
-    environment["HARTMAX_COMPILATION_CACHE"] = "0"
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=120, env=environment)
+    _fresh(code)
 
 
 def test_axis_is_one_dispatcher_over_the_face_constructors():
@@ -146,6 +165,9 @@ def test_the_kernel_constructors_build_the_objects_of_the_presets():
     )
     with pytest.raises(NotImplementedError, match="Stokes"):
         hartmax.solve(preset.replace(advection="central"), Solver(method="newton"))
+    for wall in (Wall(slip=True), Wall(grounded=True)):
+        with pytest.raises(NotImplementedError, match="free surface or electrode"):
+            hartmax.solve(preset.replace(bc=(wall,) + preset.bc[1:]))
 
 
 def test_resolved_walls_are_the_kernel_wall_layers():
@@ -211,7 +233,10 @@ def test_the_open_axis_takes_an_inlet_profile_and_a_thermal_wall_its_temperature
 def test_the_q2d_preset_is_the_kernel_q2d_bit_for_bit_and_differentiates_in_its_coefficients():
     problem = q2d(shape=(16, 16))
     found = hartmax.solve(problem, Solver(dt=0.01, steps=20))
-    expected = solve_q2d(make_q2d_case(shape=(16, 16), dt=0.01, steps=20))
+    case = make_q2d_case(shape=(16, 16), dt=0.01, steps=20)  # float32 arrays; the Solver's dtype is float64
+    expected = solve_q2d(
+        dataclasses.replace(case, initial_vorticity=case.initial_vorticity.astype(jnp.float64))
+    )
     assert np.array_equal(found.fields["vorticity"], expected.vorticity)
     assert np.array_equal(found.fields["velocity"][0], expected.velocity_x)
 
@@ -222,7 +247,7 @@ def test_the_q2d_preset_is_the_kernel_q2d_bit_for_bit_and_differentiates_in_its_
     old = jax.grad(
         lambda nu, friction: jnp.sum(
             evolve_q2d(
-                problem.initial_vorticity,
+                problem.initial_vorticity.astype(jnp.float64),
                 viscosity=nu,
                 hartmann_friction=friction,
                 dt=0.01,
@@ -352,6 +377,122 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
         hartmax.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
 
 
+def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path):
+    # It ran a flow_rate problem at the unit drive with no error: target 2.0, flux 0.95 after 50 Euler steps.
+    from hartmax.core3d import _flux
+
+    problem = duct(5, 8, cells_in_layer=2, flow_rate=2.0)
+    late = hartmax.solve(problem, Solver("euler", dt=1.0, steps=40))
+    assert float(_flux(late.velocity[0])) == pytest.approx(2.0, rel=1e-15) and float(late.flow_rate) == float(
+        _flux(late.velocity[0])
+    )
+    assert float(late.pressure_gradient) == pytest.approx(
+        float(hartmax.solve(problem).pressure_gradient), rel=1e-11
+    )
+    assert float(late.pressure_gradient) == float(late.history["pressure_gradient"][-1])
+    # The drive rides from chunk to chunk: one-step chunks are the run continued from each step's Solution, the same
+    # one-step program on the same state, so bit for bit on any platform.
+    solver = Solver(dt=0.01, steps=1)
+    second = hartmax.solve(problem, solver, start=hartmax.solve(problem, solver))
+    chunks = hartmax.solve(
+        problem, dataclasses.replace(solver, steps=2), hartmax.Output(str(tmp_path), every=1)
+    )
+    assert _same(chunks.fields, second.fields) and chunks.pressure_gradient == second.pressure_gradient
+    # The run in one program is the same steps, compiled as a two-step scan: XLA rounds a one-step program's last
+    # bits differently, held or not (an unheld Euler duct in one-step chunks differs by 1.1e-16 on macOS arm64).
+    # Measured on Linux x86-64: 1.1e-16 in the potential; over 200 steps in one-step pieces, 7 ulps of the
+    # velocity and 1.3e-14 of the drive at most, not growing. A drive lost at a boundary is 6.5e-9 (the RK3 test).
+    whole = hartmax.solve(problem, dataclasses.replace(solver, steps=2))
+    assert _near(whole.fields, chunks.fields) and _near(whole.pressure_gradient, chunks.pressure_gradient)
+
+    def run(q):
+        return jnp.sum(hartmax.solve(problem.replace(flow_rate=q), Solver(dt=0.01, steps=1)).velocity[0].data)
+
+    central = (run(2.0 + 1e-5) - run(2.0 - 1e-5)) / 2e-5
+    assert float(jax.grad(run)(2.0)) == pytest.approx(float(central), rel=1e-8)
+
+
+def test_an_advected_rk3_run_holds_its_flow_rate_and_continues_from_a_solution(tmp_path):
+    """RK3 with central transport from a 3-D projected start, where advection is not zero."""
+    from hartmax.core3d import _flux, project, zero_velocity
+
+    problem = channel(re=100.0, ha=0.0, cells=(4, 4, 8), lengths=(2.0, 1.0), advection="central")
+    kernel = channel_kernel(problem, 0.02)[0]
+    grid = kernel.grid
+
+    def at(axis):  # the coordinates of the faces normal to ``axis``
+        return np.ix_(*(np.asarray(grid.faces[k] if k == axis else grid.centers[k]) for k in range(3)))
+
+    (x, y, z), (s, t, r) = at(0), at(1)
+    u = 1.5 * (1 - z**2) + 0.4 * np.sin(np.pi * x) * np.cos(2 * np.pi * y) * (1 - z**2)
+    v = 0.3 * np.cos(np.pi * s) * np.sin(2 * np.pi * t) * (1 - r**2)
+    rest = zero_velocity(kernel)
+    start = (rest[0].replace_data(jnp.asarray(u)), rest[1].replace_data(jnp.asarray(v)), rest[2])
+    start = project(start, kernel)[0]
+    solver = Solver("rk3", dt=0.02, steps=2)
+    one = hartmax.solve(problem, dataclasses.replace(solver, steps=4), start=start)
+    first = hartmax.solve(problem, solver, start=start)
+    again, alone = (hartmax.solve(problem, solver, start=s) for s in (first, first.velocity))
+    assert float(_flux(one.velocity[0])) == pytest.approx(problem.flow_rate, rel=1e-15)
+    # A Solution carries its drive and pressure, and so does a chunk of an Output: the same two-step programs.
+    chunks = hartmax.solve(
+        problem, dataclasses.replace(solver, steps=4), hartmax.Output(str(tmp_path), every=2), start=start
+    )
+    assert _same(chunks.fields, again.fields) and _near(one.velocity, again.velocity)
+    # A velocity alone: the drive is that of a first step held at the rate, taken again at it (it was off by 3.6e-5).
+    assert max(float(jnp.max(jnp.abs(a.data - b.data))) for a, b in zip(one.velocity, alone.velocity)) < 1e-8
+
+
+def test_a_heated_run_in_time_refuses_a_flow_rate():
+    heated = _heated_duct()[0]
+    with pytest.raises(NotImplementedError, match="holds no flow rate: give the forcing"):
+        hartmax.solve(heated.replace(forcing=(0.0, 0.0, 0.0), flow_rate=1.0), Solver(dt=2.0e-3, steps=2))
+
+
+def _solver_table():
+    """The option x run-kind table of docs/getting_started/problem.md, as ``{option: [used, ...]}``."""
+    text = (Path(__file__).resolve().parents[1] / "docs/getting_started/problem.md").read_text()
+    rows = [
+        line.split("|")[1:-1] for line in text.splitlines() if line.startswith("| `") and "| used" in line
+    ]
+    return {row[0].strip(" `"): [cell.strip() == "used" for cell in row[1:]] for row in rows}
+
+
+def test_every_solver_option_is_read_by_a_run_or_refused():
+    # A run in time ignored tol and the heat limits (advective_cfl_limit=1e-6 ran to the end); a steady solve ignored
+    # steps, checkpoint, history, the heat limits and magnetic_damping, all without a word.
+    from hartmax.solver import _READS
+
+    kinds = list(_READS)
+    assert _solver_table() == {
+        f.name: [f.name in _READS[k] for k in kinds] for f in dataclasses.fields(Solver)
+    }
+    new, _, heated = _heated_duct()
+    cases = {
+        "steady": (duct(5, 8, cells_in_layer=2), Solver("stokes")),
+        "projection": (duct(5, 8, cells_in_layer=2), Solver(dt=0.01, steps=2)),
+        "heated euler": (new, Solver(dt=2.0e-3, steps=2)),
+        "heated rk3": (new, Solver("rk3", dt=2.0e-3, steps=2)),
+        "ThermalProblem": (heated, Solver(dt=2.0e-3, steps=2)),
+        "Q2D": (q2d(shape=(8, 8)), Solver(dt=0.01, steps=2)),
+        "pipe": (pipe(5, 8, 8), Solver("stokes")),
+    }
+    assert list(cases) == kinds
+    changed = dict(dt=0.5, steps=3, tol=1e-6, precision="mixed", checkpoint=False, history=2, advective_cfl_limit=1.0,
+                   buoyancy_courant_limit=1.0, divergence_tolerance=1e-8, magnetic_damping="explicit", cfl=0.5,
+                   statistics=True)  # fmt: skip
+    for kind, (problem, solver) in cases.items():
+        for name in sorted(set(changed) - _READS[kind]):
+            with pytest.raises(ValueError, match=f"a {kind} run does not read Solver.{name},"):
+                hartmax.solve(problem, dataclasses.replace(solver, **{name: changed[name]}))
+    # A run in time without heat reads history now, as the stride of its diagnostics.
+    problem, solver = cases["projection"]
+    every, second = (
+        hartmax.solve(problem, dataclasses.replace(solver, steps=4, history=h)) for h in (None, 2)
+    )
+    assert _same(second.history, {name: series[1::2] for name, series in every.history.items()})
+
+
 def test_the_four_fields_are_pytrees_and_agree_on_a_uniform_field(tmp_path):
     base = duct(20, 32)
     reference = hartmax.solve(base).velocity[0].data
@@ -435,10 +576,6 @@ def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
     base = duct(20, 32)
     with pytest.raises(NotImplementedError, match="viscosity"):
         jax.grad(lambda nu: hartmax.solve(base.replace(viscosity=nu)).flow_rate)(1.0)
-    with pytest.raises(NotImplementedError, match="wall conductance"):
-        jax.grad(
-            lambda c: hartmax.solve(pipe(20, 16, 16).replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate
-        )(0.05)
     with pytest.raises(TypeError, match="abstract"):
         jax.jit(lambda ha: hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
     with pytest.raises(ValueError, match="nonzero primal"):
@@ -497,10 +634,88 @@ def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do()
         Problem(stokes.grid, bc=("periodic", "slip", "wall")).ends(1)
     with pytest.raises(NotImplementedError, match="Open axis is x"):
         hartmax.solve(Problem(stokes.grid, bc=("periodic", Open(), "wall"), flow_rate=1.0))
+    with pytest.raises(NotImplementedError, match="no grounded wall"):
+        hartmax.solve(Problem(stokes.grid, bc=(Open(), Wall(grounded=True), "wall"), flow_rate=1.0))
     with pytest.raises(NotImplementedError, match="one conductance"):
         hartmax.solve(stokes.replace(bc=("periodic", Sides(Wall(0.1), Wall(0.2)), "wall")))
     with pytest.raises(ValueError, match="not both"):
         Wall(temperature=1.0, heat_flux=1.0)
+
+
+_SMALL = dict(cells=16, cells_in_layer=2)
+
+
+@pytest.mark.parametrize(
+    ("build", "error"),
+    [
+        (lambda: duct(5, 12), "lower cells_in_layer"),
+        (lambda: duct(10, 16, conductivity=0.0), "conductivity > 0"),
+        (lambda: duct(10, 16, viscosity=-1.0), "and viscosity must be positive"),
+        (lambda: duct(2, forcing=(1.0, 0.0), **_SMALL), "three components"),
+        (lambda: hartmax.solve(duct(0, 1)), "at least two cells"),
+        (lambda: hartmax.solve(duct(2, **_SMALL), Solver(dt=0.01, steps=0)), "at least 1"),
+        (lambda: hartmax.solve(duct(2, **_SMALL), Solver(dt=0.01, steps=2.5)), "whole number"),
+        (lambda: hartmax.solve(pipe(5, 8, 8, cells_in_layer=2).replace(bc=("periodic",) * 3)), "a pipe's bc"),
+        (lambda: jax.grad(lambda nu: hartmax.solve(duct(2, **_SMALL).replace(viscosity=nu)).flow_rate)(1.0),
+         "close over it"),
+        (lambda: jax.grad(lambda g: hartmax.solve(duct(2, **_SMALL).replace(forcing=(g, 0.0, 0.0)),
+                                                  Solver(dtype="float32")).flow_rate)(1.0), "trace float32 inputs"),
+    ],
+)  # fmt: skip
+def test_an_input_out_of_range_is_refused_in_a_sentence_that_names_the_fix(build, error):
+    with pytest.raises((ValueError, NotImplementedError), match=error):
+        build()
+
+
+def test_one_periodic_cell_carries_central_advection_as_its_derivative_along_it_is_zero():
+    """A one-cell periodic axis: the developed duct under advection is the Stokes duct, steady and in time."""
+    stokes = duct(2, **_SMALL)
+    inertial = stokes.replace(advection="central")
+    rate = float(hartmax.solve(stokes).flow_rate)
+    assert float(hartmax.solve(inertial).flow_rate) == pytest.approx(rate, rel=1e-13)
+    run = Solver(dt=0.01, steps=3)
+    for one, three in zip(*(hartmax.solve(p, run).velocity for p in (inertial, inertial.replace(
+        grid=Grid(uniform_faces(3, 0.0, 3.0), *inertial.grid.faces[1:]))))):  # fmt: skip
+        np.testing.assert_allclose(np.asarray(one.data)[0], np.asarray(three.data)[0], rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("problem", "solver", "gate"),
+    [
+        (duct(10, 16, cells_in_layer=3), {}, 3e-6),
+        (channel(re=100.0, ha=10.0, cells=(4, 4, 16), lengths=(1.0, 1.0)), {}, 6e-7),
+        (duct(10, 16, cells_in_layer=3), dict(dt=0.01, steps=20), 2e-6),
+        (pipe(10, 16, 16, wall_conductance=0.1), {}, 4e-6),
+    ],
+)
+def test_the_dtype_is_the_solvers_in_either_order(problem, solver, gate):
+    """float32 after float64 and float64 after float32 on one problem: each its own dtype and programs.
+
+    Measured float32 against float64 (max over the axial velocity, relative): duct 8.6e-7, channel 2.0e-7,
+    run in time 6.1e-7, pipe 1.3e-6.
+    """
+    found = {}
+    for dtype in ("float32", "float64", "float32"):
+        velocity = np.asarray(hartmax.solve(problem, Solver(dtype=dtype, **solver)).velocity[0].data)
+        assert velocity.dtype == np.dtype(dtype)
+        found.setdefault(dtype, velocity)
+        assert np.array_equal(velocity, found[dtype])
+    error = np.max(np.abs(found["float32"] - found["float64"])) / np.max(np.abs(found["float64"]))
+    assert 0.0 < error < gate
+
+
+def test_a_float32_solve_in_a_fresh_process_then_float64_gives_each_its_dtype():
+    """Without x64 on at import, as a user's process starts, and without a warning on a new mesh; Q2D too."""
+    script = (
+        "import warnings; warnings.simplefilter('error'); import numpy as np, hartmax\n"
+        "p = hartmax.duct(2, 14, cells_in_layer=2)\n"
+        "a, b = (np.asarray(hartmax.solve(p, hartmax.Solver(dtype=d)).velocity[0].data) for d in ('float32', 'float64'))\n"
+        "print(a.dtype, b.dtype, np.max(np.abs(a - b)) / np.max(np.abs(b)))\n"
+        "plane = hartmax.problem.q2d(shape=(8, 8))\n"
+        "print(hartmax.solve(plane, hartmax.Solver(dt=0.01, steps=2)).vorticity.dtype)\n"
+    )
+    first, second, error, plane = _fresh(script).split()
+    assert (first, second, plane) == ("float32", "float64", "float64") and 0.0 < float(error) < 3e-6
 
 
 def test_the_root_solve_takes_the_kernel_problems():
@@ -858,8 +1073,12 @@ def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_
     )  # 1.5 * sqrt(3) > upwind's 0.8
     assert float(jnp.max(low.history.advective_cfl)) < 0.2 * 1.7321
     assert 0.79 < float(jnp.max(capped.history.advective_cfl)) <= 0.8
-    with pytest.raises(ValueError, match="a heated one under rk3"):
+    with pytest.raises(ValueError, match="a heated euler run does not read Solver.cfl"):
         hartmax.solve(new, Solver(dt=2.0e-3, steps=2, cfl=0.5))
+    with pytest.raises(
+        TypeError, match="a Solution has no thermal state"
+    ):  # not handed on to the thermal start
+        hartmax.solve(new, Solver(dt=2.0e-3, steps=2), start=plain)
     # statistics through solve: a run in two parts is the run in one, and statistics=False drops carried sums
     counted = Solver(method="rk3", dt=2.0e-3, steps=2, statistics=True)
     whole = hartmax.solve(new, dataclasses.replace(counted, steps=4)).statistics
@@ -868,3 +1087,426 @@ def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_
     assert all(np.allclose(whole[k], parts[k], rtol=1e-12, atol=1e-14) for k in whole)
     dropped = hartmax.solve(new, dataclasses.replace(counted, statistics=False), start=half.state)
     assert "statistics" not in dropped.fields
+
+
+# hartmax.ensemble: members over devices. In process there is one CPU device, a plain vmap; four are forced in a child.
+_BOX = Grid(axis(8, 0.0, 2.0), axis(8, 0.0, 2.0), axis(8, -1.0, 1.0))
+_RUN = Solver(method="euler", dt=0.01, steps=4)
+
+
+def _channel(strength, direction=(0.0, 0.0, 1.0)):
+    field = Uniform(strength=strength, direction=direction)
+    return Problem(
+        _BOX, bc=("periodic", "periodic", "wall"), B=field, forcing=(1.0, 0.0, 0.0), advection="limited"
+    )
+
+
+def _worst(found, serial) -> float:
+    pairs = zip(jax.tree.leaves(found), jax.tree.leaves(serial), strict=True)
+    return max(float(np.max(np.abs(np.asarray(a) - np.asarray(b)))) for a, b in pairs)
+
+
+def _velocity(problem):
+    return hartmax.solve(problem, _RUN).velocity
+
+
+def test_an_ensemble_of_field_strengths_is_the_serial_loop_with_its_gradient():
+    """The strength is an argument of the run in time, so a Hartmann sweep is one program; its members match the
+    loop, which builds each member's factorization at its own field, to 3e-16, and so does the gradient."""
+    strengths = [1.0, 3.5]
+    serial = [_velocity(_channel(b)) for b in strengths]
+    found = hartmax.ensemble(_velocity, [_channel(jnp.asarray(b)) for b in strengths])
+    assert found[0].data.shape == (2, *serial[0][0].data.shape)
+    assert _worst(found, jax.tree.map(lambda *m: jnp.stack(m), *serial)) < 1e-14
+    one = hartmax.ensemble(_velocity, [_channel(jnp.asarray(3.5))])  # one member
+    assert _worst(one, jax.tree.map(lambda u: u[None], serial[1])) < 1e-14
+
+    def energy(scale, members):
+        return sum(jnp.sum(u.data**2) for u in members(scale))
+
+    batched = jax.grad(energy)(
+        1.0, lambda s: hartmax.ensemble(_velocity, [_channel(s * b) for b in strengths])
+    )
+    looped = jax.grad(energy)(1.0, lambda s: [u for b in strengths for u in _velocity(_channel(s * b))])
+    assert float(batched) == pytest.approx(float(looped), rel=1e-12)
+    loop = lambda s: float(energy(s, lambda t: [u for b in strengths for u in _velocity(_channel(t * b))]))  # noqa: E731
+    assert float(batched) == pytest.approx((loop(1.0 + 1e-5) - loop(1.0 - 1e-5)) / 2e-5, rel=1e-7)
+
+
+def test_ensembles_of_a_duct_a_heated_box_and_q2d_meet_their_serial_runs():
+    """One family each: a closed duct's steady Stokes flow over field strengths and Hartmann-wall conductances, a box
+    walled on every axis heated at different rates, and Q2D at different Hartmann frictions."""
+    steady = duct(20.0, 32)
+    strengths = [10.0, 20.0, 40.0]
+    member = lambda b: steady.replace(B=Uniform(strength=b, direction=(0.0, 1.0, 0.0)))  # noqa: E731
+    rate = lambda p: hartmax.solve(p).flow_rate  # noqa: E731
+    flows = hartmax.ensemble(rate, [member(jnp.asarray(b)) for b in strengths])
+    assert np.allclose(flows, [rate(member(b)) for b in strengths], rtol=1e-11, atol=0)
+    hunt = lambda c: steady.replace(bc=("periodic", Wall(c, conducting=True), "wall"))  # noqa: E731
+    flows = hartmax.ensemble(rate, [hunt(jnp.asarray(c)) for c in (0.01, 0.1)])
+    assert np.allclose(flows, [rate(hunt(c)) for c in (0.01, 0.1)], rtol=1e-11, atol=0)
+    flux = Wall(heat_flux=0.0)
+    box = Problem(_BOX, bc=(flux, flux, Sides(Wall(temperature=0.0), flux)), B=Uniform(0.0, 0.0, 2.0))
+    heated = lambda q: box.replace(thermal=Thermal(1.0, 0.1, 0.0, 0.5, (0.0, 0.0, -1.0), heat_source=q))  # noqa: E731
+    warm = lambda p: hartmax.solve(p, _RUN).temperature.data  # noqa: E731
+    sources = [0.5, 1.0, 2.0]
+    found = hartmax.ensemble(warm, [heated(jnp.asarray(q)) for q in sources])
+    assert _worst(found, jnp.stack([warm(heated(q)) for q in sources])) < 1e-14
+    plane = q2d(shape=(16, 16))
+    swirl = lambda p: hartmax.solve(p, Solver(dt=0.01, steps=10)).vorticity  # noqa: E731
+    frictions = [0.05, 0.1, 0.2]
+    found = hartmax.ensemble(
+        swirl, [dataclasses.replace(plane, hartmann_friction=jnp.asarray(f)) for f in frictions]
+    )
+    assert (
+        _worst(found, jnp.stack([swirl(dataclasses.replace(plane, hartmann_friction=f)) for f in frictions]))
+        < 1e-14
+    )
+
+
+def test_a_member_that_ends_non_finite_is_its_own_result():
+    base = _channel(2.0)
+    starts = [hartmax.core3d.zero_velocity(channel_kernel(base)[0]) for _ in range(3)]
+    starts[1] = (starts[1][0].replace_data(starts[1][0].data.at[2, 2, 2].set(jnp.nan)), *starts[1][1:])
+
+    def run(start):
+        result = hartmax.solve(base, _RUN, start=start)
+        return result.velocity, result.history["finite"]
+
+    velocity, finite = hartmax.ensemble(run, starts)
+    assert np.asarray(finite[:, -1]).tolist() == [True, False, True]
+    expected, _ = run(starts[0])
+    for member in (0, 2):
+        assert _worst([u.data[member] for u in velocity], expected) < 1e-15
+
+
+def test_what_an_ensemble_cannot_take_is_refused():
+    with pytest.raises(ValueError, match="mix dtypes"):
+        hartmax.ensemble(_velocity, [_channel(jnp.asarray(1.0)), _channel(jnp.asarray(2.0, jnp.float32))])
+    with pytest.raises(ValueError, match="differ in structure"):
+        hartmax.ensemble(_velocity, [_channel(1.0), _channel(1.0).replace(viscosity=2.0)])
+    with pytest.raises(NotImplementedError, match="concrete drive"):
+        hartmax.ensemble(_velocity, [_channel(1.0).replace(forcing=(f, 0.0, 0.0)) for f in (1.0, 2.0)])
+    with pytest.raises(NotImplementedError, match="pipe's field strength"):
+        members = [pipe(10.0, 8, 8).replace(B=Uniform(strength=jnp.asarray(b))) for b in (10.0, 20.0)]
+        hartmax.ensemble(lambda p: hartmax.solve(p).flow_rate, members)
+    with pytest.raises(NotImplementedError, match="open duct's field strength"):
+        duct_ = fringe_duct(5.0, spacing=1.0, upstream=2.0, downstream=2.0, cells=8, cells_in_layer=2)
+        members = [duct_.replace(B=Fringe(jnp.asarray(b), 3.0)) for b in (5.0, 6.0)]
+        hartmax.ensemble(lambda p: hartmax.solve(p).flow_rate, members)
+    for empty in ([], jnp.zeros(0), 3.0, (1.0, 2.0), {"a": jnp.ones(2), "b": jnp.ones(3)}):
+        with pytest.raises(ValueError, match="needs members"):
+            hartmax.ensemble(_velocity, empty)
+    with pytest.raises(ValueError, match="mix shapes"):
+        hartmax.ensemble(lambda x: x, [jnp.ones(2), jnp.ones(3)])
+    for name, value in [("devices", d) for d in (2, True, [], 2.0, "cpu", [1])] + [
+        ("chunk", c) for c in (0, -1, 1.5)
+    ]:
+        with pytest.raises(ValueError, match=name):
+            hartmax.ensemble(lambda x: x, jnp.ones(2), **{name: value})
+    for devices in (np.int64(1), [0]):  # a count of any integer type; a list of devices or local indices
+        assert np.asarray(hartmax.ensemble(lambda x: x, jnp.ones(2), devices=devices)).shape == (2,)
+    with pytest.raises(ValueError, match="each once"):
+        hartmax.ensemble(lambda x: x, jnp.ones(2), devices=jax.local_devices() * 2)
+
+
+def test_an_ensemble_program_is_kept_while_its_function_lives():
+    """A list of problems, and a bound method, reuse their program on a second call; a constant's Python type is part
+    of the program; a dropped function, with what it closes over, and a call's members are collected, not cached."""
+    import gc
+    import weakref
+
+    traces = itertools.count()  # one object: counting does not change what ``run`` reads
+
+    def run(p):
+        next(traces)
+        return hartmax.solve(p, _RUN).velocity[0].data
+
+    product = lambda m: m[0] * m[1]  # noqa: E731
+    starts = [jnp.full(16, 1.0), jnp.full(16, 2.0)]
+    alive = [weakref.ref(a) for a in starts]
+    for _ in range(2):
+        hartmax.ensemble(run, [_channel(jnp.asarray(b)) for b in (1.0, 2.0)])
+        hartmax.ensemble(product, [(a, 2.0) for a in starts])
+    assert next(traces) == 1
+
+    class Model:
+        def run(self, m):
+            next(traces)
+            return m["a"] * m["b"][0]
+
+    model = Model()
+    for _ in range(3):
+        hartmax.ensemble(model.run, {"a": jnp.ones(2), "b": jnp.ones((2, 2))})
+    assert next(traces) == 3
+    hartmax.enable_x64()
+    for constant in (2.0, np.float64(2.0)):  # weak, then strong: the result dtype is the serial call's
+        members = [(jnp.ones(2, jnp.float32), constant)] * 2
+        assert hartmax.ensemble(product, members).dtype == product(members[0]).dtype
+    data = jnp.ones(1000)
+    scaled = lambda x: x * data[0]  # noqa: E731
+    alive.append(weakref.ref(scaled))
+    hartmax.ensemble(scaled, jnp.ones(2))
+    del scaled, starts
+    gc.collect()
+    assert all(a() is None for a in alive)
+
+
+def test_a_kept_program_follows_what_its_function_reads():
+    """What ``run`` reads is compared on each call, so a changed global, closure cell or instance attribute traces
+    again rather than returning the first call's answer (``jax.jit`` of the same function returns the stale one)."""
+    global _SCALE
+    _SCALE = 2.0
+    read = lambda x: x * _SCALE  # noqa: E731
+    assert np.asarray(hartmax.ensemble(read, jnp.arange(3.0))).tolist() == [0.0, 2.0, 4.0]
+    _SCALE = 5.0
+    assert np.asarray(hartmax.ensemble(read, jnp.arange(3.0))).tolist() == [0.0, 5.0, 10.0]
+
+    class Model:
+        def __init__(self):
+            self.scale, self.offsets = 2.0, {"a": 1.0}
+
+        def run(self, x, solver):
+            return x * self.scale + self.offsets["a"] + solver.dt
+
+    model, cell = Model(), [_RUN]
+    call = lambda x: model.run(x, cell[0])  # noqa: E731
+    found = lambda: float(hartmax.ensemble(call, jnp.ones(2))[0])  # noqa: E731
+    first = found()
+    model.scale = 3.0
+    assert found() == first + 1.0
+    model.offsets["a"] = 2.0
+    assert found() == first + 2.0
+    cell[0] = dataclasses.replace(_RUN, dt=0.02)
+    assert found() == pytest.approx(first + 2.01)
+
+
+def test_forward_mode_through_an_ensemble_meets_reverse_mode():
+    """``jax.jacfwd`` through a run in time needs SOLVAX's batching of its masked solves (SOLVAX #253)."""
+    if "nan_on_failure" not in inspect.signature(solvax.pcg_linear_solve).parameters:
+        pytest.skip("jax.jacfwd through a masked SOLVAX solve needs SOLVAX #253")
+    energy = lambda b: jnp.sum(_velocity(_channel(b))[0].data ** 2)  # noqa: E731
+    strengths = jnp.asarray([0.7, 2.9])
+    forward = jnp.diag(jax.jacfwd(lambda x: hartmax.ensemble(energy, x))(strengths))
+    reverse = jax.grad(lambda x: jnp.sum(hartmax.ensemble(energy, x)))(strengths)
+    assert np.allclose(forward, reverse, rtol=1e-10, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("method", "damping", "inside", "outside", "message", "direction"),
+    [
+        ("euler", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
+        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
+        ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (3 / 7, 2 / 7, 6 / 7)),
+        ("rk3", "implicit", 25.9, 26.0, "implicit damping shift", (0.0, 0.0, 1.0)),
+    ],
+)
+def test_magnetic_damping_is_checked_at_each_member_s_field(
+    method, damping, inside, outside, message, direction
+):
+    """A strength with a host value raises past the bound. A mapped member past it returns NaN and non-finite."""
+    solver = dataclasses.replace(_RUN, method=method, magnetic_damping=damping)
+
+    def run(problem):
+        return hartmax.solve(problem.replace(advection="off"), solver)
+
+    def energy(strength):
+        return jnp.sum(run(_channel(strength, direction)).velocity[0].data ** 2)
+
+    def fields(problem):
+        result = run(problem)
+        return result.velocity[0].data, result.history["finite"]
+
+    for call in (energy, jax.grad(energy)):
+        with pytest.raises(ValueError, match=message):
+            call(outside)
+    velocity, finite = hartmax.ensemble(
+        fields, [_channel(jnp.asarray(b), direction) for b in (inside, outside)]
+    )
+    assert np.asarray(finite[0]).all() and not np.asarray(finite[1]).any()
+    assert _worst(velocity[0], run(_channel(inside, direction)).velocity[0].data) < 1e-14
+    assert np.isnan(np.asarray(velocity[1])).all()
+
+
+def test_an_ensemble_over_four_devices_is_the_one_device_ensemble(tmp_path):
+    """Four CPU devices, forced in a child process before JAX starts: five members (padded to eight), two devices,
+    chunks of one, and the gradient through the sharded map all give the one-device answer to round-off; members on
+    other devices are moved onto the mesh. A second process restores single-device probes and reruns the ensemble."""
+    code = """
+import json, jax, jax.numpy as jnp, numpy as np, hartmax
+from unittest.mock import patch
+from hartmax import Problem, Solver
+from hartmax import _programs
+from hartmax.fields import Uniform
+from hartmax.grid import Grid, axis
+hartmax.enable_x64()
+with jax.default_device("cpu"):
+    assert _programs._store_device() == jax.local_devices(backend="cpu")[0]
+# Two Stokes steps from rest give a field-dependent update without compiling transport for every device layout.
+grid = Grid(axis(4, 0.0, 2.0), axis(4, 0.0, 2.0), axis(4, -1.0, 1.0))
+def run(b):
+    p = Problem(grid, bc=("periodic", "periodic", "wall"), B=Uniform(strength=b, direction=(0.0, 0.0, 1.0)),
+                forcing=(1.0, 0.0, 0.0), advection="off")
+    return hartmax.solve(p, Solver(method="euler", dt=0.01, steps=2)).velocity[0].data
+loaded = []
+stored = _programs.stored
+def observe_load(key):
+    entry = stored(key)
+    if isinstance(entry, _programs._StoredProgram):
+        loaded.append(entry)
+    return entry
+with patch.object(_programs, "stored", side_effect=observe_load):
+    direct = run(1.0)
+assert direct.devices() == {jax.local_devices()[0]}
+assert all(not entry.broken for entry in loaded)
+b = jnp.linspace(1.0, 3.0, 5)
+four = hartmax.ensemble(run, b)
+result = {"devices": jax.device_count(), "loaded": len(loaded), "direct": np.asarray(direct).tolist(),
+          "has_fingerprint": _programs.cpu_fingerprint() is not None,
+          "members": np.asarray(four).tolist(), "spread": len(four.sharding.device_set)}
+"""
+    ensemble_checks = """
+one = np.asarray(hartmax.ensemble(run, b, devices=1))
+assert np.max(np.abs(np.asarray(direct) - one[0])) < 1e-14
+found = {"four": four, "two": hartmax.ensemble(run, b, devices=2),
+         "chunk": hartmax.ensemble(run, b, devices=4, chunk=1)}
+grad = [jax.grad(lambda s: jnp.sum(hartmax.ensemble(run, s * b, devices=d) ** 2))(1.0) for d in (1, None)]
+result.update({"grad": [float(g) for g in grad],
+    **{k: float(np.max(np.abs(np.asarray(v) - one))) for k, v in found.items()}})
+x = hartmax.ensemble(lambda v: 2 * v, jnp.arange(6.0))  # members on other devices are moved, not refused
+placed = [x[:3], x, jax.device_put(jnp.arange(6.0), jax.local_devices()[1])]
+for members, devices in zip(placed, (None, 2, None)):
+    assert np.array_equal(hartmax.ensemble(lambda v: 2 * v, members, devices=devices), 2 * np.asarray(members))
+"""
+    cache_safe = not hartmax._cache_read_unsafe()
+    env = {
+        **os.environ,
+        "HARTMAX_COMPILATION_CACHE": "0",
+        "JAX_PLATFORMS": "cpu",
+        "JAX_ENABLE_COMPILATION_CACHE": str(cache_safe).lower(),
+    }
+    env.pop("JAX_COMPILATION_CACHE_DIR", None)
+    if cache_safe:
+        env["JAX_COMPILATION_CACHE_DIR"] = str(tmp_path)
+    # First: XLA stops reading flags at the bare token CI's XLA_FLAGS carries.
+    env["XLA_FLAGS"] = ("--xla_force_host_platform_device_count=4 " + env.get("XLA_FLAGS", "")).strip()
+
+    def run_child(checks):
+        child = subprocess.run(
+            [sys.executable, "-c", code + checks + "\nprint(json.dumps(result))"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert child.returncode == 0, child.stderr[-4000:]
+        return json.loads(child.stdout.splitlines()[-1])
+
+    cold = run_child(ensemble_checks)
+    assert cold["devices"] == 4 and cold["spread"] == 4
+    assert all(cold[k] < 1e-14 for k in ("four", "two", "chunk"))
+    assert np.isfinite(cold["grad"][0]) and cold["grad"][0] != 0.0
+    assert cold["grad"][1] == pytest.approx(cold["grad"][0], rel=1e-12, abs=0.0)
+    # Check the ordinary restore and a four-device call with the cache populated.
+    warm = run_child("")
+    assert warm["devices"] == 4 and warm["spread"] == 4
+    if cache_safe and warm["has_fingerprint"]:
+        assert cold["loaded"] == 0 and warm["loaded"] > 0
+    np.testing.assert_allclose(warm["direct"], cold["direct"], rtol=0, atol=1e-14)
+    np.testing.assert_allclose(warm["members"], cold["members"], rtol=0, atol=1e-14)
+
+
+def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
+    """``advance(field_scale=s)`` is the run whose field is s times the problem's, a held ``flow_rate`` included: the
+    unit response that holds the flux (taken once per run) and each step must be at the scaled field. RK3 from a
+    perturbed start, where a response at the reference field is 1e-4 off. Active once ``advance`` takes ``flow_rate``."""
+    if "flow_rate" not in inspect.signature(advance).parameters:
+        pytest.skip("advance holds no flow rate on this branch")
+    conditions = (
+        BoundaryCondition(PERIODIC),
+        BoundaryCondition(NEUMANN),
+        BoundaryCondition(NEUMANN),
+    )  # a duct
+    kernel = lambda b: ChannelProblem(_BOX, conditions, magnetic_field=(0.0, b, 0.0), viscosity=0.1, dt=0.01)  # noqa: E731
+    noise = np.random.default_rng(0)
+    start = tuple(
+        u.replace_data(jnp.asarray(0.1 * noise.standard_normal(u.data.shape)))
+        for u in hartmax.core3d.zero_velocity(kernel(1.0))
+    )
+
+    def held(k, **scale):
+        return advance(
+            k, 6, start, viscous=k.viscous_factorizations(RK3), scheme=RK3, dt=0.01, flow_rate=2.0, **scale
+        )  # noqa: E731
+
+    scaled_run = jax.jit(lambda s: held(kernel(1.0), field_scale=s))
+    expected = held(kernel(3.0)).velocity
+    for scale in (3.0, jnp.asarray(3.0)):
+        assert _worst(scaled_run(scale).velocity, expected) < 1e-12
+    rejected = scaled_run(26.0)
+    assert not np.asarray(rejected.finite).any() and float(rejected.time) == 0.0
+    assert np.isnan(np.asarray(rejected.drive)).all()
+    assert np.isnan(np.asarray(rejected.velocity[0].data)).all()
+
+
+def test_two_threads_compiling_probes_leave_the_compilation_cache_as_it_was():
+    """Each probe compile saves JAX's cache decision, suspends it and restores it; two threads whose compiles overlap,
+    the second finishing last, would restore the suspended value without the lock that keeps them apart."""
+    import threading
+    import time
+
+    from jax._src import compilation_cache
+
+    from hartmax._programs import _compile_uncached
+
+    meet = threading.Barrier(2, timeout=0.5)
+
+    class Lowered:
+        def __init__(self, delay):
+            self.delay = delay
+
+        def compile(self):
+            with contextlib.suppress(
+                threading.BrokenBarrierError
+            ):  # with the lock, the other thread waits outside
+                meet.wait()
+            time.sleep(self.delay)
+
+    before = compilation_cache._cache_used
+    compilation_cache._cache_used = True
+    try:
+        threads = [threading.Thread(target=_compile_uncached, args=(Lowered(d),)) for d in (0.0, 0.2)]
+        for thread in threads:
+            thread.start()
+            time.sleep(0.05)
+        for thread in threads:
+            thread.join()
+        assert compilation_cache._cache_used is True
+    finally:
+        compilation_cache._cache_used = before
+
+
+def test_a_stencil_probe_compiled_first_leaves_the_compilation_cache_on(tmp_path):
+    """JAX decides at a process's first compile whether its persistent cache is used. A probe of the operators,
+    compiled with that cache off, used to be that compile, and the cache then stayed off for the whole process."""
+    if hartmax._cache_read_unsafe():
+        pytest.skip("the cache stays off on macOS with jaxlib older than 0.10")
+    code = """
+import os, sys, jax, jax.numpy as jnp, hartmax
+from hartmax import Problem, Solver
+from hartmax.fields import Uniform
+from hartmax.grid import Grid, axis
+hartmax.enable_x64()
+jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
+grid = Grid(axis(4, 0.0, 2.0), axis(4, 0.0, 2.0), axis(4, -1.0, 1.0))
+problem = Problem(grid, bc=("periodic", "periodic", "wall"), B=Uniform(0.0, 0.0, 1.0), forcing=(1.0, 0.0, 0.0))
+hartmax.solve(problem, Solver(method="euler", dt=0.01, steps=2))
+print(sorted(os.listdir(sys.argv[1])))
+"""
+    env = {**os.environ, "HARTMAX_COMPILATION_CACHE": str(tmp_path), "JAX_ENABLE_COMPILATION_CACHE": "true"}
+    env.pop("JAX_COMPILATION_CACHE_DIR", None)
+    child = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True, timeout=300
+    )
+    assert child.returncode == 0, child.stderr[-4000:]
+    assert any(name.startswith("jit_") for name in os.listdir(tmp_path)), child.stdout

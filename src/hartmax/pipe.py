@@ -42,6 +42,8 @@ import jax.numpy as jnp
 import numpy as np
 import solvax
 
+from ._programs import is_traced
+from .fields import primal
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -82,20 +84,34 @@ _WRAP = BoundaryCondition(PERIODIC)
 
 @dataclass(frozen=True)
 class PipeProblem:
-    """A circular pipe of unit radius in a transverse field of magnitude ``hartmann``."""
+    """A circular pipe of unit radius in a transverse field of magnitude ``hartmann`` at ``angle`` from x.
+
+    ``hartmann``, ``wall_conductance`` and ``forcing`` may be traced under :func:`jax.grad` or
+    :func:`jax.jvp`: the factorizations take their primals and :func:`solve_pipe` differentiates implicitly.
+    """
 
     grid: Grid
     hartmann: float
     wall_conductance: float = 0.0
     forcing: float = 1.0
+    angle: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.grid.is_polar:
             raise ValueError("a pipe needs a polar grid")
-        if float(self.hartmann) < 0.0:
+        if not np.isclose(self.grid.x[-1], 1.0, rtol=1e-12, atol=0.0):
+            raise ValueError(
+                f"a pipe is normalized to unit radius, so c = sigma_w t / (sigma a) with a = 1; "
+                f"the grid ends at r = {self.grid.x[-1]:.6g}"
+            )
+        if primal(self.hartmann, "the Hartmann number") < 0.0:
             raise ValueError("hartmann must not be negative")
-        if float(self.wall_conductance) < 0.0:
+        if (conductance := primal(self.wall_conductance, "the wall conductance")) < 0.0:
             raise ValueError("wall conductance must not be negative")
+        if conductance == 0.0 and is_traced(self.wall_conductance):
+            raise ValueError(
+                "a traced zero conductance is the insulating wall, with no derivative: use c > 0"
+            )
 
     @property
     def conditions(self) -> tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition]:
@@ -104,14 +120,15 @@ class PipeProblem:
 
     def factorization(self):
         """Factorize the potential Laplacian, with the thin wall's sheet node when the wall conducts."""
-        return fast_diagonal_polar_poisson(self.grid, self.conditions, wall_conductance=self.wall_conductance)
+        conductance = primal(self.wall_conductance, "the wall conductance")
+        return fast_diagonal_polar_poisson(self.grid, self.conditions, wall_conductance=conductance)
 
     def preconditioner(self):
         """Factorize the damped operator that preconditions the velocity solve."""
         return fast_diagonal_polar_poisson(
             self.grid,
             (_WALL, _WRAP, _WRAP),
-            shift=max(float(self.hartmann) ** 2, 1.0),
+            shift=max(primal(self.hartmann, "the Hartmann number") ** 2, 1.0),
             coefficient=1.0,
         )
 
@@ -146,9 +163,9 @@ def pipe_problem(
     return PipeProblem(pipe_grid(radial, azimuthal, hartmann), float(hartmann), float(wall_conductance))
 
 
-def _angles(grid: Grid) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``sin`` and ``cos`` of the azimuth at the cell centres."""
-    angle = np.asarray(grid.centers[1])
+def _angles(problem: PipeProblem) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``sin`` and ``cos`` of the azimuth from the field at the cell centres."""
+    angle = np.asarray(problem.grid.centers[1]) - problem.angle
     return np.sin(angle)[None, :, None], np.cos(angle)[None, :, None]
 
 
@@ -164,8 +181,8 @@ def _face_emf(velocity: Field, problem: PipeProblem) -> tuple[Field, Field, Fiel
     currents dissipate, as in :mod:`hartmax.ops`.
     """
     grid = problem.grid
-    sine, cosine = (jnp.asarray(value, dtype=velocity.dtype) for value in _angles(grid))
-    motional = float(problem.hartmann) * velocity.data
+    sine, cosine = (jnp.asarray(value, dtype=velocity.dtype) for value in _angles(problem))
+    motional = problem.hartmann * velocity.data
     axial = Field(jnp.zeros(grid.face_shape(2), dtype=velocity.dtype), (CENTER, CENTER, FACE), grid)
     return (
         face_average(velocity.replace_data(motional * sine), 0, _WALL),
@@ -203,11 +220,11 @@ def _axial_force(currents: tuple[Field, Field, Field], problem: PipeProblem) -> 
     as in :func:`hartmax.core3d.electric_state`: with it the Lorentz work missed the dissipation by
     1.2e-4 (c 0.1, Ha 20); the charge balance keeps it.
     """
-    sine, cosine = (jnp.asarray(value, dtype=currents[0].dtype) for value in _angles(problem.grid))
+    sine, cosine = (jnp.asarray(value, dtype=currents[0].dtype) for value in _angles(problem))
     closed = wall_insulated(currents[0], 0, problem.conditions[0])
     radial = face_average_adjoint(closed, 0, _WALL).data
     azimuthal = face_average_adjoint(currents[1], 1, _WRAP).data
-    return -float(problem.hartmann) * (radial * sine + azimuthal * cosine)
+    return -problem.hartmann * (radial * sine + azimuthal * cosine)
 
 
 def _potential(velocity: Field, problem: PipeProblem, factorization) -> tuple[Field, Field | None]:
@@ -218,9 +235,9 @@ def _potential(velocity: Field, problem: PipeProblem, factorization) -> tuple[Fi
         for axis, component in enumerate(_face_emf(velocity, problem))
     )
     source = divergence(motional)
-    if not problem.wall_conductance:
+    if not primal(problem.wall_conductance, "the wall conductance"):
         return factorization.solve(source), None
-    return factorization.solve_with_wall(source)
+    return factorization.solve_with_wall(source, problem.wall_conductance)
 
 
 def pipe_residual(velocity: Field, problem: PipeProblem, factorization) -> Field:
@@ -228,7 +245,7 @@ def pipe_residual(velocity: Field, problem: PipeProblem, factorization) -> Field
     potential, wall = _potential(velocity, problem, factorization)
     currents = _face_currents(velocity, potential, problem, wall)
     viscous = laplacian(velocity, (_WALL, _WRAP, _WRAP))
-    return velocity.replace_data(viscous.data + _axial_force(currents, problem) + float(problem.forcing))
+    return velocity.replace_data(viscous.data + _axial_force(currents, problem) + problem.forcing)
 
 
 def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts: int = 40):
@@ -255,18 +272,30 @@ def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts
 
     velocity = jax.lax.custom_linear_solve(operator, drive, solve, solve)
     residual = pipe_residual(velocity, problem, factorization)
-    scale = float(jnp.max(jnp.abs(drive.data)))
-    remaining = float(jnp.max(jnp.abs(residual.data)))
+    scale = jnp.max(jnp.abs(drive.data))
+    remaining = jnp.max(jnp.abs(residual.data))
     # The residual is certified at 1e5 times the Krylov tolerance: 1e-6 of the drive at the default.
-    if not np.isfinite(remaining) or remaining > 1.0e5 * tolerance * max(scale, 1.0):
+    # Inside jit a miss is NaN, the only signal a tracer can carry.
+    converged = remaining <= 1.0e5 * tolerance * jnp.maximum(scale, 1.0)
+    try:  # the primal under jax.grad is concrete, so a miss is an error there too
+        missed = not primal(converged, "the convergence flag")
+    except TypeError:  # abstract, inside jit
+        missed = False
+    if missed:
         raise RuntimeError(
-            f"the pipe solve did not converge: residual {remaining:.3e} against a drive of {scale:.3e}; "
-            "raise max_restarts or resolve the wall layer"
+            f"the pipe solve did not converge: residual {primal(remaining, 'the residual'):.3e} against a drive of "
+            f"{primal(scale, 'the drive'):.3e}; raise max_restarts or resolve the wall layer"
         )
+    velocity = velocity.replace_data(jnp.where(converged, velocity.data, jnp.nan))
     return velocity, _potential(velocity, problem, factorization)[0]
 
 
-def flow_rate(velocity: Field) -> float:
-    """Return the mean axial velocity over the cross-section."""
-    volumes = np.asarray(velocity.grid.cell_volumes())
-    return float((np.asarray(velocity.data) * volumes).sum() / volumes.sum())
+def flow_rate(velocity: Field):
+    """Return the volumetric flux through the section, the area integral of the axial velocity (pi/8 for Poiseuille).
+
+    It is the flux :attr:`hartmax.solver.Solution.flow_rate` reports for a duct; divide by pi for the mean velocity.
+    Changed in the next release: the flux, as for a duct (was the mean velocity).
+    """
+    grid = velocity.grid
+    volumes = jnp.asarray(grid.cell_volumes(), velocity.dtype)
+    return jnp.sum(velocity.data * volumes) / float(grid.z_faces[-1] - grid.z_faces[0])

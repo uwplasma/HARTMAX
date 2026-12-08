@@ -589,20 +589,24 @@ def _roll(data: jnp.ndarray, axis: int, shift: int) -> jnp.ndarray:
 
 def momentum_advection(
     velocity: tuple[Field, Field, Field],
-    conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition],
+    conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition]
+    | tuple[tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition], ...],
     *,
     limited: bool = True,
 ) -> tuple[Field, Field, Field]:
     """Return :math:`\\nabla\\cdot(\\mathbf u\\mathbf u)` for each velocity component.
 
     The sign is that of the flux divergence, so a momentum equation subtracts it.
-    ``conditions`` are the conditions the velocity itself sees, one per axis.
+    ``conditions`` are the conditions the velocity itself sees, one per axis, or one 3-tuple per component.
     """
     if len(conditions) != 3:
         raise ValueError("momentum advection needs one boundary condition per axis")
     if velocity[0].grid.is_polar:
         raise ValueError("momentum transport on a polar grid needs the curvature terms; not implemented")
-    return tuple(_component(velocity, component, conditions, limited) for component in range(3))
+    per_component = isinstance(conditions[0], tuple)
+    return tuple(
+        _component(velocity, c, conditions[c] if per_component else conditions, limited) for c in range(3)
+    )
 
 
 def advective_step_limit(velocity: tuple[Field, Field, Field]) -> jnp.ndarray:
@@ -738,6 +742,8 @@ def _wide(data, axis: int, condition: BoundaryCondition, grid, *, layers: int, d
     """
     if condition.is_periodic:
         shift = 1 if duplicated else 0
+        if (count := data.shape[axis] - shift) < layers:  # fewer distinct entries than ghosts: one cell
+            return jnp.take(data, np.arange(-layers, data.shape[axis] + layers) % count, axis=axis)
         below = _take(data, axis, slice(-layers - shift, -shift or None))
         above = _take(data, axis, slice(shift, layers + shift))
         return jnp.concatenate((below, data, above), axis=axis)
@@ -866,10 +872,12 @@ def wall_insulated(flux: Field, axis: int | str, condition: BoundaryCondition) -
     untouched, as is a periodic axis, which has no wall at all.
     """
     index = flux.grid.axis_index(axis)
-    if condition.kind != NEUMANN:
+    if condition.is_periodic or NEUMANN not in condition.kinds:
         return flux
-    selection = (slice(None),) * index
-    data = flux.data.at[selection + (0,)].set(0.0).at[selection + (-1,)].set(0.0)
+    selection, data = (slice(None),) * index, flux.data
+    for face, kind in zip((0, -1), condition.kinds, strict=True):
+        if kind == NEUMANN:
+            data = data.at[selection + (face,)].set(0.0)
     return flux.replace_data(data)
 
 

@@ -34,10 +34,12 @@ Q2D runs alike. A steady solve writes them once.
   because the rectilinear file holds the face coordinates;
 - `run_summary.json`, which holds a finite flag and the last and largest value
   of each diagnostic. It does not grow with the run;
-- the solver's log, `run.log`, with the banner, a block per chunk with its
-  progress and the time remaining, and the footer. Beside it, `run.jsonl` holds
-  a JSON line per chunk. The log also goes to stderr, so the command's stdout is
-  the summary alone.
+- the solver's log, `run.log`: the run's description (grid, field and drive),
+  per chunk the values it measured (those of `run.jsonl`, with the largest
+  velocity) and the progress, and the footer, which for a steady solve holds
+  its drive, flux and residual. It prints nothing a run does not compute.
+  Beside it, `run.jsonl` holds a JSON line per chunk. The log also goes to
+  stderr, so the command's stdout is the summary alone.
 
 The snippet above leaves `run.jsonl`, `run.log`, `run.pvd`, `run_summary.json`
 and a record and a frame at steps 10, 20, 30 and 40 in `out/`.

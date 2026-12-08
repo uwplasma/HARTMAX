@@ -52,6 +52,9 @@ jobs:
         run: python -c "import equinox, jax, jaxlib, solvax, sys; print(sys.version, jax.__version__, jaxlib.__version__, solvax.__version__, equinox.__version__)"
       - name: Run the focused tests
         run: |
+          ensemble_test=tests/test_problem.py::test_an_ensemble_over_four_devices_is_the_one_device_ensemble
+          python -m pytest -p no:cacheprovider -n 0 --timeout 600 "$ensemble_test"
           python -m pytest -p no:cacheprovider -m "not slow" -n 3 --timeout 300 --durations=10 \
+            --deselect "$ensemble_test" \
             tests/test_core3d.py tests/test_timeloop.py tests/test_repository.py tests/test_problem.py \
             tests/test_toml.py tests/test_stepper.py tests/test_grid.py

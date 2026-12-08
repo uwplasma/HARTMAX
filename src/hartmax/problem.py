@@ -26,7 +26,7 @@ import numpy as np
 
 from .axial import axial_faces, open_duct
 from .core3d import ChannelProblem
-from .fields import Fringe, Func, Table, Uniform, host, is_traced, primal, pytree
+from .fields import Fringe, Func, Table, Uniform, abstract, host, is_traced, primal, pytree
 from .grid import DIRICHLET, NEUMANN, PERIODIC, BoundaryCondition, Grid, axis
 from .pipe import pipe_grid
 from .q2d import make_q2d_case
@@ -68,13 +68,16 @@ class Wall:
     ``temperature`` or ``heat_flux`` (outward conductive flux, positive cools; a
     number or an array over the two other axes) set the thermal condition; neither
     is adiabatic. Both are static until the thermal kernels take traced data.
+    ``slip`` makes the end a flat free surface, with no tangential stress but the thermocapillary one of
+    ``Thermal.marangoni``; ``grounded`` holds its potential at zero, an electrode.
 
     The numbers of a conducting wall are leaves of the :class:`Problem`: ``conductance``, ``conductivity``
-    and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``,
-    ``jax.jvp`` and ``jax.vmap`` pass through them. A conductance that is the literal ``0.0`` is the
+    and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``
+    and ``jax.jvp`` pass through them; ``jax.vmap`` and ``jax.jit`` only through the Stokes solve of a periodic
+    duct, which takes them as arguments. A conductance that is the literal ``0.0`` is the
     insulating wall: it is structure, not a leaf, and a traced one that is zero has no derivative
     (``ValueError``; use a small positive value). Under ``jax.jit`` the primal is unknown, so declare a
-    traced conducting wall with ``conducting=True``.
+    traced conducting wall with ``conducting=True``. A pipe's wall is the upper end of ``r``.
     """
 
     conductance: float = 0.0
@@ -84,12 +87,19 @@ class Wall:
     conductivity: float | None = None
     thickness: float | None = None
     conducting: bool = False
+    slip: bool = False
+    grounded: bool = False
 
     def __post_init__(self) -> None:
         for name in ("temperature", "heat_flux"):
             object.__setattr__(self, name, _frozen(getattr(self, name)))
         if self.temperature is not None and self.heat_flux is not None:
             raise ValueError("a wall takes a temperature or a heat flux, not both")
+        bare = _zero(self.conductance) and not self.layers and self.conductivity is None
+        if self.grounded and not bare:
+            raise ValueError("a grounded wall takes no sheet conductance or layers")
+        if self.slip and not (bare and not self.conducting):
+            raise ValueError("a free surface has no wall: it takes no sheet conductance or layers")
 
 
 # A wall's numbers are children; everything else, and whether the conductance is one, is structure.
@@ -102,7 +112,14 @@ jax.tree_util.register_pytree_node(
             w.thickness,
             tuple((layer.conductivity, layer.thickness) for layer in w.layers),
         ),
-        (w.temperature, w.heat_flux, w.conducting, tuple((layer.name, layer.cells) for layer in w.layers)),
+        (
+            w.temperature,
+            w.heat_flux,
+            w.conducting,
+            tuple((layer.name, layer.cells) for layer in w.layers),
+            w.slip,
+            w.grounded,
+        ),
     ),
     lambda aux, children: Wall(
         0.0 if children[0] is None else children[0],
@@ -110,6 +127,7 @@ jax.tree_util.register_pytree_node(
         *aux[:2],
         *children[1:3],
         aux[2],
+        *aux[4:],
     ),
 )
 
@@ -151,12 +169,14 @@ Bc = Wall | Sides | Open | str  # one entry of ``Problem.bc``: what each axis is
         "advection",
         "outlet_backflow",
         "hold_flow",
+        "marangoni",
     ),
 )
 @dataclass(frozen=True, eq=False)
 class Thermal:
     """Heat capacity, conductivity, Boussinesq buoyancy and heating, as :class:`hartmax.thermal.ThermalProblem`;
-    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`hartmax.thermal.build_thermal_step`)."""
+    ``hold_flow`` carries the heat by the start's velocity, held (see :func:`hartmax.thermal.build_thermal_step`);
+    ``marangoni`` is the slope of the surface tension in temperature, acting on ``Wall(slip=True)`` ends."""
 
     specific_heat: float
     thermal_conductivity: float
@@ -169,6 +189,7 @@ class Thermal:
     heat_source: float = 0.0
     initial_temperature: float = 0.0
     hold_flow: bool = False
+    marangoni: float = 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -179,9 +200,10 @@ class Problem:
     ``"periodic"``, ``"wall"``, a :class:`Wall`, :class:`Sides` or :class:`Open`.
     ``forcing`` is the body force (a pressure gradient, positive drives the flow)
     and ``flow_rate`` the volumetric flux that sets the drive instead (a periodic
-    Stokes duct) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
-    ``(r, theta, z)``, ``"wall"`` at ``r``, unit material, the field's strength the
-    transverse one. ``thermal`` adds heat transport.
+    Stokes duct, a pipe, or a run in time without heat, which holds it at every step) or the inlet (an :class:`Open` axis); one of them. A polar grid is a pipe: axes
+    ``(r, theta, z)``, ``bc`` its thin wall at ``r = 1`` then ``"periodic"`` twice, unit material; field and
+    forcing are Cartesian with z along the pipe, of which only the transverse field and the axial force act
+    on its developed flow. ``thermal`` adds heat transport.
     """
 
     grid: Grid
@@ -200,6 +222,11 @@ class Problem:
             if missing := sorted(set("xyz") - set(self.bc)):
                 raise ValueError(f"bc needs an entry for each axis, missing {missing}")
             object.__setattr__(self, "bc", tuple(self.bc[name] for name in "xyz"))
+        material = (self.density, self.viscosity, self.conductivity)
+        if not is_traced(material) and not (min(material[:2]) > 0.0 and material[2] >= 0.0):
+            raise ValueError(f"density and viscosity must be positive, conductivity not negative: {material}")
+        if len(self.forcing) != 3:
+            raise ValueError("forcing has three components, (x, y, z)")
 
     def replace(self, **changes) -> Problem:
         return dataclasses.replace(self, **changes)
@@ -307,6 +334,8 @@ def _static(value, wall: Wall | None, carried: bool) -> float:
         return float(value)
     what = (
         "a wall number (declare a conductance with Wall(..., conducting=True) to differentiate it under jit)"
+        if carried
+        else "a wall number, which this solve takes at its value (only a periodic Stokes duct maps one)"
     )
     if wall is not None and not wall.conducting and not primal(value, what) > 0.0:
         raise ValueError(
@@ -349,7 +378,7 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
     """
     if problem.grid.is_polar:
         raise ValueError("a polar grid is a pipe, which has no ChannelProblem")
-    conditions, conductance, layers, opened = [], [], [], None
+    conditions, conductance, layers, slip, electric, opened = [], [], [], [], [], None
     dynamic, fluid = ([0.0] * 3, [None] * 3), float(host(problem.conductivity, "the conductivity"))
     for index in range(3):
         ends = problem.ends(index)
@@ -361,7 +390,15 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
         conditions.append(BoundaryCondition(NEUMANN if wall else PERIODIC))
         conductance.append(0.0)
         layers.append(None)
+        slip.append((False, False) if not wall else (bool(ends[0].slip), bool(ends[1].slip)))
         if wall:
+            ek = tuple(DIRICHLET if w.grounded else NEUMANN for w in ends)
+            electric.append(BoundaryCondition(ek[0], upper_kind=ek[1] if ek[0] != ek[1] else None))
+        else:
+            electric.append(BoundaryCondition(PERIODIC if ends is None else NEUMANN))
+        if wall:
+            if problem.grid.shape[index] < 2:
+                raise ValueError(f"axis {'xyz'[index]} has walls and needs at least two cells")
             thin = [_thin(ends[0], fluid)]
             thin.append(thin[0] if ends[1] is ends[0] else _thin(ends[1], fluid))
             first, second = (_static(c, w, carried) for c, w in zip(thin, ends, strict=True))
@@ -378,7 +415,13 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
                     pair and tuple((jnp if is_traced(pair) else np).asarray(part, float) for part in pair)
                     for pair in pairs
                 )
+    if opened is not None and any(DIRICHLET in c.kinds for c in electric):
+        raise NotImplementedError("an inflow-outflow duct takes no grounded wall")
     field, scale = problem.B.sample(problem.grid)
+    if any(isinstance(entry, Open) for entry in problem.bc) and abstract(scale):
+        raise NotImplementedError(
+            "an open duct's field strength is set up on the host: close over it under vmap or jit"
+        )
     peak = np.max(np.abs(field.components), axis=(1, 2, 3)) if hasattr(field, "components") else np.abs(field)
     # An inflow-outflow duct has no mean current to remove, and u_x B_across would drive one along a periodic axis.
     if isinstance(problem.bc[0], Open) and any(
@@ -404,6 +447,8 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
         wall_conductance=tuple(conductance),
         precision=precision,
         wall_layers=tuple(layers),
+        slip=tuple(slip),
+        electric_conditions=tuple(electric) if any(DIRICHLET in c.kinds for c in electric) else None,
     )
     rate = 1.0
     if opened is not None and opened.profile is None:
@@ -446,7 +491,7 @@ def thermal_kernel(problem: Problem, flow: ChannelProblem) -> ThermalProblem:
         )
     numbers = {
         n: float(host(getattr(thermal, n), n))
-        for n in ("specific_heat", "reference_temperature", "expansion_coefficient")
+        for n in ("specific_heat", "reference_temperature", "expansion_coefficient", "marangoni")
     }
     return ThermalProblem(
         flow,
@@ -496,12 +541,10 @@ def duct(
     """
     ha = float(ha)
     y, z = _cross_section(ha, cells, cells_in_layer)
-    nu = fields.get("density", 1.0) * fields.get("viscosity", 1.0) / fields.get("conductivity", 1.0)
     bc = {"y": Wall(wall_conductance), "z": "wall"} | (walls or {})
-    return Problem(
+    problem = Problem(
         Grid(axis(1, 0.0, 1.0), y, z),
         bc=("periodic", bc["y"], bc["z"]),
-        B=Uniform(0.0, ha * sqrt(nu), 0.0),
         flow_rate=flow_rate,
         **{
             "conductivity": 1.0 if ha else 0.0,
@@ -509,6 +552,10 @@ def duct(
             **fields,
         },
     )
+    if ha and not problem.conductivity > 0.0:
+        raise ValueError("a Hartmann number needs a conducting fluid: give conductivity > 0, or ha = 0")
+    nu = problem.density * problem.viscosity / (problem.conductivity or 1.0)
+    return problem.replace(B=Uniform(0.0, ha * sqrt(nu), 0.0))
 
 
 # Domains (Lx, Ly) / pi in half-widths: Boeck, Krasnov and Zienicke 2007 (JFM 572, 179), Table 1, keyed
@@ -649,7 +696,7 @@ def pipe(
     return Problem(
         pipe_grid(radial, azimuthal, float(ha), cells_in_layer=cells_in_layer),
         bc=(Wall(wall_conductance), "periodic", "periodic"),
-        B=Uniform(strength=float(ha)),
+        B=Uniform(strength=float(ha), direction=(1.0, 0.0, 0.0)),
         forcing=(0.0, 0.0, forcing),
     )
 

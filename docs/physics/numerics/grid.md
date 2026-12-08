@@ -102,6 +102,40 @@ option of the polar factorization). It has no inner Krylov iteration and is symm
   and the conducting pipe reaches second order under joint refinement.
 - Where two conducting walls meet, the corner node joins the sheets in series. A rank-four Woodbury correction per
   mode of the third axis removes the conduction that the Kronecker sum would give the corner edge.
+- A closed box may have thin walls on all six faces. The Kronecker sum of the three walled axes is then the
+  operator everywhere except on the twelve edges, which it lets conduct along themselves at $c_a c_b$, a wire of
+  no area that does not vanish under refinement. That term is not diagonal in any one axis's eigenbasis, which is
+  why the per-mode correction needs one axis without walls. It lives on the $4(N_x+N_y+N_z+6)$ edge nodes only,
+  so one Woodbury gain on them, built once from one fast solve per edge node, removes it exactly: a solve is two
+  fast solves, as with two walled axes. Each corner keeps its link to one edge node, in both directions, and hangs
+  from it as a leaf with no current, so the operator stays symmetric in the measure of the unknowns. A closed box
+  needs two cells or more along each axis.
+- Accuracy. The Woodbury capacitance loses digits between unequal ratios, more than the operator's condition
+  number explains: without help the error was $2.4\times10^{-9}$ at ratios (50, $10^{-3}$, 1) on $32^3$ and
+  $2\times10^{-6}$ at ($10^3$, $10^{-3}$, 1) on $16^3$; a symmetric link-basis capacitance did no better. Unequal
+  ratios therefore take one float64 defect correction by default (one more pair of fast solves), which brings those
+  to $4\times10^{-15}$ and $3\times10^{-11}$; equal ratios take none. Against the wall network assembled link by link
+  the result agrees to $2.2\times10^{-13}$ or better for one ratio from 0.01 to 50 and for ratios (50, $10^{-3}$, 1)
+  and (1, $10^{-6}$, 1). A ratio of $10^6$ makes the operator itself singular to working precision (condition number
+  $2\times10^9$ at ($10^6$, 1, 1) and $2\times10^{15}$ at equal ratios on a $6\times7\times8$ box, growing as $c^2$
+  at equal ratios: $2\times10^{13}$ at $10^5$), so a closed box refuses ratios above $10^5$; a traced ratio is not
+  checked. The solve converges at second order on cells, sheets and edges,
+  closes charge and the ohmic identity to round-off, and tends to the insulating box linearly in $c$ and to
+  equipotential walls as $1/c$. Preconditioned CG on the same operator with the Kronecker sum as preconditioner took
+  19 to 172 iterations for $c$ from 0.01 to 50 on $32^3$.
+- The closed box solves in float64 only: in float32 the capacitance's lost digits leave $8\times10^{-4}$ at $c=1$
+  on $32^3$ (against $10^{-6}$ with two walled axes), and with ratios (50, $10^{-3}$, 1) float32 and
+  `precision="mixed"` were wrong by orders of magnitude, so both are refused.
+- Derivatives in a wall ratio come from the assembled operator, $dx = A^{-1}(db - dA\,x)$, through
+  `jax.lax.custom_linear_solve`: exact at every order, forward and reverse, on one, two or three walled axes (the
+  three modes of a second derivative agree to $1.3\times10^{-12}$). The eigenbases and the edge gain only solve with
+  $A$ and carry no derivative.
+- Setup builds the edge gain from one fast solve per edge node. Measured on one A100 (float64, tanh 2.5,
+  compilation included): 10 s and 3.9 GiB at $96^3$, 8 s and 8.5 GiB at $128^3$, 15 s and 16.8 GiB at
+  $192^3$, 32 s and 16.1 GiB at $256^3$ (a block holds at most $2^{28}$ unknowns, so memory stops growing past
+  $192^3$ and time grows as the number of edge nodes times one solve). On a laptop CPU $64^3$ takes 3 s and
+  1.7 GB, $96^3$ 10 s and 4.7 GB. A ratio under a derivative rebuilds the gain inside the program on every call:
+  `jit(value_and_grad)` in $c$ took 2.2 s per call and 1.1 GB at $64^3$ on a laptop CPU.
 - The half-cell current into a sheet carries no electromotive force, so it exerts no Lorentz force.
   `hartmax.core3d.electric_state` closes the wall faces before it forms the force. Without that, conducting side walls in
   a uniform field left the steady operator asymmetric by 1.1e-3 at Ha 20. Closing the faces moves the flow rate by at

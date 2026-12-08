@@ -8,6 +8,8 @@ reaching it by projection steps checks the step against the steady solve, and
 """
 
 import dataclasses
+import functools
+import json
 
 import jax
 import jax.numpy as jnp
@@ -20,8 +22,10 @@ from hartmax.core3d import (
     RK3,
     ChannelProblem,
     advance,
+    boundary_current_faces,
     duct_problem,
     enforce_face_constraints,
+    face_currents,
     project,
     step,
     velocity_condition,
@@ -1114,6 +1118,269 @@ def test_two_conducting_walls_meet_in_a_charge_conserving_corner():
         assert float(jnp.max(jnp.abs(along_y + along_z))) < 1e-14 * scale
 
 
+# Thin walls on all six faces of a box: the twelve edges join two sheets each, in series, and conduct nothing along.
+
+
+def _box(c, cells=(4, 5, 6), **overrides) -> ChannelProblem:
+    faces = [tanh_faces(n, -0.5, 0.5, 1.5) for n in cells]
+    walls = (c,) * 3 if np.ndim(c) == 0 else tuple(c)
+    settings = dict(conditions=(WALL,) * 3, wall_conductance=walls, conductivity=1.3, forcing=(0.0,) * 3)
+    return _problem(Grid(*faces), **(settings | dict(magnetic_field=(3.0, 1.0, -2.0)) | overrides))
+
+
+def _wall_network(grid: Grid, c: tuple) -> tuple[np.ndarray, dict]:
+    """The charge network link by link: cells, a node per sheet element, one per edge element where two sheets meet."""
+    h, centres = grid.widths, grid.centers
+    pairs = []
+    for axis in range(3):
+        b, d = (other for other in range(3) if other != axis)
+        for p in np.ndindex(*grid.shape):
+            area, q = h[b][p[b]] * h[d][p[d]], p[:axis] + (p[axis] + 1,) + p[axis + 1 :]
+            if q[axis] < grid.shape[axis]:
+                pairs.append((p, q, area / (centres[axis][q[axis]] - centres[axis][p[axis]])))
+            for end in {0, grid.shape[axis] - 1} & {p[axis]}:
+                pairs.append((p, (axis, int(end > 0), p[b], p[d]), area / (0.5 * h[axis][end])))
+        for side, along in np.ndindex(
+            2, 2
+        ):  # the sheet conducts along one tangential axis, over the other's width
+            t, o = (b, d) if along == 0 else (d, b)
+            for i, k in np.ndindex(grid.shape[t], grid.shape[o]):
+                node = {t: i, o: k}
+                here = (axis, side, node[b], node[d])
+                if i + 1 < grid.shape[t]:
+                    node[t] = i + 1
+                    pairs.append(
+                        (
+                            here,
+                            (axis, side, node[b], node[d]),
+                            c[axis] * h[o][k] / (centres[t][i + 1] - centres[t][i]),
+                        )
+                    )
+                for end in {0, grid.shape[t] - 1} & {i}:
+                    edge = ("edge", o, k, *sorted(((axis, side), (t, int(end > 0)))))
+                    pairs.append((here, edge, c[axis] * h[o][k] / (0.5 * h[t][end])))
+    index = {node: n for n, node in enumerate(sorted({x for p in pairs for x in p[:2]}, key=str))}
+    stiffness = np.zeros((len(index),) * 2)
+    for first, second, g in pairs:
+        i, j = index[first], index[second]
+        stiffness[[i, j], [j, i]] += g
+        stiffness[[i, j], [i, j]] -= g
+    return stiffness, index
+
+
+@pytest.mark.parametrize(
+    ("c", "tolerance"),
+    [((0.01,) * 3, 1e-12), ((50.0,) * 3, 1e-12), ((50.0, 1e-3, 1.0), 1e-12), ((1.0, 1e-6, 1.0), 1e-12)],
+)
+def test_thin_walls_on_all_six_faces_solve_the_wall_network_exactly(c, tolerance):
+    """The fast solve against the network assembled link by link and solved densely, cells and sheets alike.
+
+    Measured 3e-14, 2e-13, 1.1e-13 and 1.6e-14. Unequal ratios take one float64 defect correction by default:
+    without it the edge gain's capacitance left 2.4e-9 at a contrast of 5e4."""
+    problem = _box(c)
+    grid, volumes = problem.grid, problem.grid.cell_volumes()
+    source = _mean_free(problem, 5)
+    potential, walls = problem.potential_factorization().solve_with_walls(source)
+    stiffness, index = _wall_network(grid, c)
+    charge = np.zeros(len(index))
+    for p in np.ndindex(*grid.shape):
+        charge[index[p]] = float(source.data[p]) * volumes[p]
+    found = np.linalg.lstsq(stiffness, charge, rcond=None)[0]
+    cells = np.array([found[index[p]] for p in np.ndindex(*grid.shape)]).reshape(grid.shape)
+    gauge = np.sum(volumes * cells) / np.sum(volumes)
+    scale = np.max(np.abs(cells - gauge))
+    np.testing.assert_allclose(potential.data, cells - gauge, atol=tolerance * scale)
+    for axis, side in np.ndindex(3, 2):
+        b, d = (other for other in range(3) if other != axis)
+        sheet = np.asarray(walls[axis].data).take(-side, axis=axis)
+        exact = [
+            [found[index[(axis, side, i, k)]] for k in range(grid.shape[d])] for i in range(grid.shape[b])
+        ]
+        np.testing.assert_allclose(sheet, np.asarray(exact) - gauge, atol=tolerance * scale)
+
+
+@pytest.mark.parametrize("walls", [(False, True, True), (True, True, True)])
+def test_thin_wall_second_derivatives_agree_in_every_mode_with_differences_of_the_gradient(walls):
+    """The implicit solve differentiates at every order: ``d x = A^-1 (d b - dA x)`` again on its own tangent."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.5) for n in (6, 7, 8)])
+    volumes, generator = grid.cell_volumes(), np.random.default_rng(0)
+    source = generator.normal(size=grid.shape)
+    source = Field(jnp.asarray(source - np.sum(volumes * source) / np.sum(volumes)), (CENTER,) * 3, grid)
+    weight = jnp.asarray(generator.normal(size=grid.shape))
+
+    def objective(c):
+        conductance = tuple(c if walled else 0.0 for walled in walls)
+        potential = fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, conductance).solve(source).data
+        return jnp.sum(weight * potential) + 0.3 * jnp.sum(potential**2)
+
+    # Compiled, as a run differentiates: eagerly, each differentiated primitive is a jitted function of its own.
+    gradient = jax.jit(jax.grad(objective))
+    hessians = [jax.jit(jax.grad(jax.grad(objective))), jax.jit(jax.jacfwd(jax.jacfwd(objective)))]
+    hessians.append(jax.jit(jax.jacfwd(jax.grad(objective))))
+    for c in (0.01, 50.0):
+        modes = [hessian(c) for hessian in hessians]
+        difference = (gradient(1.001 * c) - gradient(0.999 * c)) / (0.002 * c)
+        # Measured (2026-12-06): modes within 1.3e-12 of each other on JAX 0.7.2 and 0.12.1, x86-64 Linux and arm64
+        # macOS CPUs (8.9e-13 on an A100), the same on every rerun, so the gate has a margin of 75; the differences
+        # within 2e-6 (their own truncation).
+        np.testing.assert_allclose(modes[1:], modes[0], rtol=1e-10)
+        assert float(modes[0]) == pytest.approx(float(difference), rel=1e-5)
+
+
+def test_a_closed_box_keeps_its_charge_operator_symmetric_and_solves_in_float64_only():
+    """``W A`` symmetric for the measure of the unknowns; float32 and mixed precision refused (conditioning ~ c/h)."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.5) for n in (3, 4, 5)])
+    factorization = fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, (50.0, 1e-3, 1.0))
+    shape = tuple(len(weight) for weight in factorization.weights)
+    size = int(np.prod(shape))
+    columns = np.asarray(jax.vmap(factorization._apply)(jnp.eye(size).reshape(size, *shape))).reshape(
+        size, size
+    )
+    stiffness = factorization._measure().reshape(-1)[:, None] * columns.T
+    # Measured 1.2e-16; with the corner's link one way only it was 100 % of the entry, and mixed precision diverged.
+    assert np.max(np.abs(stiffness - stiffness.T)) < 1e-13 * np.max(np.abs(stiffness))
+    data = jnp.zeros(shape)
+    with pytest.raises(ValueError, match="float64"):
+        factorization._solve_data(data.astype(jnp.float32))
+    with pytest.raises(ValueError, match="float64"):
+        dataclasses.replace(factorization, precision="mixed")._solve_data(data)
+
+
+def test_a_closed_box_refuses_ratios_above_1e5_and_keys_its_defect_correction():
+    """Above 1e5 the box's operator is singular to working precision (condition number 2e13 at 1e5 and 2e15 at 1e6
+    on 6x7x8, as c^2); a traced ratio is the caller's. Unequal ratios take a defect correction, and their own key."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+    from hartmax.steady import shape_key
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.5) for n in (3, 4, 5)])
+    for ratios in ((1e6,) * 3, (1e6, 1.0, 1.0)):
+        with pytest.raises(ValueError, match="up to 1e5"):
+            fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, ratios)
+    volumes, source = grid.cell_volumes(), np.random.default_rng(3).normal(size=grid.shape)
+    source = Field(jnp.asarray(source - np.sum(volumes * source) / np.sum(volumes)), (CENTER,) * 3, grid)
+    solve = lambda c: fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, (c, c, c)).solve(source).data  # noqa: E731
+    np.testing.assert_allclose(
+        jax.jit(solve)(50.0), solve(50.0), rtol=0.0, atol=1e-12 * np.max(np.abs(solve(50.0)))
+    )
+    equal, other, unequal = (_box(c) for c in (1.0, 2.0, (1.0, 2.0, 1.0)))
+    assert [box.potential_factorization().corrections for box in (equal, unequal)] == [0, 1]
+    assert shape_key(equal) == shape_key(other) != shape_key(unequal)
+
+
+@pytest.mark.parametrize("cells", [(2, 2, 2), (2, 3, 5), (3, 2, 4), (5, 4, 3), (3, 5, 2), (7, 3, 3)])
+def test_a_closed_box_annihilates_constants_and_refuses_one_cell_along_an_axis(cells):
+    """Every row of the charge operator sums to zero on small odd meshes, unequal ratios; one cell is refused."""
+    from hartmax.poisson import fast_diagonal_thin_wall_poisson
+
+    grid = Grid(*[tanh_faces(n, -0.5, 0.5, 1.3) for n in cells])
+    factorization = fast_diagonal_thin_wall_poisson(grid, (WALL,) * 3, (0.7, 2.0, 0.3))
+    shape = tuple(len(weight) for weight in factorization.weights)
+    size = int(np.prod(shape))
+    columns = np.asarray(jax.vmap(factorization._apply)(jnp.eye(size).reshape(size, *shape))).reshape(
+        size, size
+    )
+    assert np.max(np.abs(columns.sum(axis=0))) < 1e-14 * np.max(np.abs(columns))
+    for axis in range(3):
+        thin = Grid(*(uniform_faces(1, -0.5, 0.5) if k == axis else grid.faces[k] for k in range(3)))
+        with pytest.raises(ValueError, match="two cells"):
+            fast_diagonal_thin_wall_poisson(thin, (WALL,) * 3, (0.7, 2.0, 0.3))
+
+
+def test_thin_walls_on_all_six_faces_converge_at_second_order_on_cells_sheets_and_edges():
+    """``phi`` a product of cosines, with the sources its sheets and edges need: ``lap_t phi - d_n phi / c`` on a
+    sheet, ``-(d_n1 phi + d_n2 phi) / c`` on an edge (Kirchhoff with no conduction along it)."""
+    wave, phase, c = np.array([2.1, 1.7, 2.6]), np.array([0.3, -0.4, 0.2]), 0.1
+    errors = []
+    for n in (6, 12, 24):
+        problem = _box(c, (n, n, n))
+        nodes = [np.concatenate([f[:1], 0.5 * (f[1:] + f[:-1]), f[-1:]]) for f in problem.grid.faces]
+        mesh = np.meshgrid(*nodes, indexing="ij")
+        exact = np.prod([np.cos(k * x + s) for k, x, s in zip(wave, mesh, phase, strict=True)], axis=0)
+        outward = [np.select([x == x.min(), x == x.max()], [-1.0, 1.0], 0.0) for x in mesh]
+        normal = [
+            o * exact * -k * np.tan(k * x + s) for o, k, x, s in zip(outward, wave, mesh, phase, strict=True)
+        ]
+        walls = sum(o != 0.0 for o in outward)
+        sheet = sum(
+            (o != 0.0) * (-(np.sum(wave**2) - k**2) * exact - g / c) for o, k, g in zip(outward, wave, normal)
+        )
+        data = np.select(
+            [walls == 0, walls == 1, walls == 2], [-np.sum(wave**2) * exact, sheet, -sum(normal) / c]
+        )
+        found = np.asarray(problem.potential_factorization()._solve_data(jnp.asarray(data)))
+        volumes, inner = problem.grid.cell_volumes(), (slice(1, -1),) * 3
+        error = np.abs(found - exact - np.sum(volumes * (found - exact)[inner]) / np.sum(volumes))
+        errors.append([error[inner].max(), error[walls == 1].max(), error[walls == 2].max()])
+    # Measured 1.96, 1.98 and 1.99 over the last two levels (cells, sheets, edges); 2.00 on uniform cells.
+    assert np.all(np.log2(np.divide(errors[1], errors[2])) > 1.9), errors
+
+
+def test_thin_walls_on_all_six_faces_conserve_charge_and_power_and_meet_their_limits():
+    """Charge per cell and into the walls, the ohmic identity with the wall power, both limits, and the derivative."""
+    from hartmax.core3d import _motional, energy_budget, face_currents
+    from hartmax.poisson import fast_diagonal_poisson
+
+    def velocity(problem):  # random, with no flow through the walls
+        keys = jax.random.split(jax.random.PRNGKey(2), 3)
+        faces = [face_gradient(_mean_free(problem, 0), axis, WALL) for axis in range(3)]
+        return tuple(
+            f.replace_data(jax.random.normal(key, f.shape).at[(slice(None),) * a + ([0, -1],)].set(0.0))
+            for a, (key, f) in enumerate(zip(keys, faces))
+        )
+
+    insulating = _box(0.0)
+    u = velocity(insulating)
+    for c in (0.01, 50.0):
+        problem = _box(c)
+        _, currents, _ = face_currents(u, problem)
+        scale = max(float(jnp.max(jnp.abs(j.data))) for j in currents)
+        into = sum(
+            float(
+                jnp.sum(
+                    sign
+                    * j.data.take(end, axis=a)
+                    * jnp.asarray(problem.grid.face_areas(a)).take(end, axis=a)
+                )
+            )
+            for a, j in enumerate(currents)
+            for end, sign in ((0, -1.0), (-1, 1.0))
+        )
+        assert (
+            float(jnp.max(jnp.abs(divergence(currents).data))) < 1e-12 * scale and abs(into) < 1e-14 * scale
+        )
+        budget = energy_budget(u, problem)
+        assert abs(float(budget.ohmic_defect)) < 1e-14 * float(budget.scale) and float(budget.wall) > 0.0
+    # A vanishing ratio is the insulating box, linearly; a large one the box of equipotential walls, as 1/c.
+    potential = face_currents(u, insulating)[0].data
+    faint = [face_currents(u, _box(c))[0].data - potential for c in (1e-4, 1e-5)]
+    # Measured 1.5e-3: the second-order term at c = 1e-4.
+    assert float(jnp.max(jnp.abs(faint[0] - 10.0 * faint[1]))) < 3e-3 * float(jnp.max(jnp.abs(faint[0])))
+    source = divergence(_motional(u, insulating)[3])
+    grounded = (
+        fast_diagonal_poisson(insulating.grid, (BoundaryCondition("dirichlet"),) * 3).solve(source).data / 1.3
+    )
+    grounded = grounded - jnp.sum(jnp.asarray(insulating.grid.cell_volumes()) * grounded) / np.sum(
+        insulating.grid.cell_volumes()
+    )
+    gaps = [float(jnp.max(jnp.abs(face_currents(u, _box(c))[0].data - grounded))) for c in (1e4, 1e5)]
+    assert 9.9 < gaps[0] / gaps[1] < 10.1 and gaps[1] < 1e-5 * float(jnp.max(jnp.abs(grounded)))
+
+    # Reverse mode in the ratio and the field's strength, against central differences.
+    problem = _box(0.2)
+
+    def joule(c, strength):
+        phi, currents, _ = face_currents(u, problem.with_walls((c, c, c)), field_scale=strength)
+        return sum(jnp.sum(j.data**2) for j in currents) + jnp.sum(phi.data * phi.data[::-1])
+
+    slopes, compiled = jax.jit(jax.grad(joule, argnums=(0, 1)))(0.2, 1.0), jax.jit(joule)
+    for slope, shifted in zip(slopes, (lambda e: compiled(0.2 + e, 1.0), lambda e: compiled(0.2, 1.0 + e))):
+        assert float(slope) == pytest.approx(float(shifted(1e-4) - shifted(-1e-4)) / 2e-4, rel=1e-6)
+
+
 def test_the_thin_wall_solve_is_not_slower_than_the_krylov_route():
     """Warm and compiled at Ha 100 on 48^2, against GMRES on the first-order closure it replaced.
 
@@ -1631,6 +1898,58 @@ def test_benard_convection_sets_in_at_the_critical_rayleigh_number():
     )
 
 
+@pytest.mark.parametrize(("walls", "name", "header"), [((), "box_100_8", "Ha 100, c_w 0: phi-PICT 3.241"),
+                                                       (("1",), "box_100_cw1_8", "Ha 100, c_w 1: phi-PICT 1.537")])  # fmt: skip
+def test_the_magnetoconvection_box_script_runs_on_8_cells(tmp_path, monkeypatch, capsys, walls, name, header):
+    """``validation/magnetoconvection_box.py`` (plan H5.5) through its command line: the 8^3 cube at Ha 100 for
+    one chunk (a wall limit of 0 s stops it there), insulating and with thin walls of ratio 1 on all six faces, a
+    finite record, and the table over that record (whose mean from ``t = 50`` is empty this early)."""
+    from validation import magnetoconvection_box as box
+
+    monkeypatch.setattr("sys.argv", ["box", "8", "100", str(tmp_path), "0.4", "0", *walls])
+    box.main()
+    path = tmp_path / f"{name}_cfl0.4.json"
+    record = json.loads(path.read_text())
+    assert record["steps"] > 0 and record["nonfinite_steps"] == 0 and record["time"] > 0.0
+    assert record["conductance"] == float(*walls or ("0",))
+    assert all(np.isfinite(value) for value in record["nusselt"].values())
+    nusselt, last = record["nusselt"], record["history"][-1]
+    # Convection raises Nu above the conductive value of 1. A half-turn about x reflects y and z together. Reversing the
+    # temperature deviation then preserves buoyancy and the conductive start, so the two wall fluxes agree.
+    # The flow stays under the free-fall speed, within the step's CFL and divergence-free to round-off.
+    assert nusselt["hot"] >= 1.0 and abs(nusselt["hot"] - nusselt["cold"]) < 1e-6 * nusselt["hot"]
+    assert 0.0 < last["speed"] < 1.0 and last["cfl"] <= 0.5 and last["mass"] < 1e-8
+    assert np.isfinite(box.observed(record, start=0.0)).all()
+    with pytest.warns(RuntimeWarning):
+        box.table([str(path)])
+    assert header in capsys.readouterr().out
+
+
+def test_the_magnetoconvection_box_script_aborts_when_every_step_of_a_block_is_rejected(
+    tmp_path, monkeypatch
+):
+    """A step that always ends non-finite is not taken, so the state and its time hold; the script stops with
+    an error naming that instead of waiting for a time that never comes."""
+    from validation import magnetoconvection_box as box
+
+    build = box.build_thermal_step
+
+    def poisoned(*args, **kwargs):
+        step = build(*args, **kwargs)
+
+        def nan_step(state, heat, **options):
+            new, diag = step(state, heat, **options)
+            return jax.tree.map(lambda a: a * jnp.nan, new), diag
+
+        nan_step.problem = step.problem
+        return nan_step
+
+    monkeypatch.setattr(box, "build_thermal_step", poisoned)
+    with pytest.raises(RuntimeError, match="no step of the last block was finite"):
+        box.run(8, 100.0, tmp_path, wall_limit=1.0e4)
+    assert not list(tmp_path.iterdir())
+
+
 def _roll_growth(field: str | None, chandrasekhar: float, damping: str, dt: float = 5e-3) -> float:
     """Growth rate of the critical roll, Pr 0.02 and Ra 2e4 (``kappa = h = 1``, ``Delta T = 1``), by power iteration.
 
@@ -1708,6 +2027,196 @@ def test_a_roll_along_the_field_grows_as_without_it_when_the_lorentz_force_is_ex
     small = ChannelProblem(grid, layer, magnetic_field=(0.0, 2.0, 0.0), dt=0.1, magnetic_damping="explicit")
     with pytest.raises(ValueError, match="under 2"):  # a step passed to the run is held to the same bound
         advance(small, 1, dt=0.6)
+
+
+def test_explicit_damping_is_bounded_for_an_oblique_field_by_the_whole_damping_tensor():
+    """``sigma (B^2 I - B B^T) / rho`` of B = (1, 1, 1) has the eigenvalue 3, the diagonal only 2."""
+    grid = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(2, 0.0, 1.0), uniform_faces(4, -1.0, 1.0))
+    layer = (PERIODIC_X, PERIODIC_X, WALL)
+    oblique = dict(magnetic_field=(1.0, 1.0, 1.0), magnetic_damping="explicit")
+    assert ChannelProblem(grid, layer, dt=0.6, **oblique).damping_bound == pytest.approx(3.0)
+    with pytest.raises(ValueError, match="got 2.4"):  # 0.8 * max(diagonal) = 1.6 had passed
+        ChannelProblem(grid, layer, dt=0.8, **oblique)
+
+
+def _spot_pool(cells, current, shape="spot", faces=None):
+    """A box grounded below with a current through its top, and the field of that current."""
+    from hartmax.core3d import ImposedField, self_field
+    from hartmax.grid import DIRICHLET
+
+    grid = Grid(*(faces or (uniform_faces(cells, -1.0, 1.0),) * 2 + (uniform_faces(cells // 2, 0.0, 1.0),)))
+    x, y = np.meshgrid(grid.centers[0], grid.centers[1], indexing="ij")
+    density = np.ones_like(x) if shape == "uniform" else np.exp(-6.0 * ((x - 0.3) ** 2 + y**2))
+    ground = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+    numbers = dict(viscosity=1.0, conductivity=1.0, dt=0.005, electric_conditions=(WALL, WALL, ground))
+    drive = boundary_current_faces(grid, "z", upper=-current * jnp.asarray(density))
+    field = self_field(ChannelProblem(grid, (WALL,) * 3, **numbers), drive, 1.0)
+    imposed = ImposedField(grid, tuple(np.asarray(b.data) for b in field))
+    return ChannelProblem(grid, (WALL,) * 3, magnetic_field=imposed, **numbers), drive, field
+
+
+def test_the_self_field_of_a_uniform_current_is_that_of_a_bar_and_obeys_amperes_law():
+    """A uniform current through a box and its straight leads is an infinite bar of rectangular section, whose
+    field is in closed form: this checks the leads, the prisms cancelling. A current bent from the top to a
+    side wall checks the prisms against Biot-Savart by quadrature, and Ampère's law checks them in the limit:
+    around any current the circulation of the field is the current enclosed."""
+    from hartmax.core3d import self_field
+    from hartmax.grid import DIRICHLET
+
+    def corner(x, y):  # the antiderivative of x / (x^2 + y^2) in both
+        return 0.5 * y * np.log(x**2 + y**2) + np.abs(x) * np.arctan2(y, np.abs(x))
+
+    def bar(kernel, x, y):  # the double difference over the bar's four corners, half widths 1 and 0.5
+        return sum(a * b * kernel(x - a, y - 0.5 * b) for a in (1, -1) for b in (1, -1)) / (2.0 * np.pi)
+
+    faces = (
+        np.array([-1.0, -0.7, -0.2, 0.1, 0.6, 1.0]),
+        np.array([-0.5, -0.3, 0.0, 0.2, 0.5]),
+        uniform_faces(3, 0, 1),
+    )
+    problem, drive, field = _spot_pool(None, 1.0, "uniform", faces)
+    x, y = np.meshgrid(*problem.grid.centers[:2], indexing="ij")
+    exact = bar(lambda u, v: corner(v, u), x, y), -bar(corner, x, y), 0.0 * x  # the current runs down
+    for found, expected in zip(field, exact, strict=True):
+        assert np.max(np.abs(np.asarray(found.data) - expected[:, :, None])) < 1e-13
+    on = np.stack(np.meshgrid(faces[0], faces[1][1:-1], faces[2], indexing="ij"), -1).reshape(-1, 3)
+    found = np.asarray(self_field(problem, drive, 1.0, points=jnp.asarray(on)))  # on faces, edges and walls
+    exact = bar(lambda u, v: corner(v, u), *on[:, :2].T), -bar(corner, *on[:, :2].T), 0.0 * on[:, 0]
+    assert np.max(np.abs(found - np.stack(exact, -1))) < 1e-13
+    for turn in (1, 2):  # the same bar through a side wall, along x and then along y: its field turns with it
+        grid, axis, ground = Grid(*faces[-turn:], *faces[:-turn]), turn - 1, [WALL] * 3
+        ground[axis] = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+        side = ChannelProblem(grid, (WALL,) * 3, electric_conditions=tuple(ground))
+        upper = -jnp.ones(tuple(n for i, n in enumerate(grid.shape) if i != axis))
+        turned = self_field(side, boundary_current_faces(grid, "xyz"[axis], upper=upper), 1.0)
+        for k, component in enumerate(turned):
+            expected = np.transpose(
+                np.asarray(field[(k - turn) % 3].data), [(i - turn) % 3 for i in range(3)]
+            )
+            assert np.max(np.abs(np.asarray(component.data) - expected)) < 1e-13
+
+    # Biot-Savart over the same prisms and leads, two integrals in closed form and the third by quadrature.
+    from scipy.integrate import quad
+
+    grid = Grid(*faces[:2], np.array([0.0, 0.3, 0.55, 1.0]))
+    top, side = np.zeros((5, 4)), np.zeros((4, 3))
+    top[1:3, 1:3], side[1:3, :2] = -1.0, 0.4 / 0.275  # in through 0.4 of the top, out through 0.275 of x = 1
+    bent = ChannelProblem(grid, (WALL,) * 3)
+    with pytest.raises(ValueError, match="zero sum"):  # refused, not NaN
+        self_field(bent, boundary_current_faces(grid, "z", upper=jnp.asarray(top)), 1.0)
+    drive = boundary_current_faces(grid, "x", upper=jnp.asarray(side))[:1]
+    drive += boundary_current_faces(grid, "z", upper=jnp.asarray(top))[1:]
+    currents = jax.jit(functools.partial(face_currents, problem=bent))(
+        zero_velocity(bent), boundary_current=drive
+    )
+    points = np.array(
+        [[0.05, 0.1, 0.4], [0.1, -0.1, 0.55], [-0.2, 0.2, 0.3], [1.0, 0.1, 0.2], [0.3, -0.9, 1.4]]
+    )
+
+    def along(t, s):  # the integral of 1 / R along a prism's axis, less the log 2L of a lead's infinite end
+        return np.arcsinh(t / s) if np.isfinite(t) else -np.sign(t) * np.log(s)
+
+    def biot_savart(p):  # inside, on a face, on an edge, on the wall the current leaves by, outside
+        field = np.zeros(3)
+        for a, current in enumerate(np.asarray(j.data) for j in currents[1]):
+            ends = np.concatenate([[-np.inf], grid.centers[a], [np.inf]]) - p[a]
+            for index in np.argwhere(current != 0.0):
+                for b, c, sign in (((a + 1) % 3, (a + 2) % 3, 1.0), ((a + 2) % 3, (a + 1) % 3, -1.0)):
+                    edges = grid.faces[b][index[b] : index[b] + 2]
+                    lo, hi = grid.faces[c][index[c] : index[c] + 2]
+
+                    def across(w):  # the y / r^3 of the prism, integrated across b and along a
+                        s = np.hypot(p[b] - edges, p[c] - w)
+                        return np.diff(along(ends[index[a] + 1], s) - along(ends[index[a]], s))[0]
+
+                    kinks = [p[c]] if lo < p[c] < hi else None
+                    value = quad(across, lo, hi, points=kinks, epsabs=1e-14, epsrel=1e-13, limit=200)[0]
+                    field[c] += sign * current[tuple(index)] * value / (4.0 * np.pi)
+        return field
+
+    found = np.asarray(self_field(bent, drive, 1.0, points=jnp.asarray(points)))
+    assert np.max(np.abs(found - np.array([biot_savart(p) for p in points]))) < 1e-13
+
+    def corner_field(c):  # one component at the wall, for a current scaled by c
+        scaled = tuple(d.replace_data(c * d.data) for d in drive)
+        return self_field(bent, scaled, 1.0, jnp.asarray(points))[3, 2]
+
+    assert abs(jax.grad(corner_field)(2.0) - found[3, 2]) < 1e-15  # reverse mode, through the compiled sum
+    with pytest.raises(ValueError, match="no periodic axis"):
+        self_field(ChannelProblem(problem.grid, (PERIODIC_X, WALL, WALL)), drive, 1.0)
+
+    # A spot off the axis: on the plane of a layer of faces, the current through a loop is the faces' own.
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    errors = []
+    for cells in (8, 16):
+        problem, drive, _ = _spot_pool(cells, 1.0)
+        grid = problem.grid
+        currents = jax.jit(functools.partial(face_currents, problem=problem))  # compiled once, not op by op
+        down = np.asarray(currents(zero_velocity(problem), boundary_current=drive)[1][2].data)
+        points, lengths, enclosed = [], [], []
+        for west, east, south, north in ((-0.55, 0.47, -0.22, 0.31), (-3.0, 3.0, -3.0, 3.0)):
+            edges = (
+                (west, east, south, 0),
+                (south, north, east, 1),
+                (east, west, north, 0),
+                (north, south, west, 1),
+            )
+            for start, stop, fixed, along in edges:
+                kinks = np.concatenate([grid.faces[along], grid.centers[along], [start, stop]])
+                knots = np.unique(kinks[(kinks >= min(start, stop)) & (kinks <= max(start, stop))])
+                edge = np.zeros((knots.size - 1, 6, 3)) + (0.0, 0.0, 0.5)
+                edge[:, :, along] = (
+                    0.5 * (knots[1:] + knots[:-1])[:, None] + 0.5 * np.diff(knots)[:, None] * nodes
+                )
+                edge[:, :, 1 - along] = fixed
+                step_along = np.zeros_like(edge)
+                step_along[:, :, along] = 0.5 * np.diff(knots)[:, None] * weights * np.sign(stop - start)
+                points.append(edge.reshape(-1, 3))
+                lengths.append(step_along.reshape(-1, 3))
+            overlap = [
+                np.clip(np.minimum(f[1:], hi) - np.maximum(f[:-1], lo), 0.0, None)
+                for f, lo, hi in zip(grid.faces[:2], (west, south), (east, north), strict=True)
+            ]
+            enclosed.append(
+                np.sum(down[:, :, grid.shape[2] // 2] * overlap[0][:, None] * overlap[1][None, :])
+            )
+        values = np.asarray(self_field(problem, drive, 1.0, points=jnp.asarray(np.concatenate(points))))
+        work, sizes = np.sum(values * np.concatenate(lengths), axis=1), [sum(len(e) for e in points[:4])]
+        for circulation, current in zip(
+            (work[: sizes[0]].sum(), work[sizes[0] :].sum()), enclosed, strict=True
+        ):
+            errors.append(abs(circulation / current - 1.0))
+    assert errors[1] < 1e-4 and errors[3] < 1e-4  # around the whole box: 7e-6, 2e-6, as with 4 or 12 nodes
+    assert errors[2] < 4e-3 and errors[0] > 3.5 * errors[2]  # second order
+
+
+def test_a_uniform_current_pinches_without_flow_and_a_spot_drives_a_jet_as_the_current_squared():
+    """``J x B`` of a bar's own field is a gradient, which the pressure takes; a current that spreads from a
+    spot drives the electro-vortex jet away from it, and slow flow is linear in the force, ``I^2``."""
+
+    def settle(problem, drive, steps=200):
+        factorization, viscous = problem.factorization(), problem.viscous_factorizations()
+
+        def advance_one(carry, _):
+            velocity, pressure, _ = step(
+                carry[0], problem, factorization, viscous, pressure=carry[1], boundary_current=lambda t: drive
+            )
+            return (velocity, pressure), None
+
+        rest = zero_velocity(problem)
+        start = Field(jnp.zeros(problem.grid.shape), (CENTER,) * 3, problem.grid)
+        return jax.jit(lambda: jax.lax.scan(advance_one, (rest, start), None, length=steps)[0][0])()
+
+    def peak(velocity):
+        return max(float(jnp.max(jnp.abs(u.data))) for u in velocity)
+
+    problem, drive, field = _spot_pool(16, 1.0, "uniform")
+    force = float(jnp.max(jnp.abs(field[1].data)))  # the force density, for a unit current density
+    assert peak(settle(problem, drive)) < 1e-5 * force  # 2.7e-6, and 4.8 times less on twice the cells
+    jets = [settle(*_spot_pool(16, current)[:2]) for current in (1.0, 2.0)]
+    assert peak(jets[1]) == pytest.approx(4.0 * peak(jets[0]), rel=1e-4)
+    under = np.asarray(jets[0][2].data)[10, 8, 1:-1]  # the column under the spot, at x = 0.3
+    assert under.min() < -0.5 * peak(jets[0]) and under.max() <= 0.0  # downwards, away from the electrode
 
 
 # The coupled thermal step's accuracy (plan step 5.1f).
@@ -1820,3 +2329,190 @@ def test_the_summed_lorentz_force_is_the_boundary_term_and_the_current_is_diverg
     assert (np.max(np.abs(summed)) > 1e-3 * scale) == periodic
     charge = float(jnp.max(jnp.abs(divergence(currents).data)))
     assert charge <= 1e-12 * max(float(jnp.max(jnp.abs(c.data))) for c in currents)
+
+
+def test_free_slip_and_grounded_walls_meet_their_exact_profiles():
+    """A free surface halves a Poiseuille flow; grounded Hartmann walls short the current, so ``E = 0`` in the fluid."""
+    from hartmax.fields import Uniform
+    from hartmax.grid import DIRICHLET
+    from hartmax.problem import Problem, Sides, Wall
+
+    layer = Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), uniform_faces(32, -1.0, 1.0))
+    z = layer.centers[2]
+    free = Problem(
+        layer, bc=("periodic", "periodic", Sides(Wall(), Wall(slip=True))), forcing=(1.0, 0.0, 0.0)
+    )
+    profile = np.asarray(hartmax.solve(free).velocity[0].data[0, 0])
+    assert np.max(np.abs(profile - 0.5 * (3.0 + 2.0 * z - z**2))) < 1e-3
+    # nu u'' - Ha^2 u + 1 = 0 between walls at phi = 0: the damping is the whole sigma B^2 u, with no return field.
+    shorted = Problem(
+        layer,
+        bc=("periodic", "periodic", Wall(grounded=True)),
+        B=Uniform(0.0, 0.0, 4.0),
+        forcing=(1.0, 0.0, 0.0),
+    )
+    profile = np.asarray(hartmax.solve(shorted).velocity[0].data[0, 0])
+    exact = (1.0 - np.cosh(4.0 * z) / np.cosh(4.0)) / 16.0
+    assert np.max(np.abs(profile - exact)) < 8e-3 * exact.max()  # 6.8e-3, at the wall cell: (Ha dz)^2 / 12
+    with pytest.raises(ValueError, match="free-slip"):
+        ChannelProblem(layer, (PERIODIC_X,) * 3, slip=((True, False), (False, False), (False, False)))
+    for wall in (dict(conductance=0.1), dict(conductivity=1.0, thickness=0.1), dict(conducting=True)):
+        with pytest.raises(ValueError, match="free surface has no wall"):
+            Wall(slip=True, **wall)
+    with pytest.raises(ValueError, match="free surface has no wall"):
+        ChannelProblem(
+            layer,
+            (WALL,) * 3,
+            wall_conductance=(0.0, 0.0, 0.1),
+            slip=((False, False),) * 2 + ((False, True),),
+        )
+    with pytest.raises(ValueError, match="electric_conditions"):
+        ChannelProblem(
+            layer,
+            (WALL,) * 3,
+            wall_conductance=(0.1, 0.0, 0.0),
+            electric_conditions=(BoundaryCondition(DIRICHLET),) * 3,
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("field", "grounded"), [((0.0, 0.0, 3.0), False), ((2.0, 3.0, 0.0), True)])
+def test_a_free_surface_is_the_midplane_of_a_duct_of_twice_the_depth(field, grounded):
+    """By symmetry the midplane of a duct carries no shear. Under a field normal to it the potential is even,
+    so no current crosses it; under a field along it the potential is odd, so it is at zero: a grounded end."""
+    from hartmax.fields import Uniform
+    from hartmax.problem import Problem, Sides, Wall
+    from hartmax.solver import Solver
+
+    x, y = uniform_faces(2, 0.0, 1.0), uniform_faces(8, -1.0, 1.0)
+    numbers = dict(viscosity=0.3, conductivity=1.0, B=Uniform(*field), forcing=(1.0, 0.0, 0.0))
+    run = Solver(method="rk3", dt=0.01, steps=20, magnetic_damping="explicit")
+    surface = Sides(Wall(), Wall(slip=True, grounded=grounded))
+    half = Problem(Grid(x, y, uniform_faces(8, 0.0, 1.0)), bc=("periodic", Wall(), surface), **numbers)
+    whole = Problem(Grid(x, y, uniform_faces(16, 0.0, 2.0)), bc=("periodic", Wall(), Wall()), **numbers)
+    lower = np.asarray(hartmax.solve(whole, run).velocity[0].data)[:, :, :8]
+    assert np.max(np.abs(np.asarray(hartmax.solve(half, run).velocity[0].data) - lower)) < 1e-12 * lower.max()
+
+
+def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
+    """A current driven through the boundary: exact where uniform, refused with nowhere to close, and the Lorentz
+    work plus the Joule heat is the electrical power fed in through the driven faces."""
+    from hartmax.core3d import (
+        _injected,
+        _lorentz_from_currents,
+        _motional,
+        boundary_current_faces,
+        component_conditions,
+        electric_state,
+        energy_budget,
+        face_currents,
+        face_lorentz_force,
+        step,
+    )
+    from hartmax.grid import DIRICHLET
+    from hartmax.ops import face_average_adjoint, face_inner_product
+
+    box = Grid(uniform_faces(4, 0.0, 1.0), uniform_faces(4, 0.0, 1.0), uniform_faces(8, 0.0, 1.0))
+    top_slip = ((False, False), (False, False), (False, True))
+    bottom = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+
+    # Uniform J_z = -2.5 into a grounded bottom, in B_y = 3: J is exact and the force is J x B = 7.5 along x.
+    layer = ChannelProblem(
+        box,
+        (PERIODIC_X, PERIODIC_X, WALL),
+        conductivity=2.0,
+        magnetic_field=(0.0, 3.0, 0.0),
+        dt=0.01,
+        magnetic_damping="explicit",
+        slip=top_slip,
+        electric_conditions=(PERIODIC_X, PERIODIC_X, bottom),
+    )
+    rest, driven = zero_velocity(layer), boundary_current_faces(box, "z", upper=-2.5)
+    _, currents, _ = face_currents(rest, layer, boundary_current=driven)
+    _, force = electric_state(rest, layer, boundary_current=driven)
+    assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    assert float(jnp.max(jnp.abs(divergence(currents).data))) < 1e-13
+    assert float(jnp.max(jnp.abs(force[0].data - 7.5))) < 1e-13
+    moved, _, _ = step(
+        rest,
+        layer,
+        viscous=layer.viscous_factorizations(),
+        magnetic_field=lambda t: tuple(
+            Field(jnp.full(box.shape, b), (CENTER,) * 3, box) for b in (0.0, 3.0 - 0.1 * t, 0.0)
+        ),
+        boundary_current=lambda t: boundary_current_faces(box, "z", upper=-2.5 * (1.0 + 0.1 * t)),
+    )
+    assert float(jnp.max(jnp.abs(divergence(moved).data))) < 1e-13 and float(jnp.mean(moved[0].data)) > 0.0
+
+    # Without a grounded end the current leaves as it enters, or it is refused: by NaN under a trace.
+    closed = ChannelProblem(box, (WALL,) * 3, conductivity=2.0, magnetic_field=(0.0, 3.0, 0.0), dt=0.01)
+    through = boundary_current_faces(box, "z", lower=-2.5, upper=-2.5)
+    _, currents, _ = face_currents(zero_velocity(closed), closed, boundary_current=through)
+    assert float(jnp.max(jnp.abs(currents[2].data + 2.5))) < 1e-13
+    x, y = box.centers[0][:, None], box.centers[1][None, :]
+    spot = jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2))
+    balanced = boundary_current_faces(box, "z", lower=jnp.mean(spot) * jnp.ones_like(spot), upper=spot)
+    _injected(
+        tuple(f.replace_data(f.data.astype(jnp.float32)) for f in balanced), closed
+    )  # float32 round-off
+    with pytest.raises(ValueError, match="insulating ends only"):  # a grounded face takes none
+        face_currents(rest, layer, boundary_current=through)
+    with pytest.raises(ValueError, match="grounded end or a zero sum"):
+        face_currents(zero_velocity(closed), closed, boundary_current=driven)
+    traced = jax.jit(
+        lambda j: (
+            face_currents(
+                zero_velocity(closed), closed, boundary_current=boundary_current_faces(box, "z", upper=j)
+            )[1][2].data
+        )
+    )
+    assert bool(jnp.all(jnp.isnan(traced(-2.5))))
+    inert = dataclasses.replace(closed, conductivity=0.0)
+    with pytest.raises(ValueError, match="needs a conducting fluid"):
+        face_currents(zero_velocity(inert), inert, boundary_current=through)
+    face_currents(
+        zero_velocity(inert), inert, boundary_current=boundary_current_faces(box, "z")
+    )  # none is fine
+    thin = dataclasses.replace(closed, wall_conductance=(0.1, 0.0, 0.0))
+    with pytest.raises(ValueError, match="not conducting walls"):
+        face_currents(zero_velocity(thin), thin, boundary_current=through)
+
+    # u . (J x B) + J^2 / sigma = -sum J_n phi_s A over the driven faces, phi_s the surface potential of Ohm's law.
+    pool = ChannelProblem(
+        box,
+        (WALL,) * 3,
+        conductivity=2.0,
+        magnetic_field=(0.4, 3.0, -1.0),
+        dt=0.01,
+        magnetic_damping="explicit",
+        slip=top_slip,
+        electric_conditions=(BoundaryCondition(DIRICHLET), WALL, bottom),
+    )
+    random = np.random.default_rng(0)
+    velocity = []
+    for axis, component in enumerate(zero_velocity(pool)):
+        data = random.normal(size=component.shape)
+        data[(slice(None),) * axis + ([0, -1],)] = 0.0
+        velocity.append(component.replace_data(jnp.asarray(data)))
+    spot = boundary_current_faces(box, "z", upper=-2.5 * jnp.exp(-3.0 * ((x - 0.4) ** 2 + (y - 0.6) ** 2)))
+    potential, currents, field = face_currents(velocity, pool, boundary_current=spot)
+    body = face_lorentz_force(_lorentz_from_currents(currents, field, pool), pool)
+    work = sum(
+        float(face_inner_product(u, f, axis, component_conditions(pool, axis)[axis]))
+        for axis, (u, f) in enumerate(zip(velocity, body, strict=True))
+    )
+    heat = sum(
+        face_average_adjoint(j.replace_data(j.data**2), axis, WALL).data for axis, j in enumerate(currents)
+    )
+    joule = float(jnp.sum(heat * box.cell_volumes())) / 2.0
+    normal, emf = currents[2].data[:, :, -1], _motional(velocity, pool)[2][2].data[:, :, -1]
+    surface = potential.data[:, :, -1] + 0.5 * box.widths[2][-1] * (emf - normal / 2.0)
+    fed = -float(jnp.sum(normal * surface * box.face_areas(2)[:, :, -1]))
+    assert fed > 0.1 and abs(work + joule - fed) < 1e-12 * joule
+    # The ledger counts the same: the electrodes' power is its wall term, with the current driven or not.
+    for drive, power in ((spot, -fed), (None, 0.0)):
+        budget = energy_budget(velocity, pool, boundary_current=drive)
+        assert (
+            abs(float(budget.wall) - power) < 1e-12 * joule
+            and abs(float(budget.ohmic_defect)) < 1e-12 * joule
+        )

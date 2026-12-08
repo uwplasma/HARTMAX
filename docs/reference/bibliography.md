@@ -27,6 +27,69 @@ Core references used by the implemented models and validation contracts include:
   Fluid Mechanics* 21, 1965, 577–590,
   [doi:10.1017/S0022112065000344](https://doi.org/10.1017/S0022112065000344) —
   the duct with thin conducting Hartmann walls, the series behind the Hunt anchors.
+- R. V. Birikh, “Thermocapillary convection in a horizontal layer of liquid,”
+  *Journal of Applied Mechanics and Technical Physics* 7(3), 1966, 43–44,
+  [doi:10.1007/BF00914697](https://doi.org/10.1007/BF00914697) — the return flow
+  under a surface temperature gradient, the anchor of the free-surface test. Its
+  form under a field normal to the surface is solved in the test itself from
+  `u'' - Ha^2 u = dp/dx`.
+- H. Ben Hadid and B. Roux, “Thermocapillary convection in long horizontal
+  layers of low-Prandtl-number melts subject to a horizontal temperature
+  gradient,” *Journal of Fluid Mechanics* 221, 1990, 77–103,
+  [doi:10.1017/S0022112090003494](https://doi.org/10.1017/S0022112090003494) —
+  when a slot's core reaches that profile.
+- J. Priede and G. Gerbeth, “Hydrothermal wave instability of
+  thermocapillary-driven convection in a transverse magnetic field,” *Journal
+  of Fluid Mechanics* 404, 2000, 211–250,
+  [doi:10.1017/S0022112099007144](https://doi.org/10.1017/S0022112099007144) —
+  the braked return flow as a jet in the Hartmann layer at the surface.
+- L. Bammou, K. El Omari, S. Blancher, Y. Le Guer, B. Benhamou, and T. Mediouni,
+  “A numerical study of the longitudinal thermoconvective rolls in a mixed
+  convection flow in a horizontal channel with a free surface,”
+  [arXiv:1206.1398](https://arxiv.org/abs/1206.1398), 2012, Table 1, which
+  tabulates H. C. Kuhlmann and S. Albensoeder, *Physical Review E* 77, 2008,
+  036303 (surface speed -304.27, Nusselt number 4.363 on 211 x 211 points),
+  J. Xu and A. Zebib, *Journal of Fluid Mechanics* 364, 1998, 187–209 (-305,
+  4.36), and B. M. Carpenter and G. M. Homsy, *Physics of Fluids A* 2, 1990,
+  137–149 (-296, 4.33 and 4.36) — the Nusselt number and surface speed of the
+  thermocapillary square cavity at Prandtl number 1 and Reynolds number 1e4,
+  which the free surface is compared with.
+- A. Zebib, G. M. Homsy, and E. Meiburg, “High Marangoni number convection in a
+  square cavity,” *Physics of Fluids* 28, 1985, 3467–3476,
+  [doi:10.1063/1.865300](https://doi.org/10.1063/1.865300) — the flat surface
+  as the limit of small capillary number.
+- J. A. Shercliff, “Fluid motions due to an electric current source,” *Journal
+  of Fluid Mechanics* 40, 1970, 241–250,
+  [doi:10.1017/S0022112070000150](https://doi.org/10.1017/S0022112070000150),
+  and V. Bojarevičs, J. A. Freibergs, E. I. Shilova, and E. V. Shcherbinin,
+  *Electrically Induced Vortical Flows*, Kluwer, 1989,
+  [doi:10.1007/978-94-009-1163-5](https://doi.org/10.1007/978-94-009-1163-5) —
+  the flow a current drives through its own field, the field
+  `core3d.self_field` returns.
+- J. R. Clem, “Field and current distributions and ac losses in superconducting
+  strips,” [arXiv:0909.1351](https://arxiv.org/abs/0909.1351), 2009, Appendix B —
+  the field of a uniform current in a bar of rectangular section, which the
+  self-field of a uniform current reproduces.
+- N. Weber, V. Galindo, F. Stefani, T. Weier, and T. Wondrak, “Numerical
+  simulation of the Tayler instability in liquid metals,” *New Journal of
+  Physics* 15, 2013, 043034,
+  [doi:10.1088/1367-2630/15/4/043034](https://doi.org/10.1088/1367-2630/15/4/043034) —
+  a Biot-Savart solver for a cuboid of liquid metal; the instability needs the
+  induced field, which is left out here.
+- W. Herreman, C. Nore, P. Ziebell Ramos, L. Cappanera, J.-L. Guermond, and
+  N. Weber, “Numerical simulation of electrovortex flows in cylindrical fluid
+  layers and liquid metal batteries,” *Physical Review Fluids* 4, 2019, 113702,
+  [doi:10.1103/PhysRevFluids.4.113702](https://doi.org/10.1103/PhysRevFluids.4.113702) —
+  the self-field scale and the surface elevation under a current.
+- R. J. LeVeque, *Finite Volume Methods for Hyperbolic Problems*, Cambridge
+  University Press, 2002,
+  [doi:10.1017/CBO9780511791253](https://doi.org/10.1017/CBO9780511791253) —
+  the modified equation of first-order upwind, the diffusivity the scalar test
+  measures.
+- J.-L. Thiffeault, “Using multiscale norms to quantify mixing and transport,”
+  *Nonlinearity* 25, 2012, R1–R44,
+  [doi:10.1088/0951-7715/25/2/R1](https://doi.org/10.1088/0951-7715/25/2/R1) —
+  variance and the norms that stay meaningful without diffusion.
 - M.-J. Ni, R. Munipalli, N. B. Morley, P. Huang, and M. A. Abdou, “A current
   density conservative scheme for incompressible MHD flows at a low magnetic
   Reynolds number. Part I: On a rectangular collocated grid system,” *Journal of
