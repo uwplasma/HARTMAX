@@ -16,6 +16,9 @@ permissions:
 env:
   MPLBACKEND: Agg
   XLA_PYTHON_CLIENT_PREALLOCATE: "false"
+  OMP_NUM_THREADS: ${{ vars.CI_THREADS || '3' }}
+  OPENBLAS_NUM_THREADS: ${{ vars.CI_THREADS || '3' }}
+  MKL_NUM_THREADS: ${{ vars.CI_THREADS || '3' }}
 
 jobs:
   channel:
