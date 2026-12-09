@@ -12,7 +12,7 @@ python -m pip install hartmax
 hartmax --help
 ```
 
-`hartmax --help` lists the commands `run`, `benchmark` and `validate`. HARTMAX does
+`hartmax --help` shows how to run a deck or upgrade an older one. HARTMAX does
 not support JAX 0.6.2, the last release for Python 3.10, because its CUDA build
 crashes when a thermal step's compiled loop runs a second time at production
 sizes. SOLVAX's dependency equinox excludes JAX 0.7.0 and 0.7.1. JAX 0.11 and later
@@ -37,8 +37,13 @@ python -c "import jax; print(jax.devices())"
 ```
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
-installed, and otherwise the CPU with XLA's own threads. The quasi-2D solve also runs over several
-devices; see {ref}`Several devices and nodes <several-devices-and-nodes>`. The 3-D duct solves run on one device.
+installed, and otherwise the CPU with XLA's own threads. Periodic Q2D supports
+opt-in sharding on one node. Wall-bounded 3-D solves run on one device.
+The CLI reports the selected and visible JAX devices on stderr and writes its JSON summary to stdout.
+
+For a small case started in a fresh process, CPU execution can finish sooner because it avoids CUDA startup.
+Use `JAX_PLATFORMS=cpu hartmax examples/q2d_turbulence_demo.toml` to select it. Logical CPU devices can
+share the same host cores and memory.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |
@@ -47,8 +52,8 @@ devices; see {ref}`Several devices and nodes <several-devices-and-nodes>`. The 3
 
 ## Python and TOML pairs
 
-Every script in `examples/` has a deck that the `hartmax` command runs, for example `python examples/hunt_example.py`
-and `hartmax examples/hunt_example.toml`. The script sets its inputs in capitals at the top and runs straight through.
+Run `python examples/hunt_example.py` or `hartmax examples/hunt_example.toml`.
+Scripts list their inputs at the top. The crucible pool uses Python callbacks.
 `hartmann_example.py` pairs with `hartmann_case.toml` and `heated_duct_example.py` with `heated_duct.toml`; the other
 decks share their script's stem. Tests check that the deck builds the problem of its script for the Hartmann, Hunt,
 problem, fringe-duct and heated-duct pairs. The other decks are one run of the script's case: `q2d_turbulence_demo.toml`
@@ -90,7 +95,8 @@ precedence.
 (several-devices-and-nodes)=
 ## Several devices and nodes
 
-The quasi-2D solve prints the transform it takes and the devices it uses, and shards vorticity along `x`.
+Periodic Q2D slab sharding is supported on one node as a per-device memory option.
+The solve prints its FFT route and device count.
 Set `HARTMAX_DEVICES=N` to use the first `N` devices, or `all` to use every device.
 On one process, leaving the setting unset preserves the input placement, which defaults to one device.
 The number of rows `nx` must be a multiple of `N`.
@@ -105,7 +111,7 @@ The staggered 3-D core runs on one device.
 
 - Several CPU devices: `XLA_FLAGS=--xla_force_host_platform_device_count=4 HARTMAX_DEVICES=4 python case.py`.
 - Several GPUs on one node: `HARTMAX_DEVICES=all python case.py`.
-- Several nodes: call `hartmax.configure(distributed=True)` before the first array is made, then
+- Several nodes (experimental): call `hartmax.configure(distributed=True)` before the first array is made, then
   `srun --ntasks-per-node=4 --gpus-per-node=4 --gpu-bind=none python case.py` with `HARTMAX_DEVICES=all`. It starts
   `jax.distributed` from the Slurm environment, and every process runs the same script. Under `jax.distributed` the
   default is `all`, and the device count must include every process's devices.

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from importlib import import_module
 
 __all__ = [
@@ -74,6 +75,24 @@ def configure(dtype: str | None = None, gpu_gemm: bool = False, distributed: boo
             os.environ.get("XLA_FLAGS", "") + " --xla_gpu_enable_triton_gemm=false"
         ).strip()
         logging.getLogger("hartmax").info("XLA_FLAGS gained --xla_gpu_enable_triton_gemm=false")
+
+
+def _report_placement(case, route, selected, *, q2d=False):
+    import jax
+
+    if selected:
+        platform = selected[0].platform
+        visible = len(jax.devices(platform))
+        devices = ", ".join(map(str, selected))
+        placement = f"on {len(selected)} of {visible} {platform} devices [{devices}]"
+    else:
+        placement = "with placement unknown while tracing"
+    overrides = "JAX_PLATFORMS=cpu" + (", HARTMAX_DEVICES=N|all" if q2d else "")
+    print(
+        f"hartmax {case}: {route} {placement}, {jax.process_count()} process(es) | overrides: {overrides}",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def _pin_matmul_precision() -> str:

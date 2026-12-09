@@ -2,14 +2,14 @@
 # Run cases in parallel
 
 A parameter study runs in parallel as an ensemble: many independent cases, each on one device, as one compiled
-program. A single run stays on one device. This page shows the options and what each measured.
+program. A single 3-D run stays on one device. This page shows the options and what each measured.
 
 | How | When | Measured on A100-40GB cards (Stokes-limit channel, 64³, float64) |
 |---|---|---|
 | `hartmax.ensemble(run, members, devices=1)` | one device; small members fill it better together | the reference |
 | `hartmax.ensemble(run, members)` | the devices of one node; the default | 0.98 on four cards (16 members) |
 | one process per node, each with its share | several nodes | 0.90 on 16 cards (64 members); 4 per card 0.99 |
-| `hartmax.solve(problem, solver)` | one large run, on one device | 512³ float64 and 768³ float32 fit 40 GB |
+| `hartmax.solve(problem, solver)` | one large 3-D run, on one device | 512³ float64 and 768³ float32 fit 40 GB |
 
 Two limits hold throughout. The time to the answer carries a start-up per process, 8 s from `srun` to the first
 step with a warm compilation cache and 12.5 s cold: 64 members of 1000 steps reach 0.69, 0.67 and 0.48 of one card's
@@ -138,15 +138,16 @@ compute efficiency needs about 55 s of compute per card on four cards and 70 s o
 
 ## A single run
 
-A run is not split over devices. Its arrays fit one card up to 512³ in float64 (the channel's Euler step, 3.9 s per
+A 3-D run stays on one device. Its arrays fit one card up to 512³ in float64 (the channel's Euler step, 3.9 s per
 step and 21 GB) and 768³ in float32 (3.0 s per step and 34 GB) on a 40 GB A100; RK3 reaches 512³ in float64 and 640³
 in float32. Above 128³ the cost per cell grows as the number of cells to the power 1.2, because the fast-diagonal
 transforms are dense along each axis.
 
-Placing one run's arrays over several cards with a `NamedSharding` along one axis gives the same answer but runs slower
+Placing a 3-D run's arrays over several cards with a `NamedSharding` along one axis gives the same answer but runs slower
 per card: efficiency 0.18–0.36 at 128³ and 256³ on two and four cards, the best a 1.15× speed-up at 256³ on four.
-The quasi-two-dimensional run gives the same bits sharded and is slower than one card in every case (0.10–0.28). The
-transforms along the sharded axis gather the whole array every step.
+
+Periodic Q2D supports opt-in slab sharding on one node. Cross-node runs are experimental.
+See {ref}`Several devices and nodes <several-devices-and-nodes>`.
 
 ## Measurements
 

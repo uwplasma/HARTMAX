@@ -1344,7 +1344,7 @@ from hartmax.fields import Uniform
 from hartmax.grid import Grid, axis
 hartmax.enable_x64()
 with jax.default_device("cpu"):
-    assert _programs._store_device() == jax.local_devices(backend="cpu")[0]
+    assert _programs._default_device() == jax.local_devices(backend="cpu")[0]
 # Two Stokes steps from rest give a field-dependent update without compiling transport for every device layout.
 grid = Grid(axis(4, 0.0, 2.0), axis(4, 0.0, 2.0), axis(4, -1.0, 1.0))
 def run(b):

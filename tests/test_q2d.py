@@ -497,7 +497,7 @@ def test_q2d_announces_the_route_taken_not_the_device_count():
     code = """
 import jax, numpy as np
 from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
-from hartmax.q2d import Q2DProblem, _x_slab_mesh, solve_q2d
+from hartmax.q2d import Q2DProblem, _x_slab_mesh, solve_q2d, spread
 
 assert len(jax.devices()) == 3
 field = np.sin(np.arange(96, dtype=np.float32)).reshape(12, 8)
@@ -505,6 +505,13 @@ along_y = NamedSharding(Mesh(np.array(jax.devices()[:2]), ("y",)), P(None, "y"))
 placed = jax.device_put(field, along_y)
 assert _x_slab_mesh(placed) is None
 solve_q2d(Q2DProblem(placed, steps=1))
+
+def unplaced_trace(state):
+    return spread(Q2DProblem(state, steps=1)).initial_vorticity
+
+second = jax.device_put(field, jax.devices()[1])
+result = jax.jit(unplaced_trace, in_shardings=second.sharding)(second)
+assert result.devices() == {jax.devices()[1]}
 """
     done = subprocess.run(
         [sys.executable, "-c", code],
@@ -516,11 +523,14 @@ solve_q2d(Q2DProblem(placed, steps=1))
             "JAX_PLATFORMS": "cpu",
             "XLA_FLAGS": "--xla_force_host_platform_device_count=3",
             "JAX_NUM_CPU_DEVICES": "3",
+            "JAX_DEFAULT_DEVICE": "cpu",
         },
     )
     assert done.returncode == 0, done.stderr
     assert "hartmax q2d 12x8: partitioned FFT on 2 of 3 cpu devices" in done.stderr
     assert "x-slab" not in done.stderr
+    (traced,) = [line for line in done.stderr.splitlines() if "placement unknown while tracing" in line]
+    assert "JAX FFT" in traced and "[" not in traced
 
 
 @pytest.mark.physics

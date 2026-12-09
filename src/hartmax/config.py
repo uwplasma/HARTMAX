@@ -426,7 +426,10 @@ def run(path: str | Path, *overrides: str) -> dict[str, object]:
 
     A rejected run returns its summary too (``accepted`` false); a run without an ``[output]`` raises.
     """
-    case = load(path, *overrides)
+    return _run_case(load(path, *overrides))
+
+
+def _run_case(case: Case) -> dict[str, object]:
     try:
         solution = solve(case)
     except NumericalFailure as error:

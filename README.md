@@ -94,14 +94,15 @@ with the
   at once, so `chunk=k` bounds the memory to `k` members at a time: 16 members of a 48³ float64 channel peaked at
   2.4 GB on one CPU, 1.5 GB with `chunk=4` and 0.8 GB with `chunk=1`, for 1.2× and 1.8× the time.
 - **The devices of one node, the default:** one process. On four A100-40GB cards a 16-member sweep of a Stokes-limit
-  channel at 64³ in float64 runs at 0.98 of four times one card's speed.
+  channel at 64³ in float64 reaches 98% of ideal scaling.
 - **Several nodes:** one process per node, each running its share of the members on its own cards, launched by
-  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`; 64 members of that channel run at 0.90 on 16 cards.
-- **One large run** stays on one device: 512³ in float64 and 768³ in float32 fit a 40 GB card. Sharding one run's
-  arrays over four cards ran at 0.18–0.36 efficiency, so HARTMAX does not split a run.
+  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`; 64 members of that channel reach 90% of ideal scaling on 16 cards.
+- **Wall-bounded 3-D:** one run stays on one device. A 40 GB card fits 512³ in float64 or 768³ in float32.
+- **Periodic Q2D:** opt-in slab sharding reduces memory per device on one node. Cross-node runs are experimental.
+  See the [timings by device count](https://hartmax.readthedocs.io/en/latest/getting_started/install.html#several-devices-and-nodes).
 
-Each process starts in about 8 s with a warm compilation cache and 12.5 s cold (A100, 64³), so the time to the
-answer for 64 members of 1000 steps reaches 0.69, 0.67 and 0.48 of one card's speed on 1, 2 and 4 nodes. On a cluster
+With startup included (8 s warm or 12.5 s cold on A100 at 64³), 64 ensemble members of 1000 steps each reach
+69%, 67% and 48% of ideal scaling on 1, 2 and 4 nodes. On a cluster
 set `HARTMAX_COMPILATION_CACHE` to one directory on scratch shared by every job; a short warm-up job of the same
 shape (members per device and steps) fills it. Members too small to fill a card (32³, or few per card) and float32
 scale at 0.6–0.8.
@@ -127,8 +128,6 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
 Each script except `crucible_pool_example.py` has a deck that `hartmax` runs, with the same stem (`hunt_example.toml` for `hunt_example.py`); `hartmann_example.py` uses `hartmann_case.toml` and `heated_duct_example.py` uses `heated_duct.toml`. Where a deck is one run of its script, its first comment says so.
-The Q2D solve can distribute its vorticity field and Fourier transforms across devices or Slurm nodes. See
-[Several devices and nodes](https://hartmax.readthedocs.io/en/latest/getting_started/install.html#several-devices-and-nodes).
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and
 `python scripts/make_showcase_figures.py` regenerates the figures.

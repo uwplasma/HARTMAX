@@ -573,9 +573,15 @@ def test_the_command_line_upgrades_and_runs_a_file(tmp_path, capsys):
     assert main(["upgrade", str(old)]) == 0
     assert capsys.readouterr().out == upgrade(old)
     path = _write(tmp_path, _BASE + "[solver]\ntol = 1e-7\n")
-    assert main([str(path), "solver.tol=1e-8"]) == 0
-    summary = json.loads(capsys.readouterr().out)
-    expected = hartmax.solve(duct(20, 24), Solver(tol=1e-8))
+    with jax.default_device("cpu"):
+        assert main([str(path), "solver.tol=1e-8"]) == 0
+        expected = hartmax.solve(duct(20, 24), Solver(tol=1e-8))
+    output = capsys.readouterr()
+    summary = json.loads(output.out)
+    (device,) = expected.pressure.data.devices()
+    (placement,) = output.err.splitlines()
+    assert f"1 of {len(jax.devices(device.platform))} {device.platform} devices [{device}]" in placement
+    assert "JAX_PLATFORMS=cpu" in placement
     assert summary["pressure_gradient"] == 1.0 and summary["flow_rate"] == float(expected.flow_rate)
     assert summary["residual"] == float(expected.residual)
     with pytest.raises(ValueError, match="needs a \\[problem\\] table"):

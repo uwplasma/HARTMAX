@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from math import isfinite
@@ -19,7 +18,7 @@ from solvax import (
     solve_periodic_poisson_spectral,
 )
 
-from . import _pin_matmul_precision
+from . import _pin_matmul_precision, _report_placement
 
 __all__ = ["Q2DDiagnostics", "Q2DProblem", "Q2DResult", "evolve_q2d", "make_q2d_case", "solve_q2d"]
 
@@ -412,8 +411,9 @@ def evolve_q2d(
 
 
 @cache
-def _announce(shape, route, count, devices, processes, platform):
-    print(f"hartmax q2d {shape[0]}x{shape[1]}: {route} on {count} of {devices} {platform} devices, {processes} process(es); HARTMAX_DEVICES=N or all uses more", file=sys.stderr)  # fmt: skip
+def _announce(shape, route, selected):
+    devices = tuple(sorted(selected, key=lambda device: device.id))
+    _report_placement(f"q2d {shape[0]}x{shape[1]}", route, devices, q2d=True)
 
 
 def _route(initial, count):
@@ -449,9 +449,9 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
         raise ValueError("under jax.distributed every process's devices are used: set HARTMAX_DEVICES=all")
     existing = getattr(problem.initial_vorticity, "sharding", None)
     if count == 1 and requested is None:
-        placed_count = 1 if existing is None else len(existing.device_set)
-        route = _route(problem.initial_vorticity, placed_count)
-        _announce(shape, route, placed_count, len(devices), jax.process_count(), devices[0].platform)
+        selected = frozenset() if existing is None else frozenset(existing.device_set)
+        route = _route(problem.initial_vorticity, len(selected)) if selected else "JAX FFT"
+        _announce(shape, route, selected)
         return problem
     sharding = (
         existing
@@ -472,7 +472,7 @@ def spread(problem: Q2DProblem) -> Q2DProblem:
         return jax.make_array_from_callback(host.shape, sharding, lambda index: host[index])
 
     initial = place(problem.initial_vorticity)
-    _announce(shape, _route(initial, count), count, len(devices), jax.process_count(), devices[0].platform)
+    _announce(shape, _route(initial, count), frozenset(sharding.device_set))
     forcing = place(problem.forcing)
     spectrum = None if problem.spectrum is None else place(jnp.asarray(problem.spectrum))
     if initial is problem.initial_vorticity and forcing is problem.forcing and spectrum is problem.spectrum:

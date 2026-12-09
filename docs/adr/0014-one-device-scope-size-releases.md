@@ -16,18 +16,20 @@ Basis:
 - Open pull requests #364 and #366 (free surface), #370 (newest-JAX lane), #371
   (layer refinement) and #372 (non-finite RK3 stage on GPUs).
 
-**DR1. A run is a one-device job; ensembles are the parallel path (G5).**
-Spatial domain decomposition of one run (G5b, the slab or pencil decomposition
-of step 2.4b) is dropped. Measured:
+**DR1. One device per wall-bounded 3-D run; ensembles for throughput (G5).**
+Spatial decomposition of wall-bounded 3-D runs is outside production scope.
+Periodic Q2D has a supported, opt-in x-slab FFT on one node for lower per-device
+memory. Cross-node periodic Q2D is experimental.
 
 - A 512³ float64 run uses 24 GiB with `euler`. The per-cell estimate for `rk3` is about 36 GiB,
   or 90 % of a 40 GiB card. Both fit on one card, so no float64 run of the plan needs a second card.
   With `euler`, 768³ in float32 takes 97 % of a 40 GiB card. The largest run on a 16 or 24 GiB
   card is smaller. See `docs/getting_started/problem.md` (Sizing a run) for memory per cell.
-- One run sharded along an axis reaches an efficiency of 0.18 to 0.36; the
-  only speed-up is 1.15× at 256³ on four cards. The sharded Q2D run is slower
-  than one card in every case (efficiency 0.10 to 0.28), with bitwise identical
-  answers.
+- One wall-bounded 3-D run sharded along an axis reaches an efficiency of 0.18 to 0.36; the
+  only speed-up is 1.15× at 256³ on four cards. For periodic Q2D at 16,384²,
+  four A100-80GB GPUs on one node give 2.26× warm speedup and reduce peak
+  allocator use from 35.13 to 10.07 GiB per GPU. The eight-GPU two-node case
+  changes both device count and topology. See {ref}`several-devices-and-nodes`.
 - The fast-diagonalisation solves need all-to-all transposes, and the cost per
   cell grows as (cells)^1.2 above 128³.
 
@@ -89,8 +91,8 @@ break from either side shows on the pull request that causes it.
 
 Consequences:
 
-- Step 2.4b and the G5b half of G5 are closed as dropped; their rows stay,
-  with notes. Multi-device code in `src/` serves ensembles only.
+- The periodic Q2D exception is the only supported single-run spatial
+  decomposition. G5b and step 2.4b remain closed for wall-bounded 3-D.
 - The size rule of H.10.8 is unchanged: each budget equals its measured value
   and a raise is a loan with its repayment step.
 - A test that is exact on one platform only now fails on the pull request

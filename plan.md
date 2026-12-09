@@ -651,6 +651,7 @@ Phase 1 close-out (audit on `1b29d8c`, 2026-09-23): `plan.md` at `7f8b8dddaf46b7
 | 2.4a' (2026-12-05) | G5a by `hartmax.ensemble` over SOLVAX `chunk_map` on a one-axis mesh of the process's devices, the field strength an argument of the run in time (`advance(field_scale=)`) so a Hartmann sweep is one program. Exit met on four A100-40GB cards instead of two A4000s: 0.98 for a 64³ float64 Ha sweep, fields to 6.4e-15 of the serial runs | done | #380 |
 | 2.4b | G5b slab decomposition, only where a run exceeds one card (D23: ≥ 512³). Exit: 1-GPU and 2-GPU fields agree to 1e-12; efficiency at 128³, 256³ | deferred past 2.0 (D13, #342) | |
 | 2.4b note | Dropped 2026-12-05 (ADR 0014 DR1): a run is a one-device job. 512³ float64 and 768³ float32 fit one A100-40GB; one run sharded along an axis reaches 0.18–0.36 (1.15× at 256³ on four cards, the only speed-up), sharded Q2D 0.10–0.28, bitwise identical; the fast-diagonalisation transposes are all-to-all and the cost per cell grows as cells^1.2 above 128³ | dropped | |
+| 2.4b scope | Periodic Q2D supports opt-in x-slab FFTs on one node. Cross-node Q2D is experimental. | ADR 0014 DR1 | |
 | 2.4a′ note | 2026-12-05 (ADR 0014 DR1): ensembles are the supported parallel path. On A100-40GB nodes (JAX 0.12.1): one process sharding a batch, 1.04 on two cards and 0.97 on four; independent processes on 1/2/4 nodes (16 cards), 0.98–1.00 counting compute, 0.31–0.35 wall-clock (9–11 s per process of tracing, host factorisation and compilation); weak scaling flat within 8 %. The exit above names two A4000s; the closing PR states its hardware | to be closed by the `feat/parallel-ensembles` pull request | |
 | 2.5 | Compile hygiene, partly through 2b.1. Exit: cold 2-D steady solve ≤ 5 s, zero retraces across a Ha sweep | partly | see 2b.1 |
 
@@ -1461,6 +1462,8 @@ The loan ledger (ADR 0012 DC6), with every open loan, its size and its repayment
 | H4.4 follow-up | +5 | #318 | not named in #318 | repaid with H4.4, #329 |
 | H4.5 | +71 | #323 | H4.7, which deletes every marked name with its module | repaid, #329 |
 | Explicit Lorentz force (`magnetic_damping`) | +47 | #337 | H4.6; #329 merged before it | open |
+| Periodic Q2D slab FFT and routing | +179 package and maintained-core lines | #396 | H4.6 separable-solver migration. Credit 179 measured net removals beyond the other H4.6 repayments. Recheck both source caps with the architecture audit and run the Poisson, Helmholtz and Q2D tests at the dependency floor. | open |
+| CLI device placement report | +28 package and maintained-core lines; +16 test lines | #396 | H4.6 separable-solver migration. Credit 28 net source removals after prior claims. Recheck both source caps with the floor tests. | open |
 
 HC1–HC3 (#324–#326, −602 lines: −19, −54, −529) repaid open loans oldest first; H4.7 (#329, −3,144 lines) repaid the rest of the Program H loans (H4.1 to H4.5, 2,018 lines) and the package stands 1,126 lines below them. Each PR sets the audit
 targets it moves to the measured values; a fall is a repayment and a rise is a
