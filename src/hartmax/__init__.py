@@ -46,18 +46,26 @@ def enable_x64() -> None:
     _pin_matmul_precision()
 
 
-def configure(dtype: str | None = None, gpu_gemm: bool = False) -> None:
+def configure(dtype: str | None = None, gpu_gemm: bool = False, distributed: bool = False) -> None:
     """Set the process-wide choices that importing the package leaves alone, each announced once on ``hartmax``.
 
     ``dtype="float64"`` enables float64 and pins the matmul precision (:func:`enable_x64`); ``"float32"``
     keeps JAX as it is. ``gpu_gemm=True`` adds ``--xla_gpu_enable_triton_gemm=false`` to ``XLA_FLAGS`` (cuBLAS
     instead of Triton GEMMs shortens the GPU compile of a steady solve at a small warm cost); XLA reads the flag when the GPU backend starts, so call it before the first array is
-    made, and a flag the user already set is kept. :func:`hartmax.solve` calls ``configure(dtype=solver.dtype)``.
+    made, and a flag the user already set is kept. ``distributed=True`` starts ``jax.distributed`` from the
+    scheduler's environment (Slurm, MPI, Kubernetes), so one process per GPU under ``srun`` sees every device; call it
+    before any array is made. :func:`hartmax.solve` calls ``configure(dtype=solver.dtype)``.
     """
     from jax import config
 
     if dtype not in (None, "float32", "float64"):
         raise ValueError("dtype is 'float32' or 'float64'")
+    if distributed:
+        import jax
+
+        if not jax.distributed.is_initialized():
+            jax.distributed.initialize()
+        print(f"hartmax distributed: process {jax.process_index()} of {jax.process_count()}, {jax.device_count()} devices", flush=True)  # fmt: skip
     if dtype == "float64" and not config.jax_enable_x64:
         enable_x64()
         logging.getLogger("hartmax").info("float64 enabled")

@@ -126,6 +126,10 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/crucible_pool_example.py` | pool stirred by an arc on its free surface, and the mixing's gradient |
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
+Each script except `crucible_pool_example.py` has a deck that `hartmax` runs, with the same stem (`hunt_example.toml` for `hunt_example.py`); `hartmann_example.py` uses `hartmann_case.toml` and `heated_duct_example.py` uses `heated_duct.toml`. Where a deck is one run of its script, its first comment says so.
+The Q2D solve can distribute its vorticity field and Fourier transforms across devices or Slurm nodes. See
+[Several devices and nodes](https://hartmax.readthedocs.io/en/latest/getting_started/install.html#several-devices-and-nodes).
+
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and
 `python scripts/make_showcase_figures.py` regenerates the figures.
 

@@ -78,7 +78,7 @@ python examples/hartmann_example.py
 ## From a TOML file
 
 The command line reads the same objects from a TOML file, in which a table is a
-constructor call. `examples/hartmann_case.toml` is the same duct on 32 cells:
+constructor call. `examples/hartmann_case.toml` is the same duct on 24 cells:
 
 ```toml
 schema_version = 3
@@ -88,7 +88,7 @@ units = "nondimensional"
 [problem]
 preset = "duct"
 ha = 20.0
-cells = 32
+cells = 24
 
 [output]
 dir = "../artifacts/examples/toml_hartmann"
@@ -103,7 +103,7 @@ hartmax examples/hartmann_case.toml
 The command writes the files of its `[output]` table, which are a restart
 record, a ParaView file, the summary and the log. It then prints the summary and
 exits nonzero if the solve did not converge. In the summary, `"flow_rate"` reads
-0.154647 and `"residual"` is about 5e-09.
+0.156144 and `"residual"` is about 5e-09.
 
 Override any key of the file with `table.key=value`, for example a stronger
 field:

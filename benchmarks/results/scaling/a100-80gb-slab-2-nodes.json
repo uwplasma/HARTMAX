@@ -1,0 +1,81 @@
+{
+ "machine": "A100 80 GB, two nodes",
+ "platform": "gpu",
+ "device_kind": "NVIDIA A100-SXM4-80GB",
+ "devices": 8,
+ "processes": 8,
+ "jax": "0.12.1",
+ "x64": true,
+ "steps": 10,
+ "fft": "slab",
+ "strong": [
+  {
+   "devices": 8,
+   "shape": [
+    16384,
+    16384
+   ],
+   "cold_s": 43.10160001600161,
+   "warm_s": 31.957037461921573,
+   "warm_samples": [
+    31.957037461921573,
+    30.971655342029408,
+    32.77051362604834
+   ],
+   "allocator_peak_bytes_since_start": [
+    5790969344,
+    5790969344,
+    5790969344,
+    5790969344,
+    5790969344,
+    5790969344,
+    5790969344,
+    5790969344
+   ]
+  }
+ ],
+ "weak": [
+  {
+   "devices": 8,
+   "shape": [
+    65536,
+    16384
+   ],
+   "cold_s": 123.88995115505531,
+   "warm_s": 127.17444347706623,
+   "warm_samples": [
+    119.10874068713747,
+    127.17444347706623,
+    130.5580829891842
+   ],
+   "allocator_peak_bytes_since_start": [
+    21624691456,
+    21624691456,
+    21624691456,
+    21624691456,
+    21624691456,
+    21624691456,
+    21624691456,
+    21624691456
+   ]
+  }
+ ],
+ "single_device_compile_memory": {
+  "workload": "Unsharded Q2D Integrator",
+  "shape": [
+   65536,
+   16384
+  ],
+  "steps": 10,
+  "dtype": "float64",
+  "jax": "0.12.1",
+  "cuda_pjrt": "0.12.1",
+  "device_kind": "NVIDIA A100-SXM4-80GB",
+  "device_memory_bytes": 85899345920,
+  "argument_bytes": 39195902048,
+  "output_bytes": 8590983272,
+  "temporary_bytes": 68726959016,
+  "alias_bytes": 0,
+  "total_bytes": 116513844336
+ }
+}

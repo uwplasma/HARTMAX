@@ -18,7 +18,7 @@ hartmax.configure(dtype="float64")
 problem = hartmax.duct(HARTMANN_NUMBER, CELLS, wall_conductance=WALL_CONDUCTANCE, flow_rate=FLOW_RATE)
 
 # Run: one certified conjugate-gradient solve on the staggered core.
-print(f"Solving the duct at Ha = {HARTMANN_NUMBER:g} on {CELLS} x {CELLS} cells...", flush=True)
+print(f"Solving the duct at Ha = {HARTMANN_NUMBER:g} on {CELLS} x {CELLS} cells...")
 solution = hartmax.solve(problem)
 print(f"flow rate         = {float(solution.flow_rate):.6f}")
 print(f"pressure gradient = {float(solution.pressure_gradient):.6f}")

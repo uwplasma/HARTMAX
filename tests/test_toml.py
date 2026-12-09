@@ -270,6 +270,7 @@ _REFUSED = (
     ),
     ("[problem.grid]\nx = [0, 1]\ny = [1, 0]\nz = [0, 1]\n", "strictly increasing"),
     ("[problem.grid]\nx = [0, 'a']\ny = [0, 1]\nz = [0, 1]\n", "problem.grid.x must be an array"),
+    ("solver = 1\n" + _BASE, "solver must be a table"),
     (_BASE + "[solver]\nsteps = 1.5\n", "solver.steps must be an integer"),
     (_BASE + "[solver]\ncheckpoint = 1\n", "solver.checkpoint must be a boolean"),
     (_BASE + "[solver]\nmethod = 3\n", "solver.method must be a string"),

@@ -2,11 +2,17 @@
 # Linear and nonlinear solvers
 
 ```{image} ../../_static/device_scaling.webp
-:alt: Time per step against size for the 3-D core and Q2D, on a CPU and a GPU
+:alt: Single-device time per step for the 3-D core and Q2D, plus Q2D fixed-grid time, fixed-slab time and weak efficiency by device count
 :align: center
 ```
 
-*Time per step against problem size for the 3-D core and Q2D, on a CPU and one GPU, in both precisions, with the G4 targets drawn.*
+*Top panels show single-device time per step and GPU speedup for the 3-D core and Q2D.
+Bottom panels time the slab-FFT Q2D solve. The strong grid is 4,096² on CPU and 16,384² on A100.
+The weak grid adds 2,048 × 4,096 cells per CPU device or 8,192 × 16,384 per GPU.
+Open markers include compilation. Filled markers show the warm median. Weak efficiency divides the
+one-device warm time by the warm time at each count for the same hardware model and local grid.
+The eight-GPU run spans two nodes. The cold time of the one-node A100 weak run at two devices repeats the grid of its
+strong run and is not a clean cold measurement; see the note in `benchmarks/results/scaling/a100-80gb-slab-1-node.json`.*
 
 HARTMAX inverts its operators with direct fast-diagonal solves where the grid allows, and with preconditioned Krylov
 methods elsewhere. The operators come from [the staggered grid](grid.md). SOLVAX supplies the generic algorithms.

@@ -303,8 +303,17 @@ def test_ci_scope_and_superseded_work_policy(tmp_path, changed, full, targeted, 
 def test_shipped_example_toml_files_parse():
     root = Path(__file__).resolve().parents[1]
 
-    for relative in ("examples/hartmann_case.toml", "examples/heated_duct.toml"):
-        assert load(root / relative).name
+    examples = root / "examples"
+    decks = {path.stem for path in examples.glob("*.toml")} - {"catalog"}
+    # The crucible pool moves its arc in time and drives a boundary current by functions, which a deck cannot hold.
+    scripts = {path.stem for path in examples.glob("*.py")} - {"crucible_pool_example"}
+    # Every other script has a deck of the same stem that the CLI loads, except the hartmann and heated_duct decks.
+    assert {
+        s.replace("hartmann_example", "hartmann_case").replace("heated_duct_example", "heated_duct")
+        for s in scripts
+    } == decks
+    for stem in decks:
+        assert load(examples / f"{stem}.toml").name
 
 
 def test_tutorials_map_to_executable_examples_or_numerical_tests():
@@ -526,6 +535,7 @@ def test_curated_examples_use_submodules_and_linear_scripts_are_editable() -> No
         linear_limits = {
             "crucible_pool_example.py": 140,
             "fringe_duct_example.py": 160,
+            "heated_duct_example.py": 60,
             "hartmann_example.py": 160,
             "hunt_example.py": 160,
             "li_aln_wall_stack_example.py": 260,
@@ -546,7 +556,7 @@ def test_curated_examples_declare_user_facing_contracts(tmp_path: Path) -> None:
     inventory = build_inventory()["inventory"]
     curated = inventory["curated_examples"]
     assert {item["path"] for item in curated} == set(inventory["examples"])
-    assert len(curated) == 11
+    assert len(curated) == 19
     for item in curated:
         assert item["command"]
         assert item["outputs"]
@@ -582,7 +592,7 @@ assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or mentions of automated authorship."""
     import re
     import subprocess
     from pathlib import Path

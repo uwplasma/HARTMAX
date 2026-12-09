@@ -159,7 +159,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     ax_map.set_xlabel("z / a")
     ax_map.set_ylabel("y / a")
     ax_map.set_aspect("equal")
-    fig.colorbar(image, ax=ax_map, shrink=0.85)
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label="u / max u", pad=0.04)
     ha_values, distances = (np.array(v) for v in zip(*peaks, strict=True))
     ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, HARTMAX")
     guide = np.array([15.0, 1500.0])
@@ -168,12 +168,15 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
         distances[1] * (guide / ha_values[1]) ** -0.5,
         "--",
         color="tab:red",
-        label=r"$\propto Ha^{-1/2}$",
+        label=rf"$\propto Ha^{{-1/2}}$, through Ha = {ha_values[1]:g}",
     )
     ax_scaling.set_xlabel("Ha")
-    ax_scaling.set_ylabel("distance of jet maximum from side wall / a")
+    ax_scaling.yaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    ax_scaling.yaxis.set_minor_formatter(matplotlib.ticker.ScalarFormatter())
+    ax_scaling.tick_params(axis="y", which="minor", labelsize=7)
+    ax_scaling.set_ylabel("jet distance from wall / a", labelpad=8)
     ax_scaling.set_title("Side-layer thickness")
-    ax_scaling.legend(frameon=False)
+    ax_scaling.legend(frameon=False, loc="lower left", fontsize=8, numpoints=1)
     _save_webp(fig, STATIC / "hunt_side_layers.webp")
 
 
@@ -249,7 +252,19 @@ def validation_ladder(
             lw=1.4,
             label=f"c = {conductance:g}" if conductance else "insulating",
         )
-    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % gate")
+    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % line")
+    worst = max(errors, key=errors.get)
+    if errors[worst] > 0.02:  # shown, not hidden: the error of the thin-wall-resolution corner of the ladder
+        axes[1].annotate(
+            f"Ha = {worst[0]:g}, c = {worst[1]:g}: {100 * errors[worst]:.1f} %,\nabove the line at {cells}² cells",
+            (worst[0], errors[worst]),
+            xytext=(0.03, 0.9),
+            textcoords="axes fraction",
+            fontsize=7,
+            arrowprops={"arrowstyle": "-", "lw": 0.6},
+        )
+    axes[1].set_xticks(hartmann_numbers, [f"{h:g}" for h in hartmann_numbers])
+    axes[1].minorticks_off()
     axes[1].set_xlabel("Ha")
     axes[1].set_ylabel("relative error in Q / A")
     axes[1].set_title(f"Flow rate vs the spectral reference, {cells}² cells", fontsize=11)
@@ -262,7 +277,9 @@ def validation_ladder(
         counts, values[0] * (counts / counts[0]) ** -2.0, "--", color="tab:red", label="second order"
     )
     axes[2].set_xlabel("cells per transverse direction")
-    axes[2].set_ylabel("relative error in Q / A")
+    axes[2].set_xticks(counts, [str(c) for c in counts])
+    axes[2].minorticks_off()
+    axes[2].set_ylabel("relative error (Ha = 20)")
     axes[2].set_title("Mesh convergence, insulating Ha = 20", fontsize=11)
     axes[2].legend(frameon=False)
     _save_webp(fig, STATIC / "validation_ladder.webp")
@@ -1159,7 +1176,10 @@ def benchmark_scaling() -> None:
             key = (entry["case"], environment["platform"].upper(), mode)
             series.setdefault(key, {})[entry["cells"]] = (median, low, high)
 
-    fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.2), constrained_layout=True)
+    fig, grid = plt.subplots(2, 3, figsize=(14.0, 9.6), layout="constrained")
+    fig.suptitle("HARTMAX  |  Device performance", fontsize=17)
+    axes = grid[0]
+    legend = {"frameon": False, "fontsize": 8, "loc": "upper center", "bbox_to_anchor": (0.5, -0.18)}
     styles = {"fp64": "-", "fp32": "--", "mixed": ":"}
     colors = {"CPU": "tab:blue", "GPU": "tab:red"}
     for index, case in enumerate(("core3d_advance", "q2d_evolve")):
@@ -1183,7 +1203,7 @@ def benchmark_scaling() -> None:
         axes[index].set_yscale("log")
         axes[index].set_xlabel("cells")
         axes[index].set_ylabel("seconds per step (median, 95 % CI)")
-        axes[index].legend(frameon=False, fontsize=8)
+        axes[index].legend(**legend, ncol=2)
     axes[0].set_title("Staggered 3-D core", fontsize=11)
     axes[1].set_title("Quasi-2D evolution", fontsize=11)
 
@@ -1210,16 +1230,76 @@ def benchmark_scaling() -> None:
     axes[2].set_ylim(min(low, 5.0), max(high, 30.0))
     for target, name in ((10.0, "3-D core target"), (20.0, "Q2D target")):
         axes[2].axhline(target, color="k", ls=":", lw=1)
-        axes[2].annotate(name, (axes[2].get_xlim()[0], target), fontsize=7, va="bottom")
+        axes[2].annotate(
+            name,
+            (0, target),
+            xycoords=("axes fraction", "data"),
+            xytext=(6, 2),
+            textcoords="offset points",
+            fontsize=7,
+            va="bottom",
+        )
     plain = matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}x")
     axes[2].yaxis.set_major_formatter(plain)
-    axes[2].yaxis.set_minor_formatter(plain)
-    axes[2].tick_params(axis="y", which="minor", labelsize=7)
+    axes[2].set_yticks([5, 10, 20, 50, 100, 200])
+    axes[2].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     axes[2].set_xlabel("cells")
     axes[2].set_ylabel("GPU speed-up over CPU")
     axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
-    axes[2].legend(frameon=False, fontsize=8)
-    _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
+    axes[2].set_ylim(top=axes[2].get_ylim()[1] * 2.0)
+    axes[2].legend(**legend, ncol=2)
+    # Older reports timed replicated FFTs on smaller grids. Use only slab-FFT runs for these panels.
+    reports = sorted((RESULTS / "scaling").glob("*.json"))
+    slab_runs = [json.loads(path.read_text(encoding="utf-8")) for path in reports]
+    slab_runs = [report for report in slab_runs if report.get("fft") == "slab"]
+
+    def weak_key(report, row):
+        # Match the accelerator model and per-device workload even across process counts.
+        return (
+            report["machine"] if report["platform"] == "cpu" else report["device_kind"],
+            report["jax"],
+            report["x64"],
+            report["steps"],
+            row["shape"][0] // row["devices"],
+            row["shape"][1],
+        )
+
+    baselines = {
+        weak_key(report, row): row["warm_s"]
+        for report in slab_runs
+        for row in report["weak"]
+        if row["devices"] == 1
+    }
+    for index, report in enumerate(slab_runs):
+        label = f"{report['machine']}, {report['steps']} steps"
+        style = {"color": f"C{index}", "marker": "o", "ms": 5}
+        for kind in ("strong", "weak"):
+            rows = sorted(report[kind], key=lambda row: row["devices"])
+            if not rows:
+                continue
+            counts = [row["devices"] for row in rows]
+            warm = np.array([row["warm_s"] for row in rows])
+            cold = [row["cold_s"] for row in rows]
+            axis = grid[1][0 if kind == "strong" else 2]
+            axis.loglog(counts, warm, "-", label=label, **style)
+            axis.loglog(counts, cold, ":", markerfacecolor="white", **style)
+            if kind == "weak" and (baseline := baselines.get(weak_key(report, rows[0]))) is not None:
+                grid[1][1].semilogx(counts, baseline / warm, "-", label=label, **style)
+    grid[1][0].set(xlabel="devices", ylabel="seconds per solve", title="Strong scaling, fixed grid")
+    grid[1][1].set(xlabel="devices", ylabel="warm T(1) / T(N)", title="Weak scaling efficiency")
+    grid[1][2].set(xlabel="devices", ylabel="seconds per solve", title="Weak scaling, fixed slab")
+    grid[1][1].axhline(1.0, color="0.6", linestyle=":", linewidth=1)
+    grid[1][1].set_ylim(bottom=0)
+    timing_key = "Solid line, filled markers = warm\nDotted line, open markers = cold (first call)"
+    grid[1][0].yaxis.set_major_locator(matplotlib.ticker.LogLocator(subs=(1, 2, 5)))
+    grid[1][0].yaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    grid[1][0].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    for index, axis in enumerate(grid[1]):
+        axis.legend(**legend, title=timing_key if index != 1 else None, title_fontsize=8)
+        axis.set_xticks([1, 2, 4, 8])
+        axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    _save_webp(fig, STATIC / "device_scaling.webp", dpi=100, palette=True)
 
 
 def _write_record(path: Path, record: dict) -> None:
