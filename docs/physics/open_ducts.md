@@ -72,8 +72,10 @@ damping and viscosity, central transport, and the lift carrying the inlet.
 
 - The step is the smaller of 0.9 of the Courant limit $\sqrt3/\sum_a\max|u_a|/\Delta x_a$ and $4/\lambda_{\max}$, with
   $\lambda_{\max}=\sigma B_{\max}^2/\rho$. In a varying field every cell takes the largest damping rate in the implicit
-  part and gives the rest of its own rate to the explicit one. That split is stable to $\lambda_{\max}\Delta t$ of 6
-  and not at 7 (Ha 100, Re 20).
+  part and gives the rest of its own rate to the explicit one. A run at Ha 100 and Re 20 found that split stable to
+  $\lambda_{\max}\Delta t$ of 6 and not at 7. That is the limit for one case. The cap of 4 sits below the 4.83 limit
+  of the RK3 shift for a varying or oblique field ({ref}`Step control <numerics-cfl>`), and the march does not run
+  the check that `advance` applies.
 - Fifty steps make a chunk, and `solvax.fixed_point_iteration` repeats chunks until the residual falls to `tolerance`
   of the lift's. A march that does not get there is reported as `stagnated` or `unsteady`.
 

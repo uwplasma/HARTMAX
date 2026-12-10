@@ -12,7 +12,7 @@ python -m pip install hartmax
 hartmax --help
 ```
 
-`hartmax --help` lists the commands `run`, `benchmark` and `validate`. HARTMAX does
+`hartmax --help` prints the usage of `hartmax CASE.toml` and `hartmax upgrade`. HARTMAX does
 not support JAX 0.6.2, the last release for Python 3.10, because its CUDA build
 crashes when a thermal step's compiled loop runs a second time at production
 sizes. SOLVAX's dependency equinox excludes JAX 0.7.0 and 0.7.1. JAX 0.11 and later
@@ -37,8 +37,8 @@ python -c "import jax; print(jax.devices())"
 ```
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
-installed, and otherwise the CPU with XLA's own threads. HARTMAX does not support
-multi-device execution yet.
+installed, and otherwise the CPU with XLA's own threads. One run stays on one device.
+`hartmax.ensemble` spreads independent members over every local device.
 
 | Setting | Default | Change it when |
 | --- | --- | --- |

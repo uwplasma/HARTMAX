@@ -1,9 +1,10 @@
 (numerics-time)=
 # Time stepping
 
-`hartmax.core3d` advances the three-dimensional flow by a projection step, by implicit Euler or by a three-stage IMEX
-Runge-Kutta scheme. The same step marches an open duct to its steady state and carries the heat transport's velocity.
-[Code verification](../../validation/verification.md) checks its time accuracy with the field on.
+`hartmax.core3d` advances the three-dimensional flow by a projection step, by a semi-implicit Euler step or by a
+three-stage IMEX Runge-Kutta scheme. The same step marches an open duct to its steady state and carries the heat
+transport's velocity. [Code verification](../../validation/verification.md) checks its time accuracy with the field
+on.
 
 (numerics-projection)=
 ## The projection step and its two stiffnesses
@@ -43,8 +44,10 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   $(1+\Delta t\,\lambda)I-\Delta t\,\nu\nabla^2$ on the free faces of each axis, so one solve removes both stiff
   terms. Integrating the plane channel to the same accuracy takes 29.0 s with explicit diffusion and 1.9 s with
   implicit diffusion at 16 cells, and 95.1 s against 2.6 s at 32, for errors that agree to three digits.
-- **Explicit diffusion** is the default. `ChannelProblem.diffusive_step_limit` reports its limit and does not enforce
-  it, so a caller sweeping a parameter sees the constraint instead of a step clipped without warning.
+- **Explicit diffusion** is the default of `core3d.advance` when it gets no `viscous=` factorization. `hartmax.solve`
+  always builds the factorizations, so its viscosity is implicit. `ChannelProblem.diffusive_step_limit` reports the
+  explicit limit and does not enforce it, so a caller sweeping a parameter sees the constraint instead of a step
+  clipped without warning.
 
 Steady Stokes flow between plates has the exact profile $f(1-y^2)/(2\nu)$. The step reproduces it at measured orders
 2.01 and 2.04 over 8, 16 and 32 cells across the channel. The run omits convective transport.
@@ -64,7 +67,9 @@ fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-s
 
 **Stability.** For a shear mode carried by a uniform stream at $kh=\pi/2$ the RK3 amplification per step is
 $|g|^2=1-C^4/12+C^6/36$, below one up to $C=\sqrt3$. Forward Euler with the same central flux has $|g|^2=1+C^2$ and
-grows at every $C$. Limited transport stays bounded under both.
+grows at every $C$. A mechanical run with Euler and central transport (`Solver("euler")` with
+`advection="central"`) is therefore unstable at every time step, and `hartmax.solve` does not refuse it. A heated run
+refuses that pair. Use RK3 or a limited scheme. Limited transport stays bounded under both.
 
 **Accuracy.** Against the same scheme at 64 steps:
 
@@ -117,14 +122,17 @@ damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transp
 :align: center
 ```
 
-*The growth rate of a convection roll along the field, over its exact rate, as the time step grows. The implicit damping shift slows it, by up to the factor 1 + Δt σB²/ρ, and the explicit Lorentz force keeps the exact rate. Drawn by `python scripts/make_showcase_figures.py --only shift` from `docs/_static/data/thermal_buoyancy.json`.*
+*The growth rate of a convection roll along the field, over its exact rate, as the time step grows. The implicit damping shift slows it, by up to the factor 1 + Δt σB²/ρ for the Euler step, and the explicit Lorentz force keeps the exact rate. Drawn by `python scripts/make_showcase_figures.py --only shift` from `docs/_static/data/thermal_buoyancy.json`.*
 
 The shift is implicit, but the step takes the potential's share of the force, $-\sigma\nabla\phi\times\mathbf B$, from
 the old velocity. Where the two balance, the Lorentz force nearly vanishes. That happens in a quasi-two-dimensional
 core, or in a convection roll whose axis lies along the field, since the roll's electromotive force is a gradient and
 drives no current. There the step reads
 $(1+\Delta t\,\lambda)(\mathbf u^{n+1}-\mathbf u^n)=\Delta t\,\mathbf F(\mathbf u^n)$, so the motion evolves
-$1+\Delta t\,\lambda$ times too slowly. The shift does not affect a steady state, but it does affect a transient.
+$1+\Delta t\,\lambda$ times too slowly in the one-stage Euler step. The RK3 stages use the implicit weights
+$(4/15, 1/15, 1/6)$, and the factor is not derived for them. The slowdowns measured below stay under the Euler
+factor (17 % at $\Delta t\,\lambda=0.27$, against 21 %). The shift does not affect a steady state, but it does affect
+a transient.
 
 - Against the Chebyshev growth rate of `validation.thermal.convection_growth_rate`, a roll along the field at
   $Pr=0.02$, $Ra=2\times10^4$ grows 5, 9 and 17 % too slowly at $\Delta t\,\lambda=0.066$, 0.13 and 0.27, and 34, 50
