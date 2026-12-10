@@ -99,7 +99,8 @@ class Solver:
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
     solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11 in float64); ``Solution.residual`` is the absolute
-    norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
+    norm, so it is compared with ``tol`` times the drive, not with ``tol`` (a duct accepts 10 ``tol``, a pipe 1e5
+    ``tol`` of the drive's largest cell, at every drive size). A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
     a run in time returns (default every step; a heated run checks every step against the limits) or of the Q2D frames
     (default none). ``precision`` is
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``; :func:`solve` applies it, so a float32 run

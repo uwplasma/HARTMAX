@@ -679,8 +679,9 @@ def test_a_solve_that_does_not_converge_raises():
         solve_steady_state(problem, pseudo_step=1.0e3, max_steps=1, linear_restart=1, linear_max_restarts=1)
 
 
-@pytest.mark.parametrize("drive", [1.0, np.nan])
+@pytest.mark.parametrize("drive", [1.0, 1e-9, np.nan])
 def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
+    """No step is taken, so the root is the start; at a drive of 1e-9 a unit floor in the certificate accepted it."""
     problem = _duct(4, 0.0)
 
     def objective(drive):
@@ -693,6 +694,24 @@ def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
     assert not np.isfinite(value) and not np.isfinite(gradient)
     value, gradient = jax.jit(jax.value_and_grad(objective))(drive)
     assert not np.isfinite(value) and not np.isfinite(gradient)
+
+
+def test_a_small_drive_meets_the_relative_tolerance_of_a_unit_one():
+    """A converged solve meets the relative tolerance at every drive size (review of 2026-12-09, A01).
+
+    The pipe's zero start no longer passes at a drive of 1e-9. A cut-short duct is the 1e-9 case of
+    ``test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient``.
+    """
+    problem = _duct(8, 10.0)
+    for drive in (1.0, 1e-4, 1e-9):
+        found = solve_steady_state(problem, forcing=(drive, 0.0, 0.0))
+        assert float(found.residual_norm) <= 1e-8 * float(found.initial_residual_norm)
+    from hartmax.pipe import pipe_problem, solve_pipe
+
+    small = dataclasses.replace(pipe_problem(hartmann=10.0, radial=8, azimuthal=8), forcing=1e-9)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        solve_pipe(small, max_restarts=0)  # the zero start, whose residual is the whole drive
+    assert np.isfinite(float(jnp.sum(solve_pipe(small)[0].data)))
 
 
 def test_a_failed_tangent_solve_is_rejected_eagerly_and_under_jit():

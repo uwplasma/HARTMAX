@@ -274,9 +274,9 @@ def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts
     residual = pipe_residual(velocity, problem, factorization)
     scale = jnp.max(jnp.abs(drive.data))
     remaining = jnp.max(jnp.abs(residual.data))
-    # The residual is certified at 1e5 times the Krylov tolerance: 1e-6 of the drive at the default.
+    # The residual is certified at 1e5 times the Krylov tolerance: 1e-6 of the drive at the default, at any drive.
     # Inside jit a miss is NaN, the only signal a tracer can carry.
-    converged = remaining <= 1.0e5 * tolerance * jnp.maximum(scale, 1.0)
+    converged = remaining <= 1.0e5 * tolerance * scale
     try:  # the primal under jax.grad is concrete, so a miss is an error there too
         missed = not primal(converged, "the convergence flag")
     except TypeError:  # abstract, inside jit

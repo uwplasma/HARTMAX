@@ -27,7 +27,10 @@ thermal effects, so it is not a blanket pumping budget.
 In the Stokes limit the steady problem is linear and its operator is symmetric in the face-volume inner product, so
 `hartmax.steady` solves it by CG, preconditioned by one projection step ([Solvers](solvers.md)). The residual projects
 twice, so the certificate reads the same field that CG converged
-({ref}`Defect correction <numerics-defect-correction>`). The default tolerance is $10^{-9}$.
+({ref}`Defect correction <numerics-defect-correction>`). The default tolerance is $10^{-9}$, and a root is
+accepted when its residual is at most ten times the tolerance times the residual at rest, at any size of the drive.
+A warm start's own residual replaces the one at rest where it is larger, since the solvers stop relative to their
+start.
 
 With inertia the steady state of an open duct is the fixed point of one time step, found by marching or by Newton's
 method ({ref}`March or Newton <open-ducts-march-newton>`). Either way, `solvax.root_solve` rebuilds the root and

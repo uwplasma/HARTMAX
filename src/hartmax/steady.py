@@ -714,8 +714,10 @@ def solve_steady_state(
         return steady_residual(state, problem, factorization, forcing=forcing, field_scale=field_scale)
 
     # At rest the velocity terms vanish exactly, and so does the potential solve they feed.
-    initial = residual(start) if velocity is not None else _rest_residual(problem, factorization, forcing)
-    scale = _volume_norm(initial, problem)
+    rest = _rest_residual(problem, factorization, forcing)
+    scale = _volume_norm(rest if velocity is None else residual(start), problem)
+    # The certificate's unit is the drive (the residual at rest), or a start's residual where that is larger.
+    unit = scale if velocity is None else jnp.maximum(scale, _volume_norm(rest, problem))
 
     precond = _preconditioner(
         problem, factorization, viscous, host_scalar(problem, _pseudo_step, pseudo_step)
@@ -732,9 +734,9 @@ def solve_steady_state(
             tolerance=tolerance,
             max_iterations=linear_restart * linear_max_restarts if max_steps > 0 else 0,
             # From rest the projected start is the start, so its residual is already known.
-            rhs=initial if velocity is None else None,
+            rhs=rest if velocity is None else None,
         )
-        return _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing)
+        return _finish(root, residual, scale, unit, tolerance, problem, factorization, field_scale, forcing)
 
     def solver(function, guess):
         solution = solvax.newton_krylov(
@@ -751,7 +753,7 @@ def solve_steady_state(
 
     tangent_solve = functools.partial(_tangent_solve, precond=precond)
     root = solvax.root_solve(residual, start, solver, tangent_solve=tangent_solve)
-    return _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing)
+    return _finish(root, residual, scale, unit, tolerance, problem, factorization, field_scale, forcing)
 
 
 def solve_compiled(problem: ChannelProblem) -> SteadySolution:
@@ -894,12 +896,18 @@ def _shared(key, problem: ChannelProblem, build, arguments):
         return None
 
 
-def _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing) -> SteadySolution:
-    """Certify the root on the residual both routes share, then report its fields."""
+def _finish(
+    root, residual, scale, unit, tolerance, problem, factorization, field_scale, forcing
+) -> SteadySolution:
+    """Certify the root on the residual both routes share, then report its fields.
+
+    The root is accepted at ``10 * tolerance`` of ``unit``: the drive's residual, or a warm start's own where that is
+    larger. The solvers stop at ``tolerance`` relative to their start, and the certificate reads the residual after
+    its second projection. There is no absolute floor, so a small drive meets the same relative tolerance as a unit
+    one (it met 1e-8 absolute before, 5.8e-7 relative at a drive of 1e-4, review of 2026-12-09).
+    """
     final = _volume_norm(residual(root), problem)
-    accepted = (
-        jnp.isfinite(final) & jnp.isfinite(scale) & (final <= 10.0 * tolerance * jnp.maximum(scale, 1.0))
-    )
+    accepted = jnp.isfinite(final) & jnp.isfinite(unit) & (final <= 10.0 * tolerance * unit)
     root = _certified(root, accepted, "steady solve")
     corrected, _ = project(root, problem, factorization)
     # The root is divergence free, so projecting it returns no pressure. The physical pressure is the one
