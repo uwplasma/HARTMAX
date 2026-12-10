@@ -75,7 +75,8 @@ damping and viscosity, central transport, and the lift carrying the inlet.
   part and gives the rest of its own rate to the explicit one. That split is stable to $\lambda_{\max}\Delta t$ of 6
   and not at 7 (Ha 100, Re 20).
 - Fifty steps make a chunk, and `solvax.fixed_point_iteration` repeats chunks until the residual falls to `tolerance`
-  of the lift's. A march that does not get there is reported as `stagnated` or `unsteady`.
+  of the lift's. A march that does not get there is reported as `stagnated` or `unsteady`. `solve_open_duct` then
+  returns the last state, whose derivatives are NaN, and `hartmax.solve` of a `Problem` raises `NumericalFailure`.
 
 **Newton** takes the same residual and start. The unknown is the correction to the lift. Each update is a flexible
 GMRES solve (`solvax.gcrot`, 120 per cycle, tolerance 1e-3) preconditioned by the Stokes-limit operator's inverse, a CG
