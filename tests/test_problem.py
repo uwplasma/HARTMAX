@@ -570,6 +570,14 @@ def test_the_problem_gradient_follows_the_physics():
         - hartmax.solve(base.replace(B=Uniform(0.0, 20.0 - step, 0.0))).flow_rate
     ) / (2 * step)
     assert float(gradient.B.strength) == pytest.approx(float(central), rel=1e-6)
+    # A field along one axis may trace that one component: its derivative is the amplitude's.
+    along = jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(0.0, b, 0.0))).flow_rate)(20.0)
+    assert float(along) == pytest.approx(float(central), rel=1e-6)
+    # On a negative axis too: the field is the strength times the direction, so its derivative is the component's.
+    for component in (1, 2):
+        field = lambda b, i=component: Uniform(*(-b if j == i else 0.0 for j in range(3)))  # noqa: E731
+        assert field(20.0).direction[component] == -1.0
+        assert float(jax.grad(lambda b, f=field: f(b).strength)(20.0)) == 1.0
 
 
 def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
@@ -580,6 +588,16 @@ def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
         jax.jit(lambda ha: hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
     with pytest.raises(ValueError, match="nonzero primal"):
         jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(b, 0.0 * b, 0.0))).flow_rate)(0.0)
+    # A traced component off the field's axis would turn it; the derivative was the projection (review 2026-12-09).
+    for field in (
+        lambda b: Uniform(0.0, 20.0, b),
+        lambda b: Uniform(0.0, b, 5.0),
+        lambda b: Uniform(b, b, 0.0),
+    ):
+        with pytest.raises(ValueError, match="would turn it"):
+            jax.grad(lambda b, field=field: hartmax.solve(base.replace(B=field(b))).flow_rate)(1.0)
+    with pytest.raises(ValueError, match="direction of a uniform field is static"):
+        jax.grad(lambda d: Uniform(strength=1.0, direction=(0.0, d, 0.0)).strength)(1.0)
     # The closed-over problem jits, compiling the objective once.
     objective = jax.jit(jax.grad(lambda f: hartmax.solve(base.replace(forcing=(f, 0.0, 0.0))).flow_rate))
     assert float(objective(1.0)) == pytest.approx(float(hartmax.solve(base).flow_rate), rel=1e-8)
@@ -1062,6 +1080,12 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
     assert float(gradient.B.strength) == pytest.approx(float(drops[0] - drops[1]) / 2e-3, rel=1e-8)
     with pytest.raises(NotImplementedError, match="flow rate"):
         jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe.replace(advection="central"))
+    # A run in time returns its drive as a number, which the NaN must reach too (it raised AttributeError).
+    timed = Solver(dt=0.01, steps=2)
+    rate = jax.grad(
+        lambda c: hartmax.solve(duct(5, 12, cells_in_layer=3, wall_conductance=c), timed).flow_rate
+    )(0.05)
+    assert np.isnan(float(rate))
 
 
 def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_refuses_cfl():

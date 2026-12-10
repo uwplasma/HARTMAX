@@ -85,7 +85,10 @@ class Uniform:
     """A uniform field, ``strength`` times the fixed unit vector ``direction``.
 
     ``Uniform(bx, by, bz)`` or ``Uniform(strength=, direction=)``. The derivative is the
-    one through the amplitude; turning the field changes ``direction``, which is static.
+    one through the amplitude; turning the field changes ``direction``, which is static. Traced
+    components are taken only when the field lies along one axis and only that component is traced
+    (``Uniform(0.0, b, 0.0)``); any other traced component is refused, since its derivative would turn
+    the field, which the fixed direction cannot follow. Differentiate ``Uniform(strength=, direction=)``.
     """
 
     strength: float
@@ -104,7 +107,16 @@ class Uniform:
                 direction = tuple(float(c) for c in reference / norm)
             elif is_traced(value):
                 raise ValueError("a traced field needs a nonzero primal to give it a direction")
-            strength = sum(v * d for v, d in zip(value, direction)) if is_traced(value) else norm
+            traced = [index for index, v in enumerate(value) if is_traced(v)]
+            if traced and (len(traced) > 1 or abs(direction[traced[0]]) != 1.0):
+                raise ValueError(
+                    f"traced components {[('bx', 'by', 'bz')[i] for i in traced]} of a field along "
+                    f"{direction} would turn it, and the direction is static; trace the amplitude of "
+                    "Uniform(strength=, direction=) instead"
+                )
+            strength = sum(v * d for v, d in zip(value, direction)) if traced else norm
+        if is_traced(direction):
+            raise ValueError("the direction of a uniform field is static; trace its strength instead")
         object.__setattr__(self, "strength", strength)
         object.__setattr__(self, "direction", tuple(direction))
 

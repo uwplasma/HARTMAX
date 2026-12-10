@@ -360,7 +360,10 @@ def hold_walls(solution, walls):
         return solution
     zero = sum(_undefined(leaf) for leaf in jax.tree.leaves(walls))
     return jax.tree.map(
-        lambda x: x + zero.astype(x.dtype) if jnp.issubdtype(jnp.result_type(x), jnp.inexact) else x, solution
+        lambda x: (
+            x + zero.astype(jnp.result_type(x)) if jnp.issubdtype(jnp.result_type(x), jnp.inexact) else x
+        ),
+        solution,
     )
 
 
