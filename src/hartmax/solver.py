@@ -48,6 +48,7 @@ from .core3d import (
     ChannelProblem,
     _flux,
     advance,
+    face_currents,
     plane_averages,
     turbulence_statistics,
     zero_velocity,
@@ -561,12 +562,23 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     sums = sums if solver.statistics else None
     known = jnp.nan if solution.pressure_gradient is None else solution.pressure_gradient
     drive = None if problem.flow_rate is None else zero + known
+
+    def fields(state):
+        # The step's potential is its last stage's start, first order in dt behind the velocity (review of
+        # 2026-12-09, A02); a run returns and writes the potential and currents of the velocity it returns.
+        potential, currents = _synchronous(state.velocity, kernel, scale)
+        flow = state._replace(
+            potential=potential,
+            time=None,
+            drive=None,
+            statistics=state.statistics and turbulence_statistics(state.statistics),
+        )
+        return flow._asdict() | {"currents": currents}
+
     run = _Run(
         _Flow(velocity, solution.fields.get("pressure") or cell, cell, zero, sums, drive),
         step,
-        lambda s: s._replace(
-            time=None, drive=None, statistics=s.statistics and turbulence_statistics(s.statistics)
-        )._asdict(),
+        fields,
         kernel.grid,
         _header(problem, "euler" if scheme is EULER else "rk3"),
         {"cfl": solver.cfl},
@@ -580,6 +592,12 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
 
 
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
+
+
+@functools.partial(jax.jit, static_argnums=1)
+def _synchronous(velocity, kernel, scale):
+    """The potential and face currents of ``velocity``: one compiled solve per kernel, not one dispatch per op."""
+    return face_currents(velocity, kernel, None, scale)[:2]
 
 
 def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
