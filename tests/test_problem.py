@@ -25,9 +25,10 @@ import solvax
 import hartmax
 from hartmax import Problem, Solver, duct
 from hartmax.axial import fringe_duct as kernel_fringe_duct
-from hartmax.core3d import RK3, ChannelProblem, advance, duct_problem
+from hartmax.core3d import RK3, ChannelProblem, _motional, advance, duct_problem, face_currents
 from hartmax.fields import Fringe, Func, Table, Uniform
 from hartmax.grid import CENTER, NEUMANN, PERIODIC, BoundaryCondition, Field, Grid, axis, uniform_faces
+from hartmax.ops import divergence
 from hartmax.pipe import pipe_problem
 from hartmax.problem import (
     _BKZ_DOMAINS,
@@ -375,6 +376,29 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
     assert bool(np.all(held.history["finite"]))
     with pytest.raises(ValueError, match="under 2"):
         hartmax.solve(problem, Solver(dt=0.1, steps=2, cfl=0.5, magnetic_damping="explicit"))
+
+
+def test_a_run_in_time_returns_the_potential_and_currents_of_the_velocity_it_returns(tmp_path):
+    """The step's own potential is its last stage's start, a step behind; the Solution's closes the charge balance.
+
+    The lag is first order in dt: 8.9 % of the potential from rest at dt 2e-3 after 10 Euler steps (review of
+    2026-12-09, A02).
+    """
+    problem = duct(5, 12, cells_in_layer=3)
+    for method in ("euler", "rk3"):
+        run = hartmax.solve(problem, Solver(method=method, dt=0.01, steps=4))
+        kernel = channel_kernel(problem, 0.01)[0]
+        potential, currents, _ = face_currents(run.velocity, kernel)
+        assert _near(run.potential, potential, 1e-12) and _near(run.currents, currents, 1e-12)
+        scheme = RK3 if method == "rk3" else hartmax.core3d.EULER
+        stage = advance(kernel, 4, viscous=kernel.viscous_factorizations(scheme), scheme=scheme).potential
+        assert not _near(stage, potential, 1e-3)
+        source = float(jnp.max(jnp.abs(divergence(_motional(run.velocity, kernel)[3]).data)))
+        assert float(jnp.max(jnp.abs(divergence(run.currents).data))) < 1e-10 * source
+    # A written run writes the same fields, and its record still restarts it bit for bit.
+    out = hartmax.solve(problem, Solver(dt=0.01, steps=4), output=hartmax.Output(str(tmp_path), every=2))
+    resumed = hartmax.solve(problem, Solver(dt=0.01, steps=2), start=tmp_path / "run_000002.npz")
+    assert _same(resumed.velocity, out.velocity) and _same(resumed.potential, out.potential)
 
 
 def test_a_run_in_time_holds_its_flow_rate_and_ends_at_the_steady_drive(tmp_path):

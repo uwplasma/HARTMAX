@@ -80,6 +80,9 @@ periodic box, a channel and a closed box, with transport on or off and with no f
 implicit shift. With explicit viscosity it is third order in all of them, so the walls and the projection do not lower
 it. The pressure and potential a step returns are first order in every case. The pressure is the last stage's,
 and the potential is that of the last stage's start. The potential of the step's final velocity is second order.
+`hartmax.solve` returns and writes that one, with its `currents`, so the exported fields close the charge balance.
+That costs one potential solve per output and one at the end. The restart record keeps the step's own state, the
+last stage's potential included, so a resumed run continues bit for bit.
 The start must be discretely divergence-free. Otherwise the first stage's explicit terms see the unprojected field,
 and the velocity drops to first order. `project` makes a start divergence-free. The
 Orr-Sommerfeld mode of plane Poiseuille flow at $Re=8000$ grows at $2.6626\times10^{-3}$ on $32\times48$ cells against
