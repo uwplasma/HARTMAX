@@ -1,17 +1,17 @@
 """Regenerate the README gallery assets from the public HARTMAX API.
 
 Run ``python scripts/make_showcase_figures.py``. Outputs go to ``docs/_static``:
-a 256^2 quasi-2D turbulence poster, a Hunt-duct Hartmann-number
+a 256^2 quasi-2D turbulence animation and poster, a Hunt-duct Hartmann-number
 sweep, the validation ladder of the staggered core against the spectral
-reference, and the heat-transfer set: three benchmarks against the
+reference, the pipe, and the heat-transfer set: three benchmarks against the
 literature (developed Nusselt numbers, the thermal entrance, magnetoconvection
 onset) and two 3-D movies (convection with and without a field, a heated duct).
-The duct and Q2D figures take about three minutes on a laptop CPU, the
-thermal benchmarks about eight; the convection movie takes about twelve minutes
-on a laptop GPU. The small thermal solves
+The duct, pipe and Q2D figures take about three minutes on a laptop CPU, the
+thermal benchmarks about eight; the convection movie takes about six minutes
+on one RTX A4000. The small thermal solves
 are pinned to the CPU, where they run faster than on a GPU. Sizes are kept under
 the documented Git media budget. The README's two movies: ``--only turbulence``, the channel of
-``examples/channel_turbulence_example.py`` on 128^3 cells (about five minutes on one A100), and ``--only
+``examples/channel_turbulence_example.py`` on 128^3 cells (a GPU run), and ``--only
 currents``, current loops in a duct leaving a magnet (a minute on a laptop CPU). Their runs are kept in
 ``artifacts/showcase``, so a second call only redraws.
 """
@@ -28,7 +28,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -91,6 +91,28 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
         f"{float(result.diagnostics.energy_budget_residual):.2e}"
     )
 
+    # The movie starts at t = 1, once vortices have formed, and shows every second record on 256 pixels.
+    cmap = plt.get_cmap("RdBu_r")
+    images = []
+    for index in range(10, len(frames), 2):
+        rgba = cmap(0.5 + 0.5 * np.clip(frames[index].T[::-1] / limit, -1.0, 1.0))
+        image = Image.fromarray((rgba[:, :, :3] * 255).astype(np.uint8)).resize((256, 256), Image.LANCZOS)
+        label = f"t = {index * stride * problem.dt:.1f}"
+        draw, font = ImageDraw.Draw(image), ImageFont.load_default(size=18)
+        draw.rectangle(draw.textbbox((8, 6), label, font=font), fill=(255, 255, 255))
+        draw.text((8, 6), label, fill=(0, 0, 0), font=font)
+        images.append(image)
+    images[0].save(
+        STATIC / "q2d_turbulence_256.webp",
+        save_all=True,
+        append_images=images[1:],
+        duration=200,
+        loop=0,
+        quality=40,
+        method=6,
+    )
+    print(f"wrote q2d_turbulence_256.webp: {(STATIC / 'q2d_turbulence_256.webp').stat().st_size // 1024} KiB")
+
     def spectrum(field: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         k2 = kx**2 + ky**2
         psi_hat = np.divide(np.fft.fftn(field), k2, out=np.zeros((n, n), complex), where=k2 > 0)
@@ -101,7 +123,7 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
     fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
     snapshots = (0, len(frames) // 3, len(frames) - 1)
     for axis, index in zip(axes[:3], snapshots, strict=True):
-        axis.imshow(
+        image = axis.imshow(
             frames[index].T,
             origin="lower",
             cmap="RdBu_r",
@@ -112,15 +134,16 @@ def q2d_turbulence(n: int = 256, steps: int = 3000, stride: int = 50, seed: int 
         axis.set_title(f"t = {index * stride * problem.dt:.1f}")
         axis.set_xticks([])
         axis.set_yticks([])
+    fig.colorbar(image, ax=axes[:3], shrink=0.85, label=r"Vorticity $\omega$")
     for index, style in zip(snapshots, (":", "--", "-"), strict=True):
         bins, energy = spectrum(frames[index])
-        axes[3].loglog(bins, energy, style, color="k", label=f"t = {index * stride * problem.dt:.1f}")
+        axes[3].loglog(bins, energy, style, color=INK, label=f"t = {index * stride * problem.dt:.1f}")
     guide = np.arange(8, 60)
-    axes[3].loglog(guide, 3.0e-1 * guide**-3.0, color="tab:red", lw=1, label="$k^{-3}$")
-    axes[3].set_xlabel("k")
-    axes[3].set_ylabel("E(k)")
+    axes[3].loglog(guide, 3.0e-1 * guide**-3.0, color=MUTED, ls="--", label="$k^{-3}$")
+    axes[3].set_xlabel("Wavenumber k")
+    axes[3].set_ylabel("Energy E(k)")
     axes[3].set_title("Energy spectrum")
-    axes[3].legend(frameon=False)
+    axes[3].legend()
     _save_webp(fig, STATIC / "q2d_turbulence_poster.webp")
 
 
@@ -128,7 +151,7 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     """Hunt duct profiles versus Ha: side-layer jets and their Ha^-1/2 thickness."""
     profiles, maps, peaks = {}, {}, []
     for ha in hartmann_numbers:
-        # Six layer cells, as the committed figure was made before the default scaled them with cells.
+        # Six cells in each Hartmann layer at every Ha.
         problem = hartmax.duct(ha, cells, wall_conductance=0.05, cells_in_layer=6)
         solution = hartmax.solve(problem)
         faces_y, faces_z = (np.asarray(f) for f in problem.grid.faces[1:])
@@ -148,32 +171,33 @@ def hunt_sweep(hartmann_numbers: tuple[float, ...] = (20.0, 100.0, 500.0, 1000.0
     for (ha, (z, u)), color in zip(profiles.items(), colors, strict=True):
         ax_profile.plot(z, u, color=color, lw=1.8, label=f"Ha = {ha:g}")
     ax_profile.set_xlabel("z / a")
-    ax_profile.set_ylabel("u / ⟨u⟩")
-    ax_profile.set_title("Hunt duct midplane profiles: side-layer jets grow with Ha")
+    ax_profile.set_ylabel(r"$u/\langle u\rangle$")
+    ax_profile.set_title("Midplane profiles")
     ax_profile.set_xlim(-1, 1)
-    ax_profile.legend(frameon=False)
+    ax_profile.legend()
     ha_max = hartmann_numbers[-1]
     y, z, u = maps[ha_max]
     image = ax_map.pcolormesh(z, y, u / np.max(u), cmap="magma", shading="auto", vmin=0, vmax=1)
-    ax_map.set_title(f"u / max u at Ha = {ha_max:g}, c = 0.05, {cells}² fluid cells")
+    ax_map.set_title(f"$u/u_{{max}}$ at Ha = {ha_max:g}")
     ax_map.set_xlabel("z / a")
     ax_map.set_ylabel("y / a")
     ax_map.set_aspect("equal")
-    fig.colorbar(image, ax=ax_map, shrink=0.85)
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label=r"$u/u_{max}$")
     ha_values, distances = (np.array(v) for v in zip(*peaks, strict=True))
-    ax_scaling.loglog(ha_values, distances, "o", color="k", label="jet maximum, HARTMAX")
+    ax_scaling.loglog(ha_values, distances, "o", color=INK, **OPEN, label="HARTMAX")
     guide = np.array([15.0, 1500.0])
     ax_scaling.loglog(
         guide,
         distances[1] * (guide / ha_values[1]) ** -0.5,
         "--",
-        color="tab:red",
+        color=MUTED,
         label=r"$\propto Ha^{-1/2}$",
     )
     ax_scaling.set_xlabel("Ha")
-    ax_scaling.set_ylabel("distance of jet maximum from side wall / a")
+    ax_scaling.set_ylabel("Jet distance from side wall / a")
     ax_scaling.set_title("Side-layer thickness")
-    ax_scaling.legend(frameon=False)
+    _plain_log(ax_scaling)
+    ax_scaling.legend()
     _save_webp(fig, STATIC / "hunt_side_layers.webp")
 
 
@@ -232,40 +256,52 @@ def validation_ladder(
             alpha=0.5,
         )
     wall = np.logspace(-1.5, 1.2, 60)
-    axes[0].semilogx(wall, 1.0 - np.exp(-wall), "--", color="tab:red", lw=1.2, label=r"$1-e^{-\xi}$")
-    axes[0].set_xlabel(r"$\xi = (1 + y/a)\,Ha$   (wall distance in layer widths)")
-    axes[0].set_ylabel("u / max u   (lines HARTMAX, points spectral)")
-    axes[0].set_title("Hartmann layers collapse", fontsize=11)
+    axes[0].semilogx(wall, 1.0 - np.exp(-wall), "--", color=INK, label=r"$1-e^{-\xi}$")
+    axes[0].set_xlabel(r"Wall distance in layer widths, $\xi = (1 + y/a)\,Ha$")
+    axes[0].set_ylabel(r"$u/u_{max}$ (lines HARTMAX, points spectral)")
+    axes[0].set_title("Hartmann layers collapse")
     axes[0].set_xlim(3.0e-2, 20.0)
-    axes[0].legend(frameon=False, loc="lower right")
+    axes[0].legend(loc="lower right")
 
     markers = {0.0: "o", 0.027: "s", 0.1: "^"}
     for conductance in conductances:
-        values = [errors[(hartmann, conductance)] for hartmann in hartmann_numbers]
+        values = [100 * errors[(hartmann, conductance)] for hartmann in hartmann_numbers]
         axes[1].loglog(
             hartmann_numbers,
             values,
             markers[conductance] + "-",
-            lw=1.4,
+            color=SERIES[conductances.index(conductance)],
             label=f"c = {conductance:g}" if conductance else "insulating",
         )
-    axes[1].axhline(0.02, color="tab:red", ls="--", lw=1, label="2 % gate")
+    axes[1].axhline(2.0, color=MUTED, ls="--", label="2 % test bound, insulating")
+    axes[1].set_xticks(hartmann_numbers, [f"{h:g}" for h in hartmann_numbers])
+    axes[1].xaxis.set_minor_formatter(plt.NullFormatter())
     axes[1].set_xlabel("Ha")
-    axes[1].set_ylabel("relative error in Q / A")
-    axes[1].set_title(f"Flow rate vs the spectral reference, {cells}² cells", fontsize=11)
-    axes[1].legend(frameon=False, fontsize=8)
+    _plain_log(axes[1])
+    axes[1].set_ylabel("Error in Q / A (%)")
+    axes[1].set_title(f"Flow-rate error, {cells}$^2$ cells")
+    axes[1].legend()
 
     counts = np.array(sorted(refinement))
-    values = np.array([refinement[count] for count in counts])
-    axes[2].loglog(counts, values, "o-", color="k", label="HARTMAX, Ha = 20")
-    axes[2].loglog(
-        counts, values[0] * (counts / counts[0]) ** -2.0, "--", color="tab:red", label="second order"
-    )
-    axes[2].set_xlabel("cells per transverse direction")
-    axes[2].set_ylabel("relative error in Q / A")
-    axes[2].set_title("Mesh convergence, insulating Ha = 20", fontsize=11)
-    axes[2].legend(frameon=False)
+    values = np.array([100 * refinement[count] for count in counts])
+    axes[2].loglog(counts, values, "o-", color=INK, **OPEN, label="HARTMAX")
+    axes[2].loglog(counts, values[0] * (counts / counts[0]) ** -2.0, "--", color=MUTED, label="second order")
+    axes[2].set_xlabel("Cells across the duct")
+    _plain_log(axes[2])
+    axes[2].set_xticks(counts, [str(c) for c in counts])
+    axes[2].xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    axes[2].set_ylabel("Error in Q / A (%)")
+    axes[2].set_title("Mesh convergence, Ha = 20")
+    axes[2].legend()
     _save_webp(fig, STATIC / "validation_ladder.webp")
+
+
+def _plain_log(axis, which: str = "y") -> None:
+    """Plain decimal labels on a log axis, at 1, 2 and 5 of each decade."""
+    target = axis.yaxis if which == "y" else axis.xaxis
+    target.set_major_locator(matplotlib.ticker.LogLocator(subs=(1, 2, 5)))
+    target.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}"))
+    target.set_minor_formatter(matplotlib.ticker.NullFormatter())
 
 
 def _duct_problem(cells: int, hartmann: float, conductance: float):
@@ -289,8 +325,83 @@ def _reference_rate(hartmann: float, conductance: float) -> float:
     return flow_rate(hartmann, 48, hartmann_wall=conductance)
 
 
-# Heat transfer (hartmax.thermal): three benchmarks against exact solutions and the literature, two 3-D movies.
-# Journal style: STIX type, ticks inside boxed axes, panel letters. The series colors pass a check for
+def pipe_sweep(hartmann_numbers: tuple[float, ...] = (0.0, 20.0, 100.0, 400.0)) -> None:
+    """A circular pipe across the Hartmann range: core, layers and flow rate."""
+    from hartmax.pipe import flow_rate, pipe_problem, solve_pipe
+
+    hartmax.enable_x64()
+    profiles, rates, maps = {}, {}, None
+    for hartmann in hartmann_numbers:
+        problem = pipe_problem(hartmann=hartmann, radial=64, azimuthal=128)
+        velocity, _ = solve_pipe(problem)
+        radius = np.asarray(problem.grid.centers[0])
+        angle = np.asarray(problem.grid.centers[1])
+        values = np.asarray(velocity.data)[:, :, 0]
+        rates[hartmann] = float(flow_rate(velocity)) / np.pi  # the flux over the area, Q/A
+        along = np.argmin(np.abs(angle - 0.0))
+        across = np.argmin(np.abs(angle - 0.5 * np.pi))
+        scale = np.max(values)
+        profiles[hartmann] = (radius, values[:, along] / scale, values[:, across] / scale)
+        if hartmann == hartmann_numbers[-1]:
+            maps = (
+                np.asarray(problem.grid.faces[0]),
+                np.asarray(problem.grid.faces[1]),
+                values / scale,
+            )
+        print(f"pipe Ha={hartmann:g}: Q/A = {rates[hartmann]:.6g}")
+
+    fig = plt.figure(figsize=(13.5, 4.2), constrained_layout=True)
+    grid = fig.add_gridspec(1, 3, width_ratios=[1.25, 0.95, 1.0])
+    ax_profile, ax_map, ax_rate = (fig.add_subplot(grid[index]) for index in range(3))
+    colors = plt.cm.viridis(np.linspace(0.05, 0.85, len(hartmann_numbers)))
+    for (hartmann, (radius, along, across)), color in zip(profiles.items(), colors, strict=True):
+        ax_profile.plot(radius, along, color=color, lw=1.8, label=f"Ha = {hartmann:g}")
+        ax_profile.plot(radius, across, color=color, lw=1.2, ls="--")
+    ax_profile.set_xlabel("r / a")
+    ax_profile.set_ylabel(r"$u/u_{max}$")
+    ax_profile.set_title("Solid along B, dashed across")
+    ax_profile.set_xlim(0.0, 1.0)
+    ax_profile.legend()
+
+    radial_faces, azimuthal_faces, values = maps
+    mesh_angle, mesh_radius = np.meshgrid(azimuthal_faces, radial_faces)
+    image = ax_map.pcolormesh(
+        mesh_radius * np.cos(mesh_angle),
+        mesh_radius * np.sin(mesh_angle),
+        values,
+        cmap="magma",
+        shading="flat",
+    )
+    ax_map.set_aspect("equal")
+    ax_map.set_xlabel("distance along B / a")
+    ax_map.set_ylabel("distance across B / a")
+    ax_map.set_title(f"$u/u_{{max}}$ at Ha = {hartmann_numbers[-1]:g}")
+    fig.colorbar(image, ax=ax_map, shrink=0.85, label=r"$u/u_{max}$")
+
+    values = np.array([rates[hartmann] for hartmann in hartmann_numbers])
+    finite = np.array(hartmann_numbers) > 0.0
+    ax_rate.loglog(
+        np.array(hartmann_numbers)[finite], values[finite], "o-", color=INK, **OPEN, label="HARTMAX"
+    )
+    guide = np.array([10.0, 600.0])
+    reference = np.array(hartmann_numbers)[finite][1]
+    ax_rate.loglog(
+        guide,
+        values[finite][1] * (guide / reference) ** -1.0,
+        "--",
+        color=MUTED,
+        label=r"$\propto Ha^{-1}$",
+    )
+    ax_rate.axhline(0.125, color=MUTED, ls=":", label="Poiseuille, Ha = 0")
+    ax_rate.set_xlabel("Ha")
+    _plain_log(ax_rate)
+    ax_rate.set_ylabel("Q / A")
+    ax_rate.set_title("Flow rate, fixed pressure gradient")
+    ax_rate.legend()
+    _save_webp(fig, STATIC / "pipe_flow.webp")
+
+
+# One journal style for every figure: STIX type, ticks inside boxed axes, panel letters. The series colors pass a check for
 # color-vision deficiency on adjacent pairs; exact and published references are drawn in ink.
 SERIES, INK, MUTED = ("#2a78d6", "#eb6834", "#1baf7a"), "#1a1a1a", "#6b6a66"
 OPEN = {"mfc": "white", "mew": 1.6}  # open markers for HARTMAX over a reference line
@@ -726,7 +837,7 @@ def thermal_buoyancy() -> None:
 def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasekhar: float = 1000.0) -> None:
     """A liquid-metal layer heated from below: cells without a field, rolls along a horizontal one.
 
-    About twelve minutes on a laptop GPU (an RTX 3060, float64): the exact momentum stage iterates by the plates.
+    About six minutes on one RTX A4000 (float64): the exact momentum stage iterates by the plates.
     """
     hartmax.enable_x64()
     # Free-fall units, with d, U_ff = sqrt(g beta Delta T d) and rho one; Q = sigma B^2 d^2 / (rho nu).
@@ -740,9 +851,12 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
         r"Temperature $(T - T_{mean})/\Delta T$",
         rf"Ra = $10^{{{np.log10(rayleigh):.0f}}}$,  Pr = {prandtl:g}",
     )
+    # The movie opens on the first record where both layers carry heat by convection (Nu above 1).
+    start = int(np.argmax(np.all([nusselt > 1.01 for _, nusselt in runs.values()], axis=0)))
+    print(f"convection movie starts at t = {2.5 * (start + 1):.1f}")
     frames = []
     with plt.rc_context(PAPER):
-        for index in range(3, shape[0], 2):  # every 5 d/U_ff, from when the instability has grown
+        for index in range(start, shape[0], 2):  # every 5 d/U_ff
             fig = plt.figure(figsize=(6.4, 3.28), dpi=200)  # 1280 px across; small inches keep the text large
             for column, (title, (temperatures, nusselt)) in enumerate(runs.items()):
                 axis = fig.add_axes((0.5 * column, 0.25, 0.5, 0.62), **SOLID)
@@ -759,7 +873,7 @@ def thermal_convection(rayleigh: float = 1.0e4, prandtl: float = 0.1, chandrasek
             fig.text(0.98, 0.04, conditions, ha="right", color=MUTED)
             _colorbar(fig, (0.31, 0.16, 0.38, 0.03), cmap, norm, label, (-0.5, 0, 0.5))
             frames.append(_rgb(fig))
-    _animate(frames, "thermal_convection_3d", width=720, duration=160, quality=44)  # inside 1.18 MB
+    _animate(frames, "thermal_convection_3d", width=720, duration=160, quality=36)  # inside 1.18 MB
 
 
 def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> None:
@@ -802,7 +916,7 @@ def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> Non
             walls.set(xlim=(0, x[-1]), ylim=(0, 1.08 * norm.vmax), xlabel="Distance from the inlet $x/a$")
             walls.set_ylabel(r"Hottest $kT_w/(q\,a)$")
             walls.set_title(rf"Heated wall at t = {when:.0f} $a/\bar u$", fontsize=12)
-            walls.legend(loc="lower right", fontsize=11)
+            walls.legend(loc="lower right")
             for inset in (profiles, walls):
                 inset.tick_params(labelsize=11)
                 inset.xaxis.label.set_size(12)
@@ -1159,9 +1273,16 @@ def benchmark_scaling() -> None:
             key = (entry["case"], environment["platform"].upper(), mode)
             series.setdefault(key, {})[entry["cells"]] = (median, low, high)
 
-    fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.2), constrained_layout=True)
+    # Multi-device runs of the slab-FFT Q2D solve, when their records are present, add a second row.
+    slab_runs = [
+        json.loads(path.read_text(encoding="utf-8")) for path in sorted((RESULTS / "scaling").glob("*.json"))
+    ]
+    slab_runs = [report for report in slab_runs if report.get("fft") == "slab"]
+    rows = 2 if slab_runs else 1
+    fig, grid = plt.subplots(rows, 3, figsize=(14.0, 4.4 * rows), constrained_layout=True, squeeze=False)
+    axes = grid[0]
     styles = {"fp64": "-", "fp32": "--", "mixed": ":"}
-    colors = {"CPU": "tab:blue", "GPU": "tab:red"}
+    colors = {"CPU": SERIES[0], "GPU": SERIES[1]}
     for index, case in enumerate(("core3d_advance", "q2d_evolve")):
         for (name, device, mode), points in sorted(series.items()):
             if name != case:
@@ -1181,11 +1302,11 @@ def benchmark_scaling() -> None:
             )
         axes[index].set_xscale("log")
         axes[index].set_yscale("log")
-        axes[index].set_xlabel("cells")
-        axes[index].set_ylabel("seconds per step (median, 95 % CI)")
-        axes[index].legend(frameon=False, fontsize=8)
-    axes[0].set_title("Staggered 3-D core", fontsize=11)
-    axes[1].set_title("Quasi-2D evolution", fontsize=11)
+        axes[index].set_xlabel("Cells")
+        axes[index].set_ylabel("Time per step (s)")
+        axes[index].legend()
+    axes[0].set_title("Staggered 3-D core")
+    axes[1].set_title("Quasi-2D evolution")
 
     def fastest(case: str, device: str, modes: tuple[str, ...]) -> dict:
         """Per size, the fastest median among the given modes on one device."""
@@ -1194,10 +1315,10 @@ def benchmark_scaling() -> None:
 
     # Each device in its fastest float64-accurate mode, and float32 against float32.
     comparisons = (
-        ("core3d_advance", ("fp64", "mixed"), "-", "tab:purple", "3-D core, float64-accurate"),
-        ("core3d_advance", ("fp32",), "--", "tab:purple", "3-D core, fp32"),
-        ("q2d_evolve", ("fp64",), "-", "tab:green", "Q2D, fp64"),
-        ("q2d_evolve", ("fp32",), "--", "tab:green", "Q2D, fp32"),
+        ("core3d_advance", ("fp64", "mixed"), "-", SERIES[0], "3-D core, float64-accurate"),
+        ("core3d_advance", ("fp32",), "--", SERIES[0], "3-D core, fp32"),
+        ("q2d_evolve", ("fp64",), "-", SERIES[2], "Q2D, fp64"),
+        ("q2d_evolve", ("fp32",), "--", SERIES[2], "Q2D, fp32"),
     )
     for case, modes, style, color, label in comparisons:
         cpu, gpu = fastest(case, "CPU", modes), fastest(case, "GPU", modes)
@@ -1208,18 +1329,52 @@ def benchmark_scaling() -> None:
             )
     low, high = axes[2].get_ylim()
     axes[2].set_ylim(min(low, 5.0), max(high, 30.0))
-    for target, name in ((10.0, "3-D core target"), (20.0, "Q2D target")):
-        axes[2].axhline(target, color="k", ls=":", lw=1)
-        axes[2].annotate(name, (axes[2].get_xlim()[0], target), fontsize=7, va="bottom")
     plain = matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}x")
     axes[2].yaxis.set_major_formatter(plain)
-    axes[2].yaxis.set_minor_formatter(plain)
-    axes[2].tick_params(axis="y", which="minor", labelsize=7)
-    axes[2].set_xlabel("cells")
+    axes[2].set_yticks([5, 10, 20, 50, 100, 200])
+    axes[2].yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    axes[2].set_xlabel("Cells")
     axes[2].set_ylabel("GPU speed-up over CPU")
-    axes[2].set_title("Targets: 10x (3-D core), 20x (Q2D)", fontsize=11)
-    axes[2].legend(frameon=False, fontsize=8)
+    axes[2].set_title("GPU speed-up over the recorded CPU run")
+    axes[2].legend()
+    if slab_runs:
+        _slab_scaling(grid[1], slab_runs)
     _save_webp(fig, STATIC / "device_scaling.webp", dpi=100)
+
+
+def _slab_scaling(axes, reports: list) -> None:
+    """Warm time per solve against device count, for a fixed grid and a fixed slab per device.
+
+    Warm times only: a first call includes compilation and is not always a clean cold measurement.
+    """
+    for index, report in enumerate(reports):
+        color = SERIES[index % len(SERIES)] if index < len(SERIES) else MUTED
+        label = f"{report['machine']}, {report['steps']} steps"
+        for column, kind in ((0, "strong"), (2, "weak")):
+            rows = sorted(report.get(kind, []), key=lambda row: row["devices"])
+            if not rows:
+                continue
+            counts = [row["devices"] for row in rows]
+            warm = np.array([row["warm_s"] for row in rows])
+            axes[column].loglog(counts, warm, "o-", color=color, label=label)
+            if kind == "weak" and counts[0] == 1:
+                axes[1].semilogx(counts, warm[0] / warm, "o-", color=color, label=label)
+    axes[0].set(xlabel="Devices", ylabel="Warm time per solve (s)", title="Strong scaling, fixed grid")
+    axes[1].set(xlabel="Devices", ylabel="Weak efficiency T(1) / T(N)", title="Weak scaling efficiency")
+    axes[2].set(
+        xlabel="Devices", ylabel="Warm time per solve (s)", title="Weak scaling, fixed slab per device"
+    )
+    axes[1].axhline(1.0, color=MUTED, ls=":")
+    axes[1].set_ylim(bottom=0)
+    for axis in (axes[0], axes[2]):
+        axis.yaxis.set_major_locator(matplotlib.ticker.LogLocator(subs=(1, 2, 5)))
+        axis.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda value, _: f"{value:g}"))
+        axis.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    for axis in axes:
+        axis.set_xticks([1, 2, 4, 8])
+        axis.xaxis.set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        axis.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        axis.legend(fontsize=10)
 
 
 def _write_record(path: Path, record: dict) -> None:
@@ -1537,7 +1692,7 @@ def thermal_marangoni() -> None:
             ylabel="z / H",
             title="Return flow: exact (lines)",
         )
-        axes[0].legend(frameon=False, fontsize=8.5)
+        axes[0].legend(0.5)
         _panel(axes[0], "a")
         centres = [np.asarray(c) for c in box.centers[:2]]
         shown = axes[1].pcolormesh(
@@ -1558,7 +1713,7 @@ def thermal_marangoni() -> None:
         ):
             axes[2].plot(times, curve, style, color=color, lw=1.7, label=label)
         axes[2].set(xlabel="time", ylabel="variance of the solute / initial", title="Mixing by the arc")
-        axes[2].legend(frameon=False, fontsize=8.5)
+        axes[2].legend(0.5)
         _panel(axes[2], "c")
         _save_webp(fig, STATIC / "thermal_marangoni.webp", dpi=110, palette=True)
 
@@ -1643,7 +1798,7 @@ def channel_movie() -> None:
             axis.set_axis_off()
             fig.text(0.03, 0.95, "Turbulent channel, Re = 6667, Ha = 30", va="top")
             fig.text(0.03, 0.87, "Streamwise velocity fluctuation; top face at $z^+ = 15$", va="top",
-                     color=MUTED, fontsize=11)  # fmt: skip
+                     color=MUTED)  # fmt: skip
             _colorbar(
                 fig, (0.66, 0.84, 0.3, 0.03), cmap, norm, r"$(u - \langle u\rangle)/\bar u$", (-0.3, 0, 0.3)
             )
@@ -1731,12 +1886,12 @@ def fringe_movie(frames: int = 24, view: tuple[float, float] = (24.0, -52.0)) ->
             axis.quiver(x[0], -1.0, 0.0, 0.0, 0.0, 0.9, color=INK, lw=1.2, arrow_length_ratio=0.25)
             axis.text(x[0], -1.0, 1.0, r"$\mathbf{B}$", color=INK)
             axis.quiver(x[0], -1.0, 0.0, 2.5, 0.0, 0.0, color=INK, lw=1.2, arrow_length_ratio=0.15)
-            axis.text(x[0] + 2.8, -1.0, 0.0, "flow", color=INK, fontsize=11)
+            axis.text(x[0] + 2.8, -1.0, 0.0, "flow", color=INK)
             fig.text(
                 0.97, 0.95, "Duct leaving a magnet, Ha = 100 to 0, insulating walls", ha="right", va="top"
             )
             fig.text(0.97, 0.87, "Current lines above the mid-plane; field strength on the back wall", ha="right",
-                     va="top", color=MUTED, fontsize=11)  # fmt: skip
+                     va="top", color=MUTED)  # fmt: skip
             _colorbar(
                 fig, (0.05, 0.14, 0.3, 0.03), cmap, norm, r"Velocity on the mid-plane $u/\bar u$", (0, 1, 2)
             )
@@ -1765,10 +1920,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--only",
-        choices=("q2d", "hunt", "ladder", "scaling", *THERMAL, *NUMERICS, *MOVIES),
+        choices=("q2d", "hunt", "ladder", "pipe", "scaling", *THERMAL, *NUMERICS, *MOVIES),
         help="Regenerate one asset group.",
     )
     args = parser.parse_args()
+    plt.rcParams.update(PAPER)
     STATIC.mkdir(parents=True, exist_ok=True)
     if args.only in (None, "q2d"):
         q2d_turbulence()
@@ -1776,6 +1932,8 @@ def main() -> None:
         hunt_sweep()
     if args.only in (None, "ladder"):
         validation_ladder()
+    if args.only in (None, "pipe"):
+        pipe_sweep()
     for name, figure in THERMAL.items():
         if args.only in (None, name):
             figure()
