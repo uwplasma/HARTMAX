@@ -79,8 +79,9 @@ damping and viscosity, central transport, and the lift carrying the inlet.
 
 **Newton** takes the same residual and start. The unknown is the correction to the lift. Each update is a flexible
 GMRES solve (`solvax.gcrot`, 120 per cycle, tolerance 1e-3) preconditioned by the Stokes-limit operator's inverse, a CG
-solve to 0.1. There are at most twelve updates. Both methods differentiate through `solvax.root_solve` and agree on the
-drop and its gradient to $10^{-6}$ ([Derivatives](numerics/derivatives.md)).
+solve to 0.1. There are at most twelve updates, and Newton accepts the root at the march's test. Both methods
+differentiate through `solvax.root_solve` and agree on the drop and its gradient to $10^{-6}$
+([Derivatives](numerics/derivatives.md)).
 
 **Which to use.** `method="auto"` marches while the Courant step $\Delta t_C$ is at most four damping steps
 $\Delta t_D=4/\lambda_{\max}$, and takes Newton otherwise. The table gives warm medians on the loaded laptop, on

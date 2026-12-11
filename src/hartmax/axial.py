@@ -441,7 +441,7 @@ def _steady_root(
 
         w = inside(jax.lax.stop_gradient(flat) - flat_lift)
         w, _, work, norm = jax.lax.while_loop(going, update, (w, 0, 0, jnp.linalg.norm(function(w))))
-        root, converged = flat_lift + inside(w), norm <= 10.0 * tolerance * reference
+        root, converged = flat_lift + inside(w), norm <= tolerance * reference  # the march's test
 
     status = jax.lax.cond(
         converged, lambda _: jnp.asarray(CONVERGED), lambda x: _watch(chunk, residual, x), root
