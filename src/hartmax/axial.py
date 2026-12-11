@@ -205,7 +205,7 @@ def fringe_duct(
     downstream: float = 10.0,
     spacing: float = 0.25,
     cells: int = 24,
-    cells_in_layer: int = 6,
+    cells_in_layer: int | None = None,
     flow_rate: float = 4.0,
     solenoidal: bool = False,
     advection: str = "off",

@@ -221,7 +221,7 @@
       "id": "samper-table-i",
       "kind": "reference_data",
       "path": "hartmax/data/benchmarks/references/samper-table-i.toml",
-      "sha256": "8140a5a19438baea503112be6247c4394fea0c4c7ce0f4bd75a81e74bc664105",
+      "sha256": "6a429458dea1db3bfd7cd24de775485fbff03be7c28a5b2c6a506500c285115e",
       "title": "High-Hartmann-number reference flow rates"
     },
     {

@@ -14,8 +14,9 @@
 
 HARTMAX solves liquid metal flowing through strong magnetic fields. It handles ducts and pipes with insulating or
 conducting walls, three-dimensional ducts leaving a magnet, heat transfer through steel walls, and
-quasi-two-dimensional vortex dynamics. Every result is differentiable end to end, so a design study can take
-gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
+quasi-two-dimensional vortex dynamics. Steady solves and time runs give reverse-mode gradients, within the
+[documented limits](https://hartmax.readthedocs.io/en/latest/getting_started/problem.html#derivatives), so a design
+study can take gradients through the solve. It runs on a CPU or a GPU, and [SOLVAX](https://github.com/uwplasma/SOLVAX) supplies
 the solvers and implicit derivatives.
 
 ![Hunt duct side-layer jets from Ha 20 to 1000](docs/_static/hunt_side_layers.webp)
@@ -41,8 +42,8 @@ print(float(solution.velocity[0].data.max()))
 ```
 
 `solve` takes a `Problem` and a `Solver`, and a TOML file builds the same objects. The
-[first run](https://hartmax.readthedocs.io/en/latest/getting_started/first_run.html) walks through it and checks the
-answer against the exact profile.
+[first run](https://hartmax.readthedocs.io/en/latest/getting_started/first_run.html) walks through a solve and checks
+Hartmann flow between two plates against its exact profile.
 
 ## What it does
 
@@ -55,7 +56,55 @@ answer against the exact profile.
 - **Runs in time,** by `Solver(method="euler" | "rk3", dt=, steps=)`. An `Output` writes records, ParaView files and
   a summary, and a later run restarts from them bit for bit.
 - **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
+- **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into
+  grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
+
+## Running in parallel
+
+A study of many cases is an ensemble. `hartmax.ensemble(run, members)` runs `run` on every member as one compiled
+program, with the members split over every device the process sees:
+
+```python
+import jax.numpy as jnp
+import hartmax
+from hartmax.fields import Uniform
+
+hartmax.configure(dtype="float64")  # before the first array; members are built in the solver's dtype
+base = hartmax.channel(R=500, ha=20, cells=(32, 32, 32))
+solver = hartmax.Solver(method="rk3", dt=0.02, steps=20, dtype="float64")
+
+def run(ha):  # the preset's field strength is Ha times the square root of the viscosity
+    field = Uniform(strength=ha * base.viscosity**0.5, direction=(0.0, 0.0, 1.0))
+    return hartmax.solve(base.replace(B=field), solver).velocity[0].data
+
+velocities = hartmax.ensemble(run, jnp.linspace(10.0, 30.0, 8, dtype=jnp.float64))  # a Hartmann sweep, one program
+```
+
+Members may differ in their start, heat source, Q2D state and coefficients, and the strength of a uniform field;
+members that differ in mesh or material, or in the drive of a run in time, are refused. The answers match a loop over
+`hartmax.solve` to round-off, and `jax.grad` passes through. Define `run` once, outside any loop: its compiled
+program is kept while it lives and while what it reads is unchanged. `base` and `solver` above are read from
+globals; reassigning either, or changing an attribute of an object `run` reads, traces again on the next call,
+where `jax.jit` of the same function would return the old answer. An array changed in place is not seen. The options,
+with the
+[measurements](https://hartmax.readthedocs.io/en/latest/how_to/parallel.html):
+
+- **One device:** `devices=1`, a plain `jax.vmap`. Small members fill a device better together. Every member is mapped
+  at once, so `chunk=k` bounds the memory to `k` members at a time: 16 members of a 48³ float64 channel peaked at
+  2.4 GB on one CPU, 1.5 GB with `chunk=4` and 0.8 GB with `chunk=1`, for 1.2× and 1.8× the time.
+- **The devices of one node, the default:** one process. On four A100-40GB cards a 16-member sweep of a Stokes-limit
+  channel at 64³ in float64 runs at 0.98 of four times one card's speed.
+- **Several nodes:** one process per node, each running its share of the members on its own cards, launched by
+  `srun -N 4 --ntasks-per-node=1 --gpus-per-node=4 python sweep.py`; 64 members of that channel run at 0.90 on 16 cards.
+- **One large run** stays on one device: 512³ in float64 and 768³ in float32 fit a 40 GB card. Sharding one run's
+  arrays over four cards ran at 0.18–0.36 efficiency, so HARTMAX does not split a run.
+
+Each process starts in about 8 s with a warm compilation cache and 12.5 s cold (A100, 64³), so the time to the
+answer for 64 members of 1000 steps reaches 0.69, 0.67 and 0.48 of one card's speed on 1, 2 and 4 nodes. On a cluster
+set `HARTMAX_COMPILATION_CACHE` to one directory on scratch shared by every job; a short warm-up job of the same
+shape (members per device and steps) fills it. Members too small to fill a card (32³, or few per card) and float32
+scale at 0.6–0.8.
 
 ## Validation
 
@@ -74,6 +123,7 @@ gives every result with its gate, what is still at the research stage, and the m
 | `python examples/hunt_example.py` | conducting walls, side-layer jets |
 | `python examples/fringe_duct_example.py` | duct leaving a magnet, its drop and the drop's field derivative |
 | `python examples/open_duct_inertia_example.py` | inertial share of the fringe drop |
+| `python examples/crucible_pool_example.py` | pool stirred by an arc on its free surface, and the mixing's gradient |
 | `python examples/q2d_turbulence_demo.py` | Q2D vorticity evolution and energy decay |
 
 [`examples/catalog.toml`](examples/catalog.toml) lists each example's parameters and evidence status, and

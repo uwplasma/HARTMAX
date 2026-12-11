@@ -361,7 +361,7 @@ def wall_resolving_faces(
     if reach < half_width:
         raise ValueError(
             f"{count} cells reach {reach:.4g} of the required {half_width:.4g}; "
-            "increase count, cells_in_layer or max_ratio"
+            "increase count or max_ratio, or lower cells_in_layer"
         )
     # Scaling down to fill the half-width only thins the inner cells further,
     # so the layer request is still satisfied after this rescaling.
@@ -429,7 +429,7 @@ def _fitted_ratio(count: int, half_width: float, layer_thickness: float, cells_i
     if not reaches(high):
         raise ValueError(
             f"{count} cells cannot span {half_width:.4g} while resolving a layer of "
-            f"{layer_thickness:.4g}; increase count or cells_in_layer"
+            f"{layer_thickness:.4g}; increase count or lower cells_in_layer"
         )
     for _ in range(60):
         middle = 0.5 * (low + high)

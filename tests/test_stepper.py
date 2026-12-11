@@ -302,6 +302,8 @@ def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
     )
     with pytest.raises(ValueError, match="under 23.6204 for a field along an axis, got 25"):
         advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    scaled = advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3, field_scale=0.5)
+    assert np.all(scaled.finite)
     advance(duct, 1, viscous=duct.viscous_factorizations(), scheme=EULER)
     line = ChannelProblem(
         Grid(uniform_faces(1, 0.0, 1.0), uniform_faces(1, 0.0, 1.0), faces),

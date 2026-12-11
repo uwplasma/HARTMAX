@@ -55,6 +55,7 @@ from .core3d import (
     ChannelProblem,
     ImposedField,
     _factorization,
+    component_conditions,
     electric_state,
     enforce_face_constraints,
     face_currents,
@@ -69,6 +70,7 @@ from .ops import face_inner_product, momentum_advection, staggered_laplacian
 from .poisson import (
     FastDiagonalHelmholtz,
     FastDiagonalPoisson,
+    _box_corrections,
     assemble_staggered_axis_operator,
     fast_diagonal_helmholtz,
 )
@@ -161,11 +163,11 @@ def momentum_terms(
     drive = _drive(problem, forcing)
     _, force = electric_state(velocity, problem, factorization, field_scale)
     body = face_lorentz_force(force, problem)
-    conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
+    per_component = tuple(component_conditions(problem, c) for c in range(3))
     transport = (
         None
         if problem.advection == "off"
-        else momentum_advection(velocity, conditions, limited=problem.advection == "limited")
+        else momentum_advection(velocity, per_component, limited=problem.advection == "limited")
     )
     viscosity, density = attribute(problem, "viscosity"), attribute(problem, "density")
     terms = []
@@ -174,7 +176,7 @@ def momentum_terms(
         # face force already carries the whole Lorentz contribution, so subtracting
         # it here as well would count the same physics twice.
         value = (
-            viscosity * staggered_laplacian(field, conditions).data
+            viscosity * staggered_laplacian(field, per_component[component]).data
             + (body[component].data + drive[component]) / density
         )
         if transport is not None:
@@ -268,12 +270,11 @@ def _isotropic_viscous(
     """
     if rate is None:
         rate = float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
-    conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
     return tuple(
         fast_diagonal_helmholtz(
             problem.grid,
             velocity_offset(component),
-            conditions,
+            component_conditions(problem, component),
             shift=1.0 + pseudo_step * rate,
             coefficient=pseudo_step * float(problem.viscosity),
             precision=problem.precision,
@@ -488,7 +489,11 @@ def _projection_solves(problem: ChannelProblem, pseudo_step: float) -> tuple:
     solves = list(_isotropic_viscous(problem, pseudo_step))
     field = np.asarray(problem.magnetic_field, dtype=float) * float(problem.conductivity)
     axis = int(np.argmax(np.abs(field)))
-    if np.count_nonzero(field) == 1 and not problem.conditions[axis].is_periodic:
+    if (
+        np.count_nonzero(field) == 1
+        and not problem.conditions[axis].is_periodic
+        and not any(s for pair in problem.slip for s in pair)
+    ):
         for component in range(3):
             if component != axis and problem.conditions[component].is_periodic:
                 solves[component] = _FieldLine(problem, component, axis, pseudo_step)
@@ -588,20 +593,13 @@ def _stokes_limit_root(
         return jax.tree.map(lambda u, a, q: u - a - q, velocity, operator(scale, inside), inside)
 
     def staged_cg(weights, scale, inside, start):
-        rest = jax.tree.map(jnp.zeros_like, inside) if start is None else start
-        rest_leaves = jax.tree.leaves(rest)
-
         def matvec(y):
-            # CG's first product is with a zero start, and the operator is linear: skip it rather
-            # than put a whole operator application into the program. Anything else is applied.
-            if start is None and all(a is b for a, b in zip(jax.tree.leaves(y), rest_leaves, strict=True)):
-                return jax.tree.map(jnp.zeros_like, y)
             return jax.tree.map(jnp.negative, operator(scale, jax.tree.map(jnp.divide, y, weights)))
 
         result = solvax.pcg(
             matvec,
             inside,
-            x0=rest,
+            x0=start,  # None is SOLVAX's zero start: no operator application before the loop
             precond=lambda r: jax.tree.map(jnp.multiply, precond(r), weights),
             rtol=tolerance,
             max_steps=max_iterations,
@@ -717,7 +715,7 @@ def solve_steady_state(
 
     # At rest the velocity terms vanish exactly, and so does the potential solve they feed.
     initial = residual(start) if velocity is not None else _rest_residual(problem, factorization, forcing)
-    scale = _norm(initial)
+    scale = _volume_norm(initial, problem)
 
     precond = _preconditioner(
         problem, factorization, viscous, host_scalar(problem, _pseudo_step, pseudo_step)
@@ -770,7 +768,7 @@ def solve_compiled(problem: ChannelProblem) -> SteadySolution:
     return SteadySolution(velocity, pressure, potential, residual)
 
 
-@functools.lru_cache(maxsize=16)
+@_programs.cache(16)
 def _program(problem: ChannelProblem):
     return shared_or_embedded(problem, _solve_program)
 
@@ -803,10 +801,12 @@ def shape_key(problem: ChannelProblem) -> tuple:
         problem.precision,
         pattern,
         tuple(bool(c) for c in problem.wall_conductance),
+        all(problem.wall_conductance) and _box_corrections(problem.wall_conductance),  # box corrections
         tuple(pair and tuple(end and len(end[1]) for end in pair) for pair in problem.wall_layers),
         tuple(tuple(wall and wall.cells for wall in pair) for pair in problem.solid_walls),
         bool(problem.conductivity),
         jax.default_backend(),
+        jnp.result_type(float).name,
     )
 
 
@@ -896,7 +896,7 @@ def _shared(key, problem: ChannelProblem, build, arguments):
 
 def _finish(root, residual, scale, tolerance, problem, factorization, field_scale, forcing) -> SteadySolution:
     """Certify the root on the residual both routes share, then report its fields."""
-    final = _norm(residual(root))
+    final = _volume_norm(residual(root), problem)
     accepted = (
         jnp.isfinite(final) & jnp.isfinite(scale) & (final <= 10.0 * tolerance * jnp.maximum(scale, 1.0))
     )
@@ -963,6 +963,17 @@ def _dot(first: tuple[Field, Field, Field], second: tuple[Field, Field, Field]):
 
 def _norm(velocity: tuple[Field, Field, Field]):
     return jnp.sqrt(sum(jnp.sum(field.data**2) for field in velocity))
+
+
+def _volume_norm(velocity: tuple[Field, Field, Field], problem: ChannelProblem):
+    """The residual's norm in the face volumes, scaled to equal :func:`_norm` on a uniform mesh.
+
+    The plain norm counts a cell 5e-7 thick like one 1e-2 thick, so on graded meshes its
+    float64 floor (the residual's own rounding) reaches the certified 10 tol.
+    """
+    weights = _face_weights(problem)
+    total = sum(w.data.size for w in weights) / sum(jnp.sum(w.data) for w in weights)
+    return jnp.sqrt(total * sum(jnp.sum(w.data * f.data**2) for f, w in zip(velocity, weights, strict=True)))
 
 
 # Fully developed duct design at fixed field, materials and geometry: flow is linear in the drive, Q = G f.

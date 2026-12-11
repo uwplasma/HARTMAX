@@ -5,8 +5,8 @@ writes the record ``{name}_{step:06d}.npz`` (the state, exactly) and the ParaVie
 (``.vts`` on a polar grid), gathered in ``{name}.pvd``; the first rejected chunk stops the run and writes only
 ``{name}_{step:06d}_rejected.npz``, which imports but does not resume. ``{name}_summary.json`` holds ``accepted``,
 the rejection and the finite flag, last and largest of each diagnostic, folded chunk by chunk so that it does not
-grow with the run; the log is the solver's text (:class:`StreamingSolverLogger`, to stderr and ``{name}.log``)
-beside a JSON line per chunk in ``{name}.jsonl``. A record resumes the run that wrote it bit for bit, because a
+grow with the run; the log (to stderr and ``{name}.log``) states the run and, per chunk, the values it measured,
+which ``{name}.jsonl`` holds as a JSON line. A record resumes the run that wrote it bit for bit, because a
 step boundary is the whole state; ``Start(path=, mode="import")`` takes only its fields.
 """
 
@@ -17,10 +17,9 @@ import hashlib
 import json
 import math
 import sys
-import time
+import time as _time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
 
 import jax
 import jax.numpy as jnp
@@ -138,7 +137,7 @@ def read_record(path: str | Path, template, identity: str | None = None):
         ok = False
     if not ok or len(arrays) != len(leaves) + 5:
         raise ValueError(
-            f"{path} is not a {_SCHEMA} record of version {_VERSION} for this state (one written before the state gained a leaf is refused)"
+            f"{path} is not a {_SCHEMA} record of version {_VERSION} for this state (one written before the state gained a leaf, as a flow-rate run's drive, is refused: import its velocity as `start`)"
         )
     if identity is not None and str(arrays["identity"]) != identity:
         raise ValueError(f"{path} was written for another problem or solver (import it with mode='import')")
@@ -240,185 +239,6 @@ def cells_of(fields: dict, names=None) -> dict:
     return cells
 
 
-# The log: the solver's text, kept.
-
-
-@dataclass(frozen=True)
-class RestartLogInfo:
-    enabled: bool = False
-    path: str | None = None
-    start_time: float = 0.0
-    reset_histories: bool = True
-
-
-@dataclass(frozen=True)
-class SolverStepRecord:
-    step_index: int
-    time: float
-    u_max: float
-    mean_velocity: float
-    current_max: float
-    lorentz_max: float
-    residual: float
-    potential_residual: float
-    potential_iterations: float
-    linear_residual: float
-    linear_iterations: float
-    applied_forcing: float
-    courant_like: float
-    ohmic_power: float
-    volumetric_flow_rate: float
-    div_current_max: float
-    gauge_residual: float
-    interface_current_residual: float
-    charge_balance_residual: float = 0.0
-    potential_initial_residual: float = 0.0
-    linear_initial_residual: float = 0.0
-
-
-@dataclass(frozen=True)
-class LoggingSpec:
-    enabled: bool = True
-    banner: bool = True
-    print_footer: bool = True
-    flush: bool = True
-    step_stride: int = 1
-
-    def is_enabled(self) -> bool:
-        return bool(self.enabled)
-
-
-class StreamingSolverLogger:
-    def __init__(self, config: LoggingSpec | None = None, *, stream: TextIO | None = None) -> None:
-        self.config = config or LoggingSpec()
-        self.streams: list[TextIO] = [stream or sys.stdout]
-        self._start_time = time.perf_counter()
-        self._max_steps: int | None = None
-        self._target_final_time: float | None = None
-
-    def add_stream(self, stream: TextIO) -> None:
-        self.streams.append(stream)
-
-    def _write(self, line: str = "") -> None:
-        for stream in self.streams:
-            print(line, file=stream, flush=self.config.flush)
-
-    def emit_header(
-        self,
-        *,
-        name: str,
-        mode: str,
-        solver: str,
-        geometry: str,
-        cells: tuple,
-        domain: tuple,
-        dt: float,
-        end: float,
-        max_steps: int,
-        potential: str,
-        field: tuple,
-        forcing: float,
-        target_mean_velocity: float | None = None,
-        reference_mean_velocity: float | None = None,
-        restart: RestartLogInfo | None = None,
-    ) -> None:
-        if not self.config.is_enabled():
-            return
-        self._max_steps, self._target_final_time = int(max_steps), float(end)
-        if self.config.banner:
-            self._write("HARTMAX solver")
-        self._write(
-            f"case={name} mode={mode} solver={solver} geometry={geometry} cells=({cells[0]},{cells[1]},{cells[2]})"
-        )
-        self._write(
-            f"domain=({domain[0]:.6e},{domain[1]:.6e},{domain[2]:.6e}) dt={dt:.6e} end={end:.6e} max_steps={self._max_steps}"
-        )
-        self._write(f"potential={potential}")
-        self._write(
-            f"field={field[0]} value={field[1]} forcing={forcing:.6e} "
-            f"target_mean_velocity={target_mean_velocity} reference_mean_velocity={reference_mean_velocity}"
-        )
-        if restart is not None and restart.enabled:
-            self._write(
-                f"restart={restart.path} start={restart.start_time:.6e} reset_histories={restart.reset_histories}"
-            )
-
-    def _progress_fraction(self, record: SolverStepRecord) -> float | None:
-        candidates: list[float] = []
-        if self._max_steps is not None and self._max_steps > 0:
-            candidates.append(record.step_index / float(self._max_steps))
-        if self._target_final_time is not None and self._target_final_time > 0.0:
-            candidates.append(record.time / float(self._target_final_time))
-        if not candidates:
-            return None
-        return min(max(max(candidates), 0.0), 1.0)
-
-    @staticmethod
-    def _format_seconds(seconds: float | None) -> str:
-        if seconds is None or not math.isfinite(float(seconds)):
-            return "unknown"
-        total = max(float(seconds), 0.0)
-        minutes, secs = divmod(total, 60.0)
-        hours, minutes = divmod(minutes, 60.0)
-        if hours >= 1.0:
-            return f"{int(hours):02d}:{int(minutes):02d}:{secs:04.1f}"
-        return f"{int(minutes):02d}:{secs:04.1f}"
-
-    def emit_step(self, record: SolverStepRecord) -> None:
-        if not self.config.is_enabled():
-            return
-        if record.step_index > 1 and (record.step_index - 1) % max(self.config.step_stride, 1) != 0:
-            return
-        elapsed = time.perf_counter() - self._start_time
-        progress = self._progress_fraction(record)
-        average_step = elapsed / max(record.step_index, 1)
-        estimated_total = elapsed / progress if progress is not None and progress > 0.0 else None
-        remaining = estimated_total - elapsed if estimated_total is not None else None
-        self._write(
-            f"step={record.step_index} time={record.time:.6e} residual={record.residual:.6e} "
-            f"max_u={record.u_max:.6e} mean_u={record.mean_velocity:.6e} Q={record.volumetric_flow_rate:.6e}"
-        )
-        self._write(
-            f"potential_residual={record.potential_residual:.6e} potential_steps={int(record.potential_iterations)} "
-            f"linear_residual={record.linear_residual:.6e} linear_steps={int(record.linear_iterations)}"
-        )
-        self._write(
-            f"max_j={record.current_max:.6e} max_lorentz={record.lorentz_max:.6e} "
-            f"div_j={record.div_current_max:.6e} charge={record.charge_balance_residual:.6e} "
-            f"gauge={record.gauge_residual:.6e} interface_current={record.interface_current_residual:.6e}"
-        )
-        self._write(
-            f"forcing={record.applied_forcing:.6e} courant={record.courant_like:.6e} "
-            f"ohmic_power={record.ohmic_power:.6e}"
-        )
-        if progress is None:
-            self._write(f"elapsed={elapsed:.3f}s average_step={average_step:.3f}s")
-        else:
-            self._write(
-                f"progress={100.0 * progress:.1f}% elapsed={elapsed:.3f}s average_step={average_step:.3f}s "
-                f"remaining={self._format_seconds(remaining)} total={self._format_seconds(estimated_total)}"
-            )
-        self._write("")
-
-    def emit_footer(self, name: str, final: float, residual: float | None) -> None:
-        if not self.config.is_enabled() or not self.config.print_footer:
-            return
-        elapsed = time.perf_counter() - self._start_time
-        found = "" if residual is None else f" residual={float(residual):.6e}"
-        self._write(f"completed case={name} time={final:.6e}{found} elapsed={elapsed:.3f}s")
-
-
-# One run's files.
-
-_STEP = {  # a history series to the log's field
-    "divergence": "residual",
-    "mass_residual": "residual",
-    "charge_residual": "charge_balance_residual",
-    "joule_power": "ohmic_power",
-    "advective_cfl": "courant_like",
-}
-
-
 def rejection(series: dict, limits: dict, done: int) -> dict | None:
     """Return the first sample of a chunk's ``series`` outside the run's ``limits``, its step and reasons, or None.
 
@@ -448,10 +268,18 @@ def rejection(series: dict, limits: dict, done: int) -> dict | None:
     }
 
 
+def _text_of(value) -> str:
+    """A logged value: a flag as true or false, a count as an integer, else six digits."""
+    value = np.asarray(value)
+    if value.dtype == bool:
+        return str(bool(value)).lower()
+    return str(int(value)) if np.issubdtype(value.dtype, np.integer) else f"{float(value):.6e}"
+
+
 class Session:
     """The files of one run: fed an accepted or rejected chunk at a time, closed with the summary.
 
-    ``header`` is the log's description of the run (see :meth:`StreamingSolverLogger.emit_header`), ``first``
+    ``header`` is the log's description of the run (``hartmax.solver._header``), ``first``
     the step it starts at, ``grid`` the ParaView grid, ``limits`` and ``restart`` what the summary records.
     """
 
@@ -463,23 +291,32 @@ class Session:
         self.limits, self.restart = limits, restart
         self.dir, self.frames, self.extremes, self.rejected = Path(output.dir), [], {}, None
         self.done, self.time, self.handles, self.log = first, first * dt if time is None else time, [], None
+        self.steps, self.started = steps, _time.perf_counter()
         self.dir.mkdir(parents=True, exist_ok=True)
         if output.log:
-            self.log, mode = StreamingSolverLogger(stream=sys.stderr), "a" if first else "w"
+            self.log, mode = True, "a" if first else "w"
             self.handles = [
                 open(self.dir / f"{output.name}{suffix}", mode, encoding="utf-8")
                 for suffix in (".log", ".jsonl")
             ]
-            self.log.add_stream(self.handles[0])
-            info = None if restart is None else RestartLogInfo(True, restart["path"], self.time, False)
-            self.log.emit_header(
-                name=output.name,
-                **header,
-                dt=dt,
-                end=(first + steps) * dt if time is None else time + steps * dt,
-                max_steps=first + steps,
-                restart=info,
+            h, end = header, (first + steps) * dt if time is None else time + steps * dt
+            (nx, ny, nz), (lx, ly, lz) = h["cells"], h["domain"]
+            self._say(
+                "HARTMAX solver",
+                f"case={output.name} mode={h['mode']} solver={h['solver']} geometry={h['geometry']} cells=({nx},{ny},{nz})",
+                f"domain=({lx:.6e},{ly:.6e},{lz:.6e})"
+                + (f" dt={dt:.6e} end={end:.6e} max_steps={first + steps}" if steps else ""),
+                f"potential={h['potential']}",
+                " ".join(
+                    f"{k}={v}" if isinstance(v, str | tuple) else f"{k}={float(v):.6e}"
+                    for k, v in h["drive"].items()
+                ),
+                *([] if restart is None else [f"restart={restart['path']} start={self.time:.6e}"]),
             )
+
+    def _say(self, *lines: str) -> None:
+        for stream in (sys.stderr, self.handles[0]):
+            print(*lines, sep="\n", file=stream, flush=True)
 
     def _label(self, step: int) -> Path:
         return self.dir / f"{self.output.name}_{step:06d}"
@@ -497,11 +334,20 @@ class Session:
         self.fold(series)
         if self.log and series:
             last = {name: float(np.asarray(v)[-1]) for name, v in series.items()}
-            known = {_STEP[n]: v for n, v in last.items() if n in _STEP}
             speed = [np.max(np.abs(np.asarray(getattr(p, "data", p)))) for p in fields.get("velocity", ())]
-            known["u_max"] = float(max(speed, default=math.nan))
-            blank = {f.name: 0.0 for f in dataclasses.fields(SolverStepRecord)[2:]}
-            self.log.emit_step(SolverStepRecord(step, self.time, **{**blank, **known}))
+            measured = {"max_u": float(max(speed))} if speed else {}
+            ends = {name: np.asarray(v)[-1] for name, v in series.items()}
+            done, elapsed = (step - self.first) / self.steps, _time.perf_counter() - self.started
+            self._say(
+                " ".join(
+                    [
+                        f"step={step} time={self.time:.6e}",
+                        *(f"{n}={_text_of(v)}" for n, v in (measured | ends).items()),
+                    ]
+                ),
+                f"progress={100.0 * step / (self.first + self.steps):.1f}% elapsed={elapsed:.3f}s "
+                f"remaining={elapsed * (1.0 / done - 1.0):.3f}s",
+            )
             self.handles[1].write(json.dumps({"step": step, "time": self.time, **last}) + "\n")
             self.handles[1].flush()
 
@@ -513,7 +359,7 @@ class Session:
             write_record(f"{self._label(step)}_rejected", state, "", step, rejected=rejected)
         self.fold(series)
         if self.log:
-            self.log._write(f"rejected at step {rejected['step']}: {'; '.join(rejected['reasons'])}")
+            self._say(f"rejected at step {rejected['step']}: {'; '.join(rejected['reasons'])}")
 
     def fold(self, series: dict) -> None:
         """Fold a chunk's ``series`` into the summary's last, largest magnitude and finite flag.
@@ -560,6 +406,19 @@ class Session:
         if o.summary:
             (self.dir / f"{o.name}_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         if self.log:
-            self.log.emit_footer(o.name, self.time, info.get("residual"))
+            found = [
+                f"{n}={info[n]:.6e}" for n in ("pressure_gradient", "flow_rate", "residual") if n in info
+            ]
+            elapsed = _time.perf_counter() - self.started
+            self._say(
+                " ".join(
+                    [
+                        f"completed case={o.name}",
+                        *([f"time={self.time:.6e}"] if self.steps else []),
+                        *found,
+                        f"elapsed={elapsed:.3f}s",
+                    ]
+                )
+            )
             self.abort()
         return summary

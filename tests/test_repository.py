@@ -191,7 +191,7 @@ def test_draft_ci_defers_numerics_without_skipping_ready_or_coverage_jobs(tmp_pa
                 "quality": full or targeted,
                 "pr-impact": event == "pull_request" and not draft and targeted,
                 "pr-tests": event == "pull_request" and not draft and full,
-                "compatibility": event != "pull_request" and full,
+                "compatibility": full and (event != "pull_request" or not draft),
                 "coverage": event != "pull_request" and full,
             }
             for job, enabled in expected.items():
@@ -368,6 +368,7 @@ EXPECTED_ROOT_API = {
     "Solver",
     "Output",
     "solve",
+    "ensemble",
     "duct",
     "channel",
     "fringe_duct",
@@ -523,6 +524,7 @@ def test_curated_examples_use_submodules_and_linear_scripts_are_editable() -> No
         root_imports = {alias.name for node in imports for alias in node.names}
         assert root_imports <= stable, f"{path} imports unsupported root APIs: {root_imports - stable}"
         linear_limits = {
+            "crucible_pool_example.py": 140,
             "fringe_duct_example.py": 160,
             "hartmann_example.py": 160,
             "hunt_example.py": 160,
@@ -544,7 +546,7 @@ def test_curated_examples_declare_user_facing_contracts(tmp_path: Path) -> None:
     inventory = build_inventory()["inventory"]
     curated = inventory["curated_examples"]
     assert {item["path"] for item in curated} == set(inventory["examples"])
-    assert len(curated) == 10
+    assert len(curated) == 11
     for item in curated:
         assert item["command"]
         assert item["outputs"]
@@ -617,6 +619,7 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
         r"make_(?:hartmann|shercliff|hunt)_case|solve_fully_developed|CaseSpec|RunConfig"
         r"|hartmax\.(?:cases|io|fully_developed|coreflow)\b|load_run_config|write_solution_outputs"
         r"|hartmann_validation|MagneticFieldSpec|HARTMAX_XLA_DEFAULTS"
+        r"|StreamingSolverLogger|SolverStepRecord|LoggingSpec|RestartLogInfo"
     )
     allowed = (
         "plan.md",
@@ -649,3 +652,22 @@ def test_gpu_gemm_adds_its_xla_flag_once_and_keeps_the_users(monkeypatch: pytest
     monkeypatch.setenv("XLA_FLAGS", "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false")
     hartmax.configure(gpu_gemm=True)
     assert os.environ["XLA_FLAGS"] == "--xla_gpu_enable_triton_gemm=true --xla_cpu_enable_fast_math=false"
+
+
+def test_every_cited_doi_and_arxiv_number_is_in_the_bibliography():
+    """A DOI or arXiv number in the docs, tests, validation, source, examples or scripts has an entry there."""
+    root = Path(__file__).resolve().parents[1]
+    bibliography = (root / "docs/reference/bibliography.md").read_text(encoding="utf-8").lower()
+    cited = re.compile(
+        r"\b10\.\d{4,9}/[^\s)\"'\]`,;<>]+|(?<=arxiv:)\d{4}\.\d{4,5}|(?<=arxiv\.org/abs/)\d{4}\.\d{4,5}"
+    )
+    tree = ["git", "ls-files", "docs", "tests", "validation", "src", "examples", "scripts"]
+    listing = subprocess.run(tree, cwd=root, capture_output=True, check=True, text=True).stdout.split()
+    missing = {
+        f"{name}: {match.group(0).rstrip('.')}"
+        for name in listing
+        if name.endswith((".md", ".py", ".toml", ".json")) and name != "docs/reference/bibliography.md"
+        for match in cited.finditer((root / name).read_text(encoding="utf-8").replace("arXiv", "arxiv"))
+        if match.group(0).rstrip(".").lower() not in bibliography
+    }
+    assert not missing, "\n".join(sorted(missing))

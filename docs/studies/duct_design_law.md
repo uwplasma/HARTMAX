@@ -486,7 +486,7 @@ These are forced-convection screening results. For the candidate, buoyancy again
 with $Ri_a = 0.17$ against 0.02 for the square. Against the Lorentz force at the flow speed it is small, with $Ri_a/N_a$
 0.027 for the candidate and 0.015 for the square. This page has not qualified buoyancy, its direction, the electrical
 walls' closure or the thermal entrance. Mixed-convection MHD studies show buoyancy reorganizing the flow and the wall
-temperatures in heated ducts (Zikanov et al. 2013; Vetcha, Smolentsev and Abdou; Mistrangelo et al. 2025), so a
+temperatures in heated ducts (Zikanov et al. 2013; Vetcha, Smolentsev and Abdou 2009; Mistrangelo et al. 2025), so a
 coupled buoyant calculation with the direction of gravity declared has to come before an engineering choice.
 
 **At a fixed duty per channel** the two ducts compare as follows.

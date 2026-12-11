@@ -4,7 +4,6 @@ import os
 import runpy
 import subprocess
 import sys
-from io import StringIO
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -18,108 +17,43 @@ import hartmax
 from hartmax import Solver, cli
 from hartmax.fields import Table, Uniform
 from hartmax.output import (
-    LoggingSpec,
     Output,
-    RestartLogInfo,
     Session,
-    SolverStepRecord,
     Start,
-    StreamingSolverLogger,
     digest,
     read_record,
     rejection,
 )
 from hartmax.problem import duct, pipe, q2d
-from hartmax.solver import NumericalFailure, _header
+from hartmax.solver import NumericalFailure
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-_RUN = {**_header(duct(5, 8, cells_in_layer=2), "euler"), "dt": 0.01, "end": 0.1, "max_steps": 10}
-
-
-def test_streaming_solver_logger_prints_live_solver_sections():
-    stream = StringIO()
-    logger = StreamingSolverLogger(LoggingSpec(step_stride=1), stream=stream)
-    logger.emit_header(name="duct", **_RUN, restart=RestartLogInfo(enabled=False))
-    logger.emit_step(_sample_record())
-    logger.emit_footer("duct", 0.1, 1e-6)
-    logger.emit_footer("unsteady", 0.1, None)  # a run in time has no residual, and prints none
-
-    text = stream.getvalue()
-    assert "residual=1.000000e-06 elapsed" in text and "time=1.000000e-01 elapsed" in text
-    assert "HARTMAX solver" in text
-    assert "case=duct" in text
-    assert "potential_residual=" in text
-    assert "linear_residual=" in text
-    assert "charge=" in text
-    assert "ohmic_power=" in text
-    assert "progress=" in text
-    assert "remaining=" in text
-    assert "completed case=" in text
-
-
-def _sample_record(step_index: int = 1) -> SolverStepRecord:
-    return SolverStepRecord(
-        step_index=step_index,
-        time=0.1 * step_index,
-        u_max=1.0,
-        mean_velocity=0.5,
-        current_max=0.2,
-        lorentz_max=0.08,
-        residual=1e-6,
-        potential_residual=1e-5,
-        potential_iterations=12.0,
-        linear_residual=1e-6,
-        linear_iterations=8.0,
-        applied_forcing=1.0,
-        courant_like=0.05,
-        ohmic_power=0.01,
-        volumetric_flow_rate=0.9,
-        div_current_max=1e-8,
-        charge_balance_residual=2e-9,
-        gauge_residual=1e-10,
-        interface_current_residual=1e-8,
-        potential_initial_residual=2e-5,
-        linear_initial_residual=3e-6,
+def test_the_log_prints_only_what_the_run_measured(tmp_path):
+    # It printed forcing, Q, mean_u, max_j and ohmic_power as zero for a duct at forcing 1, which computes none.
+    found = hartmax.solve(
+        duct(5, 8, cells_in_layer=2), Solver(dt=0.01, steps=4), Output(str(tmp_path), every=2, paraview=False)
     )
-
-
-def test_streaming_solver_logger_respects_disable_stride_and_restart_sections():
-    disabled_stream = StringIO()
-    disabled_logger = StreamingSolverLogger(LoggingSpec(enabled=False), stream=disabled_stream)
-    disabled_logger.emit_step(_sample_record())
-    assert disabled_stream.getvalue() == ""
-
-    step_stream = StringIO()
-    extra_stream = StringIO()
-    logger = StreamingSolverLogger(LoggingSpec(step_stride=2, print_footer=False), stream=step_stream)
-    logger.add_stream(extra_stream)
-    logger.emit_header(
-        name="duct",
-        **_RUN,
-        restart=RestartLogInfo(enabled=True, path="restart.npz", start_time=0.2, reset_histories=False),
+    lines = (tmp_path / "run.log").read_text().splitlines()
+    assert lines[4] == "field=uniform value=(0.0, 5.0, 0.0) forcing=1.000000e+00"
+    logged = dict(item.split("=") for item in lines[-3].split())
+    assert set(logged) == {"step", "time", "max_u", "divergence", "kinetic_energy", "dt", "finite"}
+    speed = max(float(jnp.max(jnp.abs(v.data))) for v in found.velocity)
+    assert float(logged["max_u"]) == pytest.approx(speed, rel=1e-6)
+    for name in ("divergence", "kinetic_energy", "dt"):
+        assert float(logged[name]) == pytest.approx(float(found.history[name][-1]), rel=1e-6, abs=1e-300)
+    steady = hartmax.solve(
+        duct(5, 8, cells_in_layer=2, flow_rate=2.0), output=Output(str(tmp_path), name="s")
     )
-    logger.emit_step(_sample_record(step_index=2))
-    logger.emit_footer("duct", 0.2, 1e-6)
-
-    text = step_stream.getvalue()
-    assert "potential=staggered core" in text
-    assert "restart=restart.npz" in text
-    assert "step=2" not in text
-    assert "completed case=" not in text
-    assert extra_stream.getvalue() == text
-
-
-def test_streaming_solver_logger_progress_falls_back_without_header_context():
-    stream = StringIO()
-    logger = StreamingSolverLogger(LoggingSpec(step_stride=1), stream=stream)
-    logger.emit_step(_sample_record(step_index=3))
-    text = stream.getvalue()
-    assert "elapsed=" in text
-    assert "average_step=" in text
+    lines = (tmp_path / "s.log").read_text().splitlines()
+    assert "dt=" not in lines[2] and lines[4].endswith("flow_rate=2.000000e+00")
+    logged = dict(item.split("=") for item in lines[-1].split()[1:])
+    assert set(logged) == {"case", "pressure_gradient", "flow_rate", "residual", "elapsed"}
+    for name in ("pressure_gradient", "flow_rate", "residual"):
+        assert float(logged[name]) == pytest.approx(float(getattr(steady, name)), rel=1e-6)
 
 
 # Output (plan H4.4): restart, ParaView files, summary and log for every run type.
@@ -166,10 +100,10 @@ def test_a_run_in_chunks_or_from_its_record_is_the_run_in_one_bit_for_bit(tmp_pa
 
 def test_a_courant_step_is_refused_where_it_is_not_taken_and_the_log_ends_from_the_record_time(tmp_path):
     solver = Solver(dt=0.01, steps=4, cfl=0.9)
-    with pytest.raises(ValueError, match="Solver.cfl holds the step"):
+    with pytest.raises(ValueError, match="does not read Solver.cfl"):
         hartmax.solve(_heated_duct()[0], solver)
-    with pytest.raises(ValueError, match="Solver.cfl holds the step"):
-        hartmax.solve(duct(5, 12, cells_in_layer=3), dataclasses.replace(solver, method="stokes"))
+    with pytest.raises(ValueError, match="does not read Solver.cfl"):
+        hartmax.solve(duct(5, 12, cells_in_layer=3), dataclasses.replace(solver, method="stokes", steps=None))
     problem = duct(5, 12, cells_in_layer=3)
     hartmax.solve(problem, solver, Output(str(tmp_path / "a")))
     with np.load(tmp_path / "a" / "run_000004.npz") as record:
@@ -290,6 +224,22 @@ def test_a_pipe_is_written_as_a_structured_grid_at_its_true_points(tmp_path):
     assert np.allclose(points[1], [r[1] * np.cos(theta[0]), r[1] * np.sin(theta[0]), problem.grid.z[0]])
     assert np.allclose(points[len(r)], [r[0] * np.cos(theta[1]), r[0] * np.sin(theta[1]), problem.grid.z[0]])
     assert np.allclose(arrays["velocity"], np.transpose(found.velocity[0].data).ravel(), rtol=1e-12)
+
+
+def test_a_non_finite_transient_chunk_is_rejected_at_its_first_step_with_its_state(tmp_path):
+    """The kernel raises on a non-finite fixed-step run; the solver takes the run from it and rejects the chunk.
+
+    Without that, the chunk was rejected at its last step (4, not 1) from the kernel's message, with no state.
+    """
+    from hartmax.core3d import zero_velocity
+    from hartmax.solver import _timed_kernel
+
+    problem, solver = duct(5, 12, cells_in_layer=3), Solver(dt=0.01, steps=8)
+    start = zero_velocity(_timed_kernel(problem, solver)[0])
+    start = (start[0], start[1].replace_data(start[1].data + jnp.nan), start[2])
+    with pytest.raises(NumericalFailure, match="rejected at step 1: \\['not finite'\\]"):
+        hartmax.solve(problem, solver, Output(str(tmp_path), every=4), start=start)
+    assert (tmp_path / "run_000004_rejected.npz").exists()
 
 
 def test_a_rejected_chunk_stops_the_run_and_keeps_the_chunk_before(tmp_path):
