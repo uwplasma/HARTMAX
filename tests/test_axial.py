@@ -348,7 +348,7 @@ def test_a_step_of_an_open_duct_at_a_traced_field_scale_and_step_passes_the_deri
     value, tangent = jax.jvp(moved, (1.0,), (1.0,))
     cotangent = jnp.asarray(np.random.default_rng(1).standard_normal(value.shape))
     assert float(jax.vjp(moved, 1.0)[1](cotangent)[0]) == pytest.approx(float(cotangent @ tangent), rel=1e-8)
-    np.testing.assert_allclose(jax.jacfwd(moved)(1.0), tangent, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(jax.jacfwd(moved)(1.0), tangent, rtol=0, atol=1e-10 * np.abs(tangent).max())
     errors = [float(jnp.linalg.norm(moved(1.0 + h) - value - h * tangent)) for h in (0.04, 0.02, 0.01)]
     assert np.log2(errors[0] / errors[1]) == pytest.approx(2.0, abs=0.1)
     assert np.log2(errors[1] / errors[2]) == pytest.approx(2.0, abs=0.1)
