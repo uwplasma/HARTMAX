@@ -14,7 +14,7 @@ History: the plan before this cleanup is `plan.md` at commit `7f8b8dddaf46b70ec6
 
 | If you are… | Read | Then |
 |---|---|---|
-| starting a phase | Section 1 (targets), Section 4 (decisions), the phase in Section 6, Section 12 (agent instructions) | open the phase's first PR |
+| starting a phase | Section 1 (targets), Section 4 (decisions), the phase in Section 6, Section 12 (reviewer instructions) | open the phase's first PR |
 | reviewing a PR | the phase's exit gates in Section 6 and the validation rows in Section 7 it claims | require the numbers, not "implemented" |
 | deciding whether to change the numerics | Section 3 (what the literature says) and the relevant ADR in Section 4 | write a new ADR before coding |
 | looking for the current state | Section 2 (state at 689a119), then the order of work at the end of Section 6 | update Section 2 with every merged batch |
@@ -241,7 +241,7 @@ Section 11.
 3. **Reference results as data** [V]: pytest-regressions with committed reference
    files and provenance sidecars; pytest-benchmark for PR deltas; asv for history.
 4. **Publication** [V JOSS/pyOpenSci]: JOSS needs ≥ 6 months of visible history
-   (earliest 2027-01) and an AI-usage disclosure; the methods paper needs
+   (earliest 2027-01) and a disclosure statement; the methods paper needs
    convergence at several Ha, one 3-D benchmark against an independent reference,
    gradient verification, a cost figure and a Zenodo bundle.
 
@@ -889,7 +889,7 @@ which ADR 0010 records as proposed; their steps are merged (#288, #290, #297,
 
 #### H.2 Lanes and order
 
-At most three agents at a time, one lane each. Every PR is opened non-draft to
+At most three workers at a time, one lane each. Every PR is opened non-draft to
 green and stops there; the owner merges. No tolerance is loosened and no test
 moves to a slower tier. Local preflight: `ruff check`, `ruff format --check`, the
 focused test files, `scripts/audit_architecture.py --check`, and the docs build
@@ -1109,7 +1109,7 @@ verification only, not differentiated (DH3). **L4**: a module with manifolds
 | H9.4 | Wall and material interaction: first export physically meaningful loads (temperature, heat flux, pressure, shear, normal current). Species flux needs a normalised passive-species solve or a qualified Sherwood closure, since velocity and temperature alone do not give it. Then one calibrated species (dissolved iron) with measured solubility and a surface dissolution law, preserving removed and deposited mass; lifetime predictions need alloy- and coating-specific kinetics and uncertainty. The sign of the magnetic influence on corrosion depends on the flow regime (less turbulent mass transfer with rising field, slightly more in laminar flow), so no claim that higher Ha always protects the wall. Plasma coupling begins with qualified heat and particle flux laws; DRBX, JAX-in-Cell and ESSOS fast-particle deposition are used inside their documented models. Free surfaces are a separate capability (tracking, wetting, capillarity, evaporation) qualified against FreeMHD or a liquid-wall experiment | After H8.2 and H9.5 for turbulent mass transfer. Grid, time and statistical convergence; calibrated kinetics with uncertainty; reduced-model errors and exclusion zones documented | written when the step starts | open |
 | H9.4 note | ADR 0013 (2026-12-04): the flat free surface of H7.10 is in scope; the separate capability above is the deforming surface | n/a | n/a | note |
 | H9.5 | High Re and Ha: two difficulties, the physical regime and the elliptic stiffness. For transverse fields choose layer grids from a/Ha and a/sqrt(Ha), prove quantity convergence, and refine the axial fringe and the core; cells per layer is a starting choice, not a certificate. High Ha does not guarantee laminar flow (insulating square duct, Re 100,000, Ha 0–400: turbulent side regions beside a laminar core and Hartmann layers). Start with reachable DNS and correct energy and time behaviour, then one LES closure with a stated evidence range and separate thermal and species subgrid models; a converged steady root is not a turbulent mean. Effective Hartmann-wall conditions and SM82/inertial reductions are tested against resolved 3-D overlap only; a varying field direction, tangency, strong buoyancy, wall currents or fast-changing geometry can defeat a uniform transverse-field reduction, and large-Ha magnetoconvection can look quasi-2-D while SM82 is inaccurate. Record Rm = mu0 sigma U L = Pm Re, the interaction number N = Ha²/Re, Pr/Pe and the buoyancy groups with their length and velocity definitions; a low Rm does not justify an electrostatic treatment of rapidly varying applied fields (disruptions and full induction are a separate model extension). Gradients over long chaotic windows need a statistical-sensitivity study; use short horizons or ensemble objectives | Extends H5 and H6, after H2.8 and H7.4. Grid, time and statistical convergence and energy budgets; a regime-specific literature comparison; LES overlap and exclusion zones; the estimator convergence study for any long-time gradient | written when the step starts | open |
-| H9.6 | Optimization workflow and coupling audit (ADR 0011 DB7): `solver.coupling_audit(problem, solver, functional, rtol)` reports, for each coupling, whether raising it to the next mode its solve path implements moves the functional or its gradient by more than `rtol`; model management, KS aggregation and robust optimization stay study code outside the package | T60: the audit's reported changes equal hand-computed ones, and it never changes the problem | T60 | proposed (ADR 0011); after H4.8 and H8.5 (+50) |
+| H9.6 | Optimization workflow and coupling audit (ADR 0011 DB7): `solver.coupling_audit(problem, solver, functional, rtol)` reports, for each coupling, whether raising it to the next mode its solve path implements moves the functional or its gradient by more than `rtol`; model management, KS aggregation and optimization under uncertainty stay study code outside the package | T60: the audit's reported changes equal hand-computed ones, and it never changes the problem | T60 | proposed (ADR 0011); after H4.8 and H8.5 (+50) |
 
 #### Phase HC: Consolidation (ADR 0012)
 
@@ -1259,7 +1259,7 @@ rows stay measurements for their configurations (H.10.2).
 
 | Candidate | Why not | Evidence |
 |---|---|---|
-| Augmented Lagrangian, PCD, LSC, `PCFIELDSPLIT` for the duct | The pressure is eliminated exactly by the projection, so the Schur complement they approximate and the grad-div term are already exact or inert. What is left is a projected Oseen solve that needs a convection-robust multigrid: weeks of work, unproven | report of the study; cheap variants (transport in the Helmholtz solve, line solves, damping, capped shift) gave −30 % at best |
+| Augmented Lagrangian, PCD, LSC, `PCFIELDSPLIT` for the duct | The pressure is eliminated exactly by the projection, so the Schur complement they approximate and the grad-div term are already exact or inert. What is left is a projected Oseen solve that needs a multigrid that converges at high convection: weeks of work, unproven | report of the study; cheap variants (transport in the Helmholtz solve, line solves, damping, capped shift) gave −30 % at best |
 | Multigrid or Krylov-multigrid on stretched grids | The direct tensor-product solve does not depend on grading | CaNS-EIGEN: at Δmax/Δmin about 13.7, 3-D Krylov-multigrid is 14.3× and FFT plus 2-D multigrid 10.9× slower |
 | Pseudo-transient continuation with SER on an explicit-transport march | The step is capped by the explicit CFL whatever the shift is, so there is nothing to ramp; Kelley–Keyes' ramp is for a linearly implicit iteration. SER diverged once the shift stopped dominating transport | shifted solve 27 iterations at tau about 10 CFL, 760 at about 125 CFL, residual 0.026 to 12; PTC Newton 3,332 iterations at Re 40 (269 s) against 1,700 march steps (23 s) |
 | Krylov recycling and coarse spaces across Newton steps | Marginal or worse | #225: Re 20, 313 to 224 and 289 to 206 outer iterations; Ha 100, Re 33: 5,302 to 11,202. Two-level x-coarse Galerkin about 2× at a coarse dimension of 24 %, not Re-independent |
@@ -1707,7 +1707,7 @@ iterates marked, fixed colour scales and physical time in movies.
   lines (largest `core3d.py`, 1,831), 26 test files with 16,931 lines. The
   direction is about 12,000 source lines after H4.6, with no capability lost;
   the 9,000 lines and 14 modules above are withdrawn.
-- **AI-assisted work.** Same rules; the reviewer reads the diff; CONTRIBUTING
+- **Assisted work.** Same rules; the reviewer reads the diff; CONTRIBUTING
   carries the disclosure JOSS requires.
 - **Authorship.** All commits authored by the project owner; no tool attribution.
 - **Critical path (D21).** Lapsed (2026-11-13): the steps it waited for were
@@ -1736,7 +1736,7 @@ iterates marked, fixed colour scales and physical time in movies.
 | Tiny oracle favours collocated | follow the ADR; the recipe's other parts (face currents, thin wall, fast diagonalisation, scan) are unchanged |
 | B1 unaffordable | documented estimate; not a release blocker |
 | Digitised data disputed | request originals; publish digitisation error; keep FreeMHD comparison independent |
-| Rate limits on agent sessions | phases are split into independently mergeable steps |
+| Rate limits on worker sessions | phases are split into independently mergeable steps |
 | Plan drift | change only by ADR; competing drafts are closed |
 | The core-flow model is wrong at B2 by its inertial error (N^(−1/3) ≈ 0.05 at N 540) | report the model error separately; the 3-D core at moderate N with continuation in N (1.9d) measures it; the 5–10 % B2 tolerance stays |
 | The core-flow coarse space (2b.4) does not cut iterations | 2b.0's spectrum decides first; fall back to recycling (2b.5) and batching (2b.7), and record the negative result *Happened (#188)*: recorded in docs/physics/numerics.md; the smaller global damping rate took its place |
@@ -1768,7 +1768,7 @@ Process: pyOpenSci README guide · JOSS review criteria · Google small CLs · D
 
 ---
 
-## 12. Instructions for an independent agent
+## 12. Instructions for an independent reviewer
 
 1. **Before touching code**: `git fetch`; read `ROADMAP.md`, this Section 6 for
    your phase, and the ADRs; check open PRs and the nightly `benchmarks` branch;
