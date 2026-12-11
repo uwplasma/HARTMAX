@@ -1,0 +1,60 @@
+name: compatibility
+
+# The supported range outside the pull-request gate, whose jobs pin JAX 0.7.2 and SOLVAX 0.36.2 on Python 3.11:
+# the newest JAX and SOLVAX releases on Python 3.13, and Python 3.12 at the oldest JAX with the newest SOLVAX.
+# Nightly, on request, and on a pull request that changes this file.
+on:
+  schedule:
+    - cron: "27 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/compatibility.yml]
+
+concurrency:
+  group: hartmax-compatibility-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MPLBACKEND: Agg
+  XLA_PYTHON_CLIENT_PREALLOCATE: "false"
+  XLA_FLAGS: --xla_cpu_multi_thread_eigen=false
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMEXPR_NUM_THREADS: "1"
+
+jobs:
+  focused:
+    name: Python ${{ matrix.python }}, JAX ${{ matrix.jax || 'newest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.13"
+            jax: ""
+          - python: "3.12"
+            jax: "0.7.2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hartmax
+        with:
+          python-version: ${{ matrix.python }}
+          jax-version: ${{ matrix.jax }}
+          cache-suffix: compatibility-${{ matrix.jax || 'newest' }}
+      - name: Report the resolved stack
+        run: python -c "import equinox, jax, jaxlib, solvax, sys; print(sys.version, jax.__version__, jaxlib.__version__, solvax.__version__, equinox.__version__)"
+      - name: Run the focused tests
+        run: |
+          ensemble_test=tests/test_problem.py::test_an_ensemble_over_four_devices_is_the_one_device_ensemble
+          python -m pytest -p no:cacheprovider -n 0 --timeout 600 "$ensemble_test"
+          python -m pytest -p no:cacheprovider -m "not slow" -n 3 --timeout 300 --durations=10 \
+            --deselect "$ensemble_test" \
+            tests/test_core3d.py tests/test_timeloop.py tests/test_repository.py tests/test_problem.py \
+            tests/test_toml.py tests/test_stepper.py tests/test_grid.py

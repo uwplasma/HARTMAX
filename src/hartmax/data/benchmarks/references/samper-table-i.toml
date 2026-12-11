@@ -1,6 +1,6 @@
 schema_version = 1
-id = "samper-2014-table-i-benchmark-a"
-title = "Approach to validation and verification of MHD codes for fusion applications"
+id = "smolentsev-2015-table-i-benchmark-a"
+title = "An approach to verification and validation of MHD codes for fusion applications"
 source_file = "art042.pdf"
 source_sha256 = "9d0986bc912fc4b7ba9c3b79756db52319295c3b8c3c7304103523e5755f91b9"
 pdf_pages = [7, 8]

@@ -18,7 +18,7 @@ permissions:
 env:
   MPLBACKEND: Agg
   XLA_PYTHON_CLIENT_PREALLOCATE: "false"
-  XLA_FLAGS: --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1
+  XLA_FLAGS: --xla_cpu_multi_thread_eigen=false
   OMP_NUM_THREADS: "1"
   OPENBLAS_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
@@ -68,6 +68,7 @@ jobs:
       - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.13"
+      - run: python -c "import os,sys;sys.exit(*[t for t in os.environ.get('XLA_FLAGS','').split() if t[:2]!='--'][:1])"
       - name: Check Python quality
         run: |
           python -m ruff check src/hartmax validation tests examples scripts docs/conf.py
@@ -101,7 +102,8 @@ jobs:
   compatibility:
     name: Python 3.11 (${{ matrix.label }})
     needs: scope
-    if: needs.scope.outputs.full == 'true' && github.event_name != 'pull_request'
+    # Also on a ready pull request: the full suite on Linux, beside the macOS regression jobs of pr-tests.
+    if: needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -158,10 +160,34 @@ jobs:
             --coverage-xml artifacts/test-evidence/${{ matrix.label }}/coverage.xml \
             --junit-xml artifacts/test-evidence/${{ matrix.label }}/junit.xml
       - name: Save covered test evidence
+        if: github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: artifacts/test-evidence/${{ matrix.label }}
           key: hartmax-test-evidence-${{ github.run_id }}-${{ matrix.label }}
+
+  newest-jax:
+    name: Newest JAX (physics and API)
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hartmax
+        with:
+          python-version: "3.13"
+          cache-suffix: newest-jax
+      - name: Run the physics and API shards on the newest JAX
+        run: |
+          uv pip list --python "$RUNNER_TEMP/venv/bin/python" | grep -Ei '^(jax|jaxlib|solvax) '
+          ensemble_test=tests/test_problem.py::test_an_ensemble_over_four_devices_is_the_one_device_ensemble
+          python -m pytest -n 0 --timeout 600 "$ensemble_test"
+          PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} --deselect=$ensemble_test" \
+            python scripts/run_full_test_suite.py --budget-seconds 1500 --test-timeout-seconds 600 \
+              --no-coverage --shard physics --shard api --shard api_gradients
 
   coverage:
     name: Combined branch coverage

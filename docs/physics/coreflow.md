@@ -108,5 +108,12 @@ print(f"drop over [-6, 2]: {np.interp(-6.0, x, pressure) - np.interp(2.0, x, pre
 
 Subtracting the locally fully developed drop, 0.37050, leaves an excess of 0.0421, against the 3-D core's 0.04209.
 With this closure the core-flow model agrees with the 3-D core within 1 % at $c=0.1$, Ha $2\times10^4$, and within 5 %
-at $c=0.02$. The comparison over Ha, and the verdict for rows 7 and 24, are on
+at $c=0.02$.
+
+That agreement rests on the table as stored, and the table is not mesh-converged above Ha 3200. Its entries are
+`side_layer_coefficient` with 6 layer cells on the cross-sections of the 3-D meshes (32, 48, 64, 96, 128, 192 and
+192 cells from Ha 100 to $2\times10^4$), which reproduces each to its last digit. With the layer cells refined with
+the mesh (the default), $k$ at Ha $10^4$ reads 0.873, 1.035, 1.093 and 1.135 on 64, 96, 128 and 192 cells, and at
+Ha $2\times10^4$ 0.701, 0.948, 1.038 and 1.102, against the stored 0.832 and 0.636. A converged $k$ at those Ha, and
+the 1 % agreement recomputed with it, are open (plan H3.2a). The comparison over Ha, and the verdict for rows 7 and 24, are on
 {ref}`Open ducts <validation-open-ducts-layers>`.
