@@ -1952,7 +1952,7 @@ def test_an_evolving_heated_hunt_duct_carries_the_held_flows_heat_without_buoyan
     np.testing.assert_allclose(history.advective_heat_out, held_history.advective_heat_out, rtol=1e-9)
 
 
-def test_solve_runs_a_heated_open_duct_with_its_flow_evolving():
+def test_solve_runs_a_heated_open_duct_with_its_flow_evolving(monkeypatch):
     """5.4d through hartmax.solve: a ThermalProblem on an open duct starts on solve_open_duct's flow ("steady") and
     evolves it as the thermal step does; from rest it starts on the inlet profile carried along the duct, which
     is divergence free, so the run is accepted."""
@@ -1972,6 +1972,15 @@ def test_solve_runs_a_heated_open_duct_with_its_flow_evolving():
     )
     rest = solve(thermal, Solver(dt=0.1, steps=5))
     assert float(jnp.max(jnp.abs(station_flow_rates(rest.velocity) - 4.0))) < 1e-11 * 4.0
+    # A steady start that is no root raises, as the steady solve does (review of 2026-12-09, A01).
+    import hartmax.solver as solver_module
+    from hartmax.axial import STAGNATED
+
+    found = solver_module.solve_open_duct
+    stalled = lambda *a, **k: found(*a, **k)._replace(status=jnp.asarray(STAGNATED))  # noqa: E731
+    monkeypatch.setattr(solver_module, "solve_open_duct", stalled)
+    with pytest.raises(solver_module.NumericalFailure, match="STAGNATED"):
+        solve(thermal, Solver(dt=0.1, steps=20), start="steady")
 
 
 def test_a_stratified_open_duct_at_rest_stays_at_rest_under_its_hydrostatic_outlet():

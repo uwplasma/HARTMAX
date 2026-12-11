@@ -333,6 +333,23 @@ def test_a_march_that_has_not_converged_is_classified_stagnated_or_unsteady():
         assert int(_watch(chunk, lambda x, chunk=chunk: jnp.linalg.norm(chunk(x) - x), start)) == status
 
 
+def test_a_march_cut_short_returns_its_last_state_and_no_derivative():
+    """A march that ends before a root keeps its last state as a diagnostic, and no derivative.
+
+    The implicit derivative of a root is not the derivative of that state. It was finite, and 2.6e-4 off the
+    root's (review of 2026-12-09, A01).
+    """
+    problem = _small_fringe(spacing=1.0, upstream=2.0, downstream=2.0, flow_rate=20.0, advection="central")
+
+    def drop(scale):
+        solution = solve_open_duct(problem, field_scale=scale, method="march", max_steps=2, check=1)
+        return pressure_drop(solution.pressure, -4.0, 2.0), solution
+
+    (value, solution), gradient = jax.jit(jax.value_and_grad(drop, has_aux=True))(1.0)
+    assert int(solution.status) in (STAGNATED, UNSTEADY)
+    assert np.isfinite(float(value)) and np.isnan(float(gradient))
+
+
 def test_a_step_of_an_open_duct_at_a_traced_field_scale_and_step_passes_the_derivative_standard():
     """H.10.6 on the dynamic step: tangent and pullback pair, and the Taylor remainder in the field scale falls as h^2."""
     problem = _small_fringe(spacing=1.0, upstream=2.0, downstream=2.0, flow_rate=20.0, advection="central")

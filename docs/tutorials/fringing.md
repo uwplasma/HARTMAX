@@ -124,8 +124,9 @@ print(f"status {int(full.status)}, inertial share {100 * abs(drops[1] / drops[0]
 status 0, inertial share 1.131 % at Re 5
 ```
 
-Check `status`. Only `CONVERGED` (0) is a steady flow, and the other two
-statuses are `stagnated` and `unsteady`. The section "Inertia on the open axis"
+Check `status`. Only `CONVERGED` (0) is a steady flow. The other two
+statuses are `stagnated` and `unsteady`, and their derivatives are NaN
+(`hartmax.solve` of a `Problem` raises instead). The section "Inertia on the open axis"
 in {ref}`the open-duct evidence <validation-open-ducts-inertia>` gives the measured inertial share.
 
 ## What is and is not established

@@ -31,7 +31,10 @@ twice, so the certificate reads the same field that CG converged
 
 With inertia the steady state of an open duct is the fixed point of one time step, found by marching or by Newton's
 method ({ref}`March or Newton <open-ducts-march-newton>`). Either way, `solvax.root_solve` rebuilds the root and
-differentiates it.
+differentiates it. A solve that ends `stagnated` or `unsteady` has no root. `solve_open_duct` returns its last state
+with that status and NaN derivatives. `hartmax.solve` of a `Problem` raises `NumericalFailure` on it, and so does a
+heated run that starts from it. Under `jax.jit` the status has no value on the host, so `solve` returns NaN fields
+instead. `hartmax.solve` of a kernel `ChannelProblem` returns what `solve_open_duct` returns.
 
 A converged steady state differentiates by the implicit function theorem, not through the iterations. The reverse
 pass costs one more transposed solve, whatever the number of primal iterations ([Derivatives](derivatives.md)).

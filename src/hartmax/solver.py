@@ -40,7 +40,7 @@ import solvax
 
 from . import _pin_matmul_precision, configure
 from ._programs import host_values, x64
-from .axial import _lift, method_for, solve_open_duct
+from .axial import CONVERGED, STAGNATED, UNSTEADY, _lift, method_for, solve_open_duct
 from .axial import pressure_drop as _pressure_drop
 from .core3d import (
     EULER,
@@ -76,6 +76,7 @@ class NumericalFailure(RuntimeError):
 
 
 _RESERVED = {"implicit"}
+_STATUS = {CONVERGED: "CONVERGED", STAGNATED: "STAGNATED", UNSTEADY: "UNSTEADY"}
 _TIMED = set("method dt steps precision dtype checkpoint history magnetic_damping statistics".split())
 _HEATED = _TIMED | {"advective_cfl_limit", "buoyancy_courant_limit", "divergence_tolerance"}
 #: The Solver options each kind of run reads (docs/getting_started/problem.md); solve refuses any other set.
@@ -90,6 +91,18 @@ _READS = {
     "pipe": set("method tol dtype".split()),  # a polar duct, solved in the Stokes limit
 }
 _METHODS = ("auto", "stokes", "newton", "march", "euler", "rk3", "ifrk4")
+
+
+def _converged(found):
+    """``found``, an open-duct solve; one that ended short of a root raises where its status is concrete."""
+    if not abstract(found.status) and int(found.status) != CONVERGED:
+        raise NumericalFailure(
+            f"the open-duct solve ended {_STATUS[int(found.status)]} at residual "
+            f"{primal(found.residual_norm, 'the residual'):.3g} of "
+            f"{primal(found.initial_residual_norm, 'the residual'):.3g}; "
+            "hartmax.axial.solve_open_duct returns that state"
+        )
+    return found
 
 
 @dataclass(frozen=True)
@@ -180,8 +193,10 @@ class Solution(NamedTuple):
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
     the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
-    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
-    open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
+    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` an open duct's
+    :data:`hartmax.axial.CONVERGED` (one that ends ``STAGNATED`` or ``UNSTEADY`` raises :class:`NumericalFailure`, or
+    under :func:`jax.jit`, where the status has no value, has NaN fields; :func:`hartmax.axial.solve_open_duct` returns
+    that state with its status) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
 
@@ -239,9 +254,13 @@ def _steady(problem: Problem, solver: Solver, method: str) -> Solution:
     if kernel.open_axis is not None:
         if any(primal(f, "the forcing") for f in problem.forcing):
             raise ValueError("an open duct is driven by its flow_rate, not a forcing")
-        found = solve_open_duct(kernel, field_scale=scale, tolerance=_tolerance(solver), method=method)
+        found = _converged(
+            solve_open_duct(kernel, field_scale=scale, tolerance=_tolerance(solver), method=method)
+        )
         fields = {"velocity": found.velocity, "pressure": found.pressure, "potential": found.potential}
         fields["currents"], residual = found.currents, found.residual_norm
+        # Under a trace the status is abstract: a march or Newton that did not converge gives NaN fields instead.
+        fields = jax.tree.map(lambda f: f * jnp.where(found.status == CONVERGED, 1.0, jnp.nan), fields)
         if is_traced(factor):
             fields, residual = jax.tree.map(lambda f: f * factor, fields), abs(factor) * residual
         found = Solution(
@@ -660,7 +679,11 @@ def _heated(
         if flow.open_axis is None:
             velocity = solve_steady_state(flow).velocity if start == "steady" else None
         else:  # an open duct's flow evolves from its steady state, or from the inlet profile carried along it
-            velocity = solve_open_duct(flow).velocity if start == "steady" else with_inflow(_lift(flow), flow)
+            velocity = (
+                _converged(solve_open_duct(flow)).velocity
+                if start == "steady"
+                else with_inflow(_lift(flow), flow)
+            )
         state = initial_thermal_state(heat_problem, temperature, velocity)
     heat = Field(jnp.full(grid.shape, source, dtype=jnp.result_type(float)), _CELL, grid)
     if solver.statistics and state.statistics is None:
