@@ -452,11 +452,7 @@ def test_mixed_precision_poisson_reaches_the_float64_solve(true_float32_matmuls,
 
 
 def test_mixed_precision_is_as_accurate_as_float64_where_float64_is_not_exact(true_float32_matmuls):
-    """A 1e-4 layer on 64 cells leaves the float64 solve 1.3e-8 off; mixed lands on its float64 correction.
-
-    The 24-cell 1e-3 mesh this used was 1e-7 off; with the parity bases of ``_eigh`` it is 5e-11
-    off, so it no longer tests this.
-    """
+    """A 1e-4 layer on 64 cells leaves the float64 solve 1.3e-8 off; mixed lands on its float64 correction."""
     grid, conditions = _layer_grid(64, 1.0e-4), (WRAPPED, WALL, WALL)
     exact = fast_diagonal_poisson(grid, conditions)
     rhs = _random_cells(grid, seed=37)
@@ -728,6 +724,9 @@ def test_a_wall_operator_assembled_in_the_trace_is_the_host_operator():
     for a, b in zip(host[:2], traced[:2], strict=True):
         np.testing.assert_allclose(b, a, rtol=1e-15, atol=0.0)  # XLA fuses one product: one rounding at most
     np.testing.assert_allclose(traced[2], host[2], rtol=1e-15)
+    for wall in (-0.05, 0.0):
+        with pytest.raises(ValueError, match="positive"):
+            jax.grad(lambda c: assemble_thin_wall_operator(grid, 1, (c, 0.05))[0].sum())(wall)
 
 
 @pytest.mark.parametrize("precision", ["state", "mixed"])
