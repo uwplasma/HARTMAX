@@ -16,6 +16,8 @@ import pytest
 import hartmax
 from hartmax.config import load
 from scripts.audit_architecture import (
+    BUDGET_CHECKS,
+    SLACK_TARGETS,
     _checkout_size,
     architecture_budget_errors,
     build_inventory,
@@ -460,6 +462,24 @@ def test_root_import_is_lazy_and_within_budget() -> None:
     assert architecture_budget_errors(payload) == []
 
 
+@pytest.mark.parametrize(
+    ("key", "target"), [item for item in BUDGET_CHECKS.items() if item[1] in SLACK_TARGETS]
+)
+def test_line_and_byte_budgets_allow_one_percent(key, target) -> None:
+    payload = build_inventory()
+    payload["targets"][target] = 1000
+    payload["inventory"][key] = 1010
+    assert architecture_budget_errors(payload) == []
+    payload["inventory"][key] = 1011
+    assert architecture_budget_errors(payload) == [f"{key}=1011 exceeds {target}=1000 by more than 1%"]
+
+
+def test_count_budgets_allow_none() -> None:
+    payload = build_inventory()
+    payload["inventory"]["package_module_count"] = payload["targets"]["package_module_count_max"] + 1
+    assert architecture_budget_errors(payload)[0].startswith("package_module_count=")
+
+
 def test_numerical_modules_do_not_import_optional_visualization() -> None:
     code = """
 import sys
@@ -582,7 +602,7 @@ assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or mentions of automated authorship."""
     import re
     import subprocess
     from pathlib import Path

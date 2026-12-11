@@ -28,6 +28,30 @@ EXCLUDED_PARTS = {
     "_build",
 }
 EXCLUDED_FILES = {".coverage", "coverage.xml"}
+# Line and byte budgets pass up to 1 % above their target, so a merge to main does not force every open
+# PR to re-measure them; counts stay exact.
+SLACK_TARGETS = {
+    "total_package_lines_max",
+    "largest_package_module_lines_max",
+    "maintained_core_lines_max",
+    "test_lines_max",
+    "largest_external_validation_lines_max",
+    "checkout_bytes_max",
+}
+BUDGET_CHECKS = {
+    "package_module_count": "package_module_count_max",
+    "total_package_lines": "total_package_lines_max",
+    "largest_package_module_lines": "largest_package_module_lines_max",
+    "maintained_core_lines": "maintained_core_lines_max",
+    "test_file_count": "test_file_count_max",
+    "test_lines": "test_lines_max",
+    "external_validation_file_count": "external_validation_file_count_max",
+    "largest_external_validation_lines": "largest_external_validation_lines_max",
+    "maintenance_script_count": "maintenance_script_count_max",
+    "root_export_count": "stable_root_exports_max",
+    "curated_example_count": "curated_examples_max",
+    "checkout_bytes_excluding_build_artifacts": "checkout_bytes_max",
+}
 CURRENT_STATE_TERMS = ("legacy", "deprecated", "previously", "no longer", "backward compat")
 
 RESEARCH_STAGE: set[str] = set()
@@ -333,24 +357,12 @@ def architecture_budget_errors(
 
     inventory = payload["inventory"]
     targets = payload["targets"]
-    checks = {
-        "package_module_count": "package_module_count_max",
-        "total_package_lines": "total_package_lines_max",
-        "largest_package_module_lines": "largest_package_module_lines_max",
-        "maintained_core_lines": "maintained_core_lines_max",
-        "test_file_count": "test_file_count_max",
-        "test_lines": "test_lines_max",
-        "external_validation_file_count": "external_validation_file_count_max",
-        "largest_external_validation_lines": "largest_external_validation_lines_max",
-        "maintenance_script_count": "maintenance_script_count_max",
-        "root_export_count": "stable_root_exports_max",
-        "curated_example_count": "curated_examples_max",
-        "checkout_bytes_excluding_build_artifacts": "checkout_bytes_max",
-    }
+    slack = {key: targets[key] // 100 if key in SLACK_TARGETS else 0 for key in BUDGET_CHECKS.values()}
     errors = [
         f"{value_key}={inventory[value_key]} exceeds {target_key}={targets[target_key]}"
-        for value_key, target_key in checks.items()
-        if inventory[value_key] > targets[target_key]
+        + (" by more than 1%" if slack[target_key] else "")
+        for value_key, target_key in BUDGET_CHECKS.items()
+        if inventory[value_key] > targets[target_key] + slack[target_key]
     ]
     if inventory["uncurated_example_count"]:
         errors.append("all examples must be listed in examples/catalog.toml")
