@@ -1,4 +1,4 @@
-# 0014 — One device per run, an inductionless model, the size target, releases and CI
+# 0014: One device per run, an inductionless model, the size target, releases and CI
 
 Status: accepted 2026-12-05. It amends goals G3 and G5 of `plan.md` Section 1,
 steps 2.4a′, 2.4b, 4.6 and H4.6, D13 (releases) and Section 9 (tests), and
@@ -97,3 +97,7 @@ Consequences:
   that introduces it, not after the merge.
 - The combined coverage gate stays on `main`; a pull request's Linux jobs
   measure coverage without a threshold and save no evidence.
+- Amended by #396 (2026-12-10): periodic Q2D is the one exception to DR1. Its
+  opt-in x-slab FFT on one node is supported. On four A100-80GB cards at
+  16,384² it is 2.26× faster and peak memory per card falls from 35.1 to
+  10.1 GiB.

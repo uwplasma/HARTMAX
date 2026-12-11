@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import sys
 
-from .config import run, upgrade
+from . import _report_placement
+from ._programs import _default_device
+from .config import _run_case, load, upgrade
+from .problem import Q2D
 
 _USAGE = "usage: hartmax CASE.toml [table.key=value ...]\n       hartmax upgrade OLD.toml > CASE.toml"
 
@@ -22,7 +25,10 @@ def main(argv: list[str] | None = None) -> int:
     if not argv or not argv[0].endswith(".toml"):
         print(_USAGE, file=sys.stderr)
         return 2
-    print(json.dumps(summary := run(*argv), indent=2))
+    case = load(*argv)
+    if not isinstance(case.problem, Q2D):
+        _report_placement("3d", "single-device solve", (_default_device(),))
+    print(json.dumps(summary := _run_case(case), indent=2))
     if summary.get("accepted") is False:
         rejected = summary["rejected"]
         print(f"rejected at step {rejected['step']}: {', '.join(rejected['reasons'])}", file=sys.stderr)

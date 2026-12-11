@@ -1,0 +1,18 @@
+# The Table 1 channel of channel_turbulence_example.py at bulk Re 6667, Ha 30 along the spanwise axis, IMEX RK3 on 64^3 cells.
+# The script adds the flux correction and the statistics. Run `hartmax examples/channel_turbulence_example.toml solver.steps=10` for a short check.
+schema_version = 3
+name = "channel_turbulence"
+units = "nondimensional"
+
+[problem]
+preset = "channel"
+re = 6667.0
+ha = 30.0
+field = "spanwise"
+cells = [64, 64, 64]
+stretch = { beta = 2.0 }
+
+[solver]
+method = "rk3"
+dt = 0.025
+steps = 8000

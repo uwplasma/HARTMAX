@@ -12,6 +12,9 @@ a validation result.
 :align: center
 ```
 
+The middle panel solves each case on 48² cells. One point lies above the 2 % line: the conducting wall c = 0.1 at
+Ha 300 is 2.6 % from the reference, on a flow rate of 1.7e-4. It is shown as computed, and not refined here.
+
 The quickest check solves Hartmann flow between two plates and compares it
 with the exact profile:
 
@@ -43,8 +46,8 @@ Wrote artifacts/examples/hartmann/hartmann_summary.json
   chose, and not validated ([benchmark record](mistrangelo.md)).
 
 Still at the research stage, and not validated against a reference flow: time-dependent buoyant convection
-(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present), the ALEX
-B1/B2 benchmarks, and multi-device execution.
+(Mistrangelo's Case 2 is reported, not gated, and its rolls' onset depends on the disturbances present) and the ALEX
+B1/B2 benchmarks. For Q2D performance measurements, see [device scaling](../physics/numerics/solvers.md).
 
 ## What is claimed
 

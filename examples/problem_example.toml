@@ -1,0 +1,10 @@
+# The duct of problem_example.py. Run `hartmax examples/problem_example.toml`; a flow rate sets the drive.
+schema_version = 3
+name = "problem_duct"
+units = "nondimensional"
+
+[problem]
+preset = "duct"
+ha = 20.0
+cells = 48
+flow_rate = 4.0

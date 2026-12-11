@@ -1,0 +1,14 @@
+# The Hunt duct of hunt_example.py: conducting Hartmann walls at a fixed flow rate. Run `hartmax examples/hunt_example.toml`.
+schema_version = 3
+name = "hunt"
+units = "nondimensional"
+
+[problem]
+preset = "duct"
+ha = 20.0
+cells = 24
+wall_conductance = 0.05
+flow_rate = 0.05
+
+[output]
+dir = "../artifacts/examples/hunt_toml"

@@ -165,6 +165,10 @@ Repeat with two devices and `--x64 0` for float32.
 - Record thread settings and host load, since one CPU device can already use
   multiple threads.
 
+For strong and weak scaling, use the {ref}`multi-device benchmark <several-devices-and-nodes>`.
+It times a fixed 4,096 × 4,096 grid on CPU or 16,384 × 16,384 on A100 GPUs, then increases the
+row count in proportion to the number of devices. The benchmark synchronizes each solve before recording its time.
+
 ## Interpretation
 
 The solver reports kinetic energy, enstrophy, the integrated energy-budget

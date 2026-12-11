@@ -1,4 +1,4 @@
-# An insulating Hartmann duct, run with `hartmax examples/hartmann_case.toml`.
+# An insulating Hartmann duct, the deck of hartmann_example.py: `hartmax examples/hartmann_case.toml`.
 # A table is a constructor call: [problem] with `preset = "duct"` is duct(**table), [output] is Output(**table).
 schema_version = 3
 name = "hartmann_ha20_toml"
@@ -7,7 +7,7 @@ units = "nondimensional"
 [problem]
 preset = "duct"
 ha = 20.0
-cells = 32
+cells = 24
 
 [output]
 dir = "../artifacts/examples/toml_hartmann"

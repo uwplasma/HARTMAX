@@ -215,11 +215,15 @@ def load(path: str | Path, *overrides: str) -> Case:
     root, base = _load_toml(path), Path(path).resolve().parent
     for item in overrides:
         _override(root, item)
+    from . import configure
+
     table = root.pop("problem", None)
     if table is None:
         raise ValueError("a case needs a [problem] table (older files: `hartmax upgrade FILE`)")
     if not isinstance(table, dict):
         raise ValueError("problem must be a table")
+    solver, start, name, output = _build(_file, root, "", base)
+    configure(dtype=Solver.dtype if solver is None else solver.dtype)
     preset = table.pop("preset", None)
     if preset is not None and preset not in _PRESETS:
         raise ValueError(f"[problem] preset must be one of {sorted(_PRESETS)}, got {preset!r}")
@@ -227,7 +231,7 @@ def load(path: str | Path, *overrides: str) -> Case:
         problem = _build(_PRESETS[preset], table, "problem", base)
     else:
         problem = _convert(Problem | Q2D, table, "problem", base)
-    return Case(problem, *_build(_file, root, "", base))
+    return Case(problem, solver, start, name, output)
 
 
 def _tree(obj):
@@ -422,7 +426,10 @@ def run(path: str | Path, *overrides: str) -> dict[str, object]:
 
     A rejected run returns its summary too (``accepted`` false); a run without an ``[output]`` raises.
     """
-    case = load(path, *overrides)
+    return _run_case(load(path, *overrides))
+
+
+def _run_case(case: Case) -> dict[str, object]:
     try:
         solution = solve(case)
     except NumericalFailure as error:

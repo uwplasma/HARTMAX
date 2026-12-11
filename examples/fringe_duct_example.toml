@@ -1,0 +1,16 @@
+# The ANL fringe duct of fringe_duct_example.py: an inlet, an outlet and a field that falls off. Run `hartmax examples/fringe_duct_example.toml`.
+schema_version = 3
+name = "fringe_duct"
+units = "nondimensional"
+
+[problem]
+preset = "fringe_duct"
+ha = 20.0
+wall_conductance = 0.02
+half_length = 3.0
+upstream = 6.0
+downstream = 3.0
+spacing = 0.5
+cells = 12
+cells_in_layer = 3
+flow_rate = 4.0

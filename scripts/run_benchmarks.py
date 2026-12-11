@@ -378,12 +378,8 @@ def _ensemble_case(
 def _shard_case(jax, cells: int, steps: int, repeats: int, warmups: int = 2) -> dict:
     """Run the quasi-2D evolution on every device at once and see what it costs.
 
-    The array is placed with a :class:`jax.sharding.NamedSharding` and nothing
-    else is changed, so this measures what XLA's partitioner does unaided --
-    the baseline any hand-written decomposition has to beat. Two numbers come
-    out: whether the sharded answer is the same one (it must be, to round-off)
-    and the strong-scaling efficiency, single-device time over device count
-    times sharded time.
+    Compare the same trajectory on one device and with x-slab placement. Report
+    the final-field error and strong-scaling efficiency, T(1) / (N * T(N)).
 
     The staggered three-dimensional core is not here. Its three components have
     lengths ``n+1`` on their own axis and ``n`` on the others, so no single axis
@@ -409,9 +405,6 @@ def _shard_case(jax, cells: int, steps: int, repeats: int, warmups: int = 2) -> 
     dtype = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
 
     def evolve(field):
-        # `hartmax.solve` compiles internally and reports a status, so it cannot be
-        # wrapped in another `jit`; the placement of its input is what the
-        # partitioner sees.
         problem = hartmax.q2d.Q2DProblem(
             field,
             length=(2.0 * np.pi, 2.0 * np.pi),

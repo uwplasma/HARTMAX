@@ -1,9 +1,13 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from hartmax.config import dumps, load
+from hartmax.problem import duct, fringe_duct
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group(name="examples")]
 
@@ -88,6 +92,47 @@ def test_open_duct_inertia_example_reports_a_small_positive_share(tmp_path: Path
     shares = [row["inertial_share_percent"] for row in summary["rows"]]
     assert all(0.0 < share < 10.0 for share in shares) and shares == sorted(shares)
     assert all(row["relative_residual"] <= 1e-9 and row["status"] == 0 for row in summary["rows"])
+
+
+@pytest.mark.parametrize(
+    ("deck", "build"),
+    (
+        ("hartmann_case", lambda: duct(20.0, 24)),
+        ("hunt_example", lambda: duct(20.0, 24, wall_conductance=0.05, flow_rate=0.05)),
+        ("problem_example", lambda: duct(20.0, 48, flow_rate=4.0)),
+        ("fringe_duct_example", lambda: fringe_duct(20.0, 0.02, 3.0, 6.0, 3.0, 0.5, 12, 3, 4.0)),
+    ),
+)
+def test_a_deck_builds_the_problem_of_its_script(deck, build):
+    path = Path(__file__).resolve().parents[1] / f"examples/{deck}.toml"
+    assert dumps(load(path).problem) == dumps(build())
+
+
+@pytest.mark.parametrize(("dtype", "x64"), (("float64", "True"), ("float32", "False")))
+def test_loading_a_deck_applies_its_precision_before_the_problem_is_built(tmp_path, dtype, x64):
+    deck = tmp_path / "deck.toml"
+    deck.write_text(
+        (Path(__file__).parents[1] / "examples/hunt_example.toml").read_text()
+        + f'\n[solver]\ndtype = "{dtype}"\n'
+    )
+    code = f"import jax; from hartmax.config import load; print(load({str(deck)!r}).problem is not None, jax.config.jax_enable_x64)"
+    env = {
+        k: v for k, v in os.environ.items() if k != "JAX_ENABLE_X64"
+    }  # CI sets it; the deck alone must decide
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env=env)
+    assert out.stdout.split() == ["True", x64]
+
+
+def test_the_heated_duct_script_builds_the_problem_of_its_deck():
+    root = Path(__file__).resolve().parents[1] / "examples"
+    namespace: dict = {}
+    exec(
+        compile(
+            (root / "heated_duct_example.py").read_text().split("# Run:")[0], "heated_duct_example.py", "exec"
+        ),
+        namespace,
+    )
+    assert dumps(load(root / "heated_duct.toml").problem) == dumps(namespace["problem"])
 
 
 @pytest.mark.curated
