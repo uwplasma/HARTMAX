@@ -42,8 +42,9 @@ preset `duct`: a square insulating or Hunt duct with meshes that resolve the lay
 `a/Ha` against the walls normal to the field, `a/sqrt(Ha)` against the others -- and
 `solve_steady_state` finds its steady state as a differentiable root. `advance`
 runs the same physics as one compiled trajectory when the transient is what is
-wanted. The kernel result types expose `converged`, `status`, `steps`,
-`residual`, `fields`, and `diagnostics`; specialized solve functions provide
+wanted. The steady duct result has `velocity`, `pressure`, `potential`, `currents`, `magnetic_field`,
+`residual_norm` and `initial_residual_norm`. The open duct result adds `status` and `iterations`. Specialized
+solve functions provide
 restart, progress, logging, and timing hooks in their owning modules.
 
 ## Problems, fields and the one verb
@@ -98,8 +99,6 @@ the guide is [Problems, solvers and one verb](../getting_started/problem.md).
 ```
 
 ## Fully developed pipe flow
-
-The pipe names remain importable from `hartmax.poisson`, where they lived in 1.9.
 
 ```{eval-rst}
 .. automodule:: hartmax.pipe

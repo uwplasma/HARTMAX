@@ -181,9 +181,16 @@ the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
 
 In a time run of `hartmax.solve`, the projection solver accepts a traced field amplitude. A heated run
-requires concrete forcing and field amplitude and differentiates in the heat source, initial temperature
-and wall numbers. For Q2D, the state and coefficients can be differentiated. The thermal kernel
-`build_thermal_step` also accepts a traced `ChannelProblem.forcing`, `marangoni` and `boundary_current`.
+requires concrete forcing and field amplitude and differentiates in the heat source and the initial
+temperature. Its derivative in a wall number is NaN, as in every run in time, open duct and advective
+steady solve. For Q2D, the state and coefficients can be differentiated. The thermal kernel
+`build_thermal_step` accepts a traced `ChannelProblem.forcing`, `marangoni` and `boundary_current`, but
+`hartmax.solve` refuses a traced `marangoni`, `specific_heat` or other `Thermal` number.
+
+The list above holds for the steady solve of a periodic duct. Other runs refuse some of it. A run in time
+refuses a traced forcing. A heated run also refuses a traced field amplitude and `flow_rate`. An open duct
+with advection refuses a traced `flow_rate`, an open duct refuses a traced forcing, and an open duct under
+`jit` or `vmap` refuses a traced field strength. Viscosity, density and conductivity are static in every run.
 
 One limit on an `Open` axis: the derivative with respect to the field amplitude holds the inlet profile at its
 solved value. The inlet is the developed flow in the field at the inlet, so it does follow the amplitude, and the

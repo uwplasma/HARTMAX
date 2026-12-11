@@ -47,15 +47,16 @@ Hartmann flow between two plates against its exact profile.
 
 ## What it does
 
-- **Fully developed ducts and pipes,** with thin or resolved conducting walls and wall stacks, and meshes chosen from
-  the layer thicknesses `a/Ha` and `a/√Ha` rather than from a cell count.
+- **Fully developed ducts and pipes,** with thin or resolved conducting walls and wall stacks in ducts and one thin wall
+  in pipes, and meshes chosen from the layer thicknesses `a/Ha` and `a/√Ha` rather than from a cell count.
 - **Steady states as roots.** The steady solve is a differentiable root found by conjugate gradients or
   Newton-Krylov, not a march in time.
 - **Three-dimensional and open ducts,** with an inlet and an outlet through a field that varies along them, with or
   without inertia (`method="auto"` picks Newton or marching the Runge-Kutta step).
 - **Runs in time,** by `Solver(method="euler" | "rk3", dt=, steps=)`. An `Output` writes records, ParaView files and
   a summary, and a later run restarts from them bit for bit.
-- **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
+- **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy. The Joule heat of a
+  conducting wall is not deposited, and the heat ledger closes without it.
 - **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into
   grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.

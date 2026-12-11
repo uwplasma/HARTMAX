@@ -33,8 +33,7 @@ matmuls; on Ampere GPUs pin ``jax_default_matmul_precision`` to ``"float32"``,
 because TensorFloat-32 stalls the correction near 1e-4. Float32 states are
 solved in float32 as before.
 
-The fully developed pipe built on the polar solver lives in :mod:`hartmax.pipe`;
-its public names stay importable from here.
+The fully developed pipe built on the polar solver lives in :mod:`hartmax.pipe`.
 """
 
 from __future__ import annotations

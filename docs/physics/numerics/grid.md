@@ -76,9 +76,11 @@ The electromotive force and the Lorentz force use the same interpolation path in
 cell-to-face step is `hartmax.ops.face_average`, $(h_L c_L+h_R c_R)/(h_L+h_R)$, and every face-to-cell step is its
 transpose `hartmax.ops.face_average_adjoint`, including the polar metric. The force map is then exactly minus the
 adjoint of the electromotive map, the discrete form of
-$\int\mathbf u\cdot(\mathbf J\times\mathbf B)=-\int\mathbf J\cdot(\mathbf u\times\mathbf B)$. So the Lorentz force does
-exactly minus the Joule dissipation, and the steady Stokes operator is symmetric in the face-volume inner product on a
-stretched mesh, to round-off. With distance-weighted interpolation instead, the steady operator was asymmetric by 1e-2
+$\int\mathbf u\cdot(\mathbf J\times\mathbf B)=-\int\mathbf J\cdot(\mathbf u\times\mathbf B)$. So in the steady
+operator, with insulating or thin walls and no open end, the Lorentz force does exactly minus the Joule dissipation,
+and the operator is symmetric in the face-volume inner product on a stretched mesh, to round-off.
+A time step takes its current from the old velocity, and the outlet face of an open duct has a boundary flux, so the
+identity is not exact there. With distance-weighted interpolation instead, the steady operator was asymmetric by 1e-2
 on a Ha 100 layer mesh and the ohmic identity was off by up to 3e-3. On the layer meshes of the validation ladder the
 face average moves each insulating duct flow rate towards the spectral reference, by at most 0.3 % of it. The pipe
 solver of `hartmax.pipe` uses the same pair and takes the polar rotation of the field at the cell centres.
