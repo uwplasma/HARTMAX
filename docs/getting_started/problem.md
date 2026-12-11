@@ -175,8 +175,11 @@ You can differentiate with respect to:
 
 HARTMAX computes them through the implicit derivative of the steady solve, at
 about the cost of one more solve. The grid, boundary kinds, which walls
-conduct, material properties and scheme names are static, and a traced one
-raises an error instead of returning a zero. HARTMAX builds the factorizations on
+conduct, material properties, scheme names and the direction of a uniform field
+are static, and a traced one raises an error instead of returning a zero. Trace a
+uniform field through `Uniform(strength=..., direction=...)`. `Uniform(bx, by, bz)`
+takes a traced component only when the field lies along that component's axis,
+as in `Uniform(0.0, b, 0.0)`. HARTMAX builds the factorizations on
 the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
 
