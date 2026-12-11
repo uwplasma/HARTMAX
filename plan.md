@@ -241,7 +241,7 @@ Section 11.
 3. **Reference results as data** [V]: pytest-regressions with committed reference
    files and provenance sidecars; pytest-benchmark for PR deltas; asv for history.
 4. **Publication** [V JOSS/pyOpenSci]: JOSS needs ≥ 6 months of visible history
-   (earliest 2027-01) and a disclosure statement; the methods paper needs
+   (earliest 2027-01) and an `AI`-usage disclosure; the methods paper needs
    convergence at several Ha, one 3-D benchmark against an independent reference,
    gradient verification, a cost figure and a Zenodo bundle.
 
@@ -1707,7 +1707,7 @@ iterates marked, fixed colour scales and physical time in movies.
   lines (largest `core3d.py`, 1,831), 26 test files with 16,931 lines. The
   direction is about 12,000 source lines after H4.6, with no capability lost;
   the 9,000 lines and 14 modules above are withdrawn.
-- **Assisted work.** Same rules; the reviewer reads the diff; CONTRIBUTING
+- **`AI`-assisted work.** Same rules; the reviewer reads the diff; CONTRIBUTING
   carries the disclosure JOSS requires.
 - **Authorship.** All commits authored by the project owner; no tool attribution.
 - **Critical path (D21).** Lapsed (2026-11-13): the steps it waited for were
