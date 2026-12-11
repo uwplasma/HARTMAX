@@ -334,7 +334,7 @@ def test_a_march_that_has_not_converged_is_classified_stagnated_or_unsteady():
 
 
 def test_a_step_of_an_open_duct_at_a_traced_field_scale_and_step_passes_the_derivative_standard():
-    """H.10.6 on the dynamic step: tangent and pullback pair, and the Taylor remainder in the field scale falls as h^2."""
+    """H.10.6 on the dynamic step: tangent, pullback and ``jax.jacfwd`` agree; the Taylor remainder falls as h^2."""
     problem = _small_fringe(spacing=1.0, upstream=2.0, downstream=2.0, flow_rate=20.0, advection="central")
     factorization, viscous = problem.factorization(), problem.viscous_factorizations()
     lift = with_inflow(_lift(problem), problem)
@@ -348,6 +348,7 @@ def test_a_step_of_an_open_duct_at_a_traced_field_scale_and_step_passes_the_deri
     value, tangent = jax.jvp(moved, (1.0,), (1.0,))
     cotangent = jnp.asarray(np.random.default_rng(1).standard_normal(value.shape))
     assert float(jax.vjp(moved, 1.0)[1](cotangent)[0]) == pytest.approx(float(cotangent @ tangent), rel=1e-8)
+    np.testing.assert_allclose(jax.jacfwd(moved)(1.0), tangent, rtol=1e-12, atol=0)
     errors = [float(jnp.linalg.norm(moved(1.0 + h) - value - h * tangent)) for h in (0.04, 0.02, 0.01)]
     assert np.log2(errors[0] / errors[1]) == pytest.approx(2.0, abs=0.1)
     assert np.log2(errors[1] / errors[2]) == pytest.approx(2.0, abs=0.1)

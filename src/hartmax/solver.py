@@ -885,8 +885,8 @@ def ensemble(
     may differ in a start, a heat source or initial temperature, a Q2D state or coefficient, the strength of a
     :class:`~hartmax.fields.Uniform` field in a run in time or a steady duct, and a steady periodic duct's
     ``Wall(c, conducting=True)``; what the kernels build on the host is refused. A mapped member past its
-    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp`` and
-    ``jax.jacrev`` pass through; ``jax.jacfwd`` needs SOLVAX's forward-mode batching of its masked solves (#253).
+    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp``,
+    ``jax.jacrev``, ``jax.jacfwd`` and ``jax.hessian`` pass through.
     """
     _pin_matmul_precision()  # before the trace: a pin inside it would retrace the second call
     local = jax.local_devices()
