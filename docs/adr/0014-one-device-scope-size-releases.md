@@ -1,4 +1,4 @@
-# 0014 — One device per run, an inductionless model, the size target, releases and CI
+# 0014: One device per run, an inductionless model, the size target, releases and CI
 
 Status: accepted 2026-12-05. It amends goals G3 and G5 of `plan.md` Section 1,
 steps 2.4a′, 2.4b, 4.6 and H4.6, D13 (releases) and Section 9 (tests), and
