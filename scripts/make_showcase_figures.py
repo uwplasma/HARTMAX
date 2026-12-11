@@ -890,7 +890,7 @@ def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> Non
     titles[0.05] = ("Conducting Hartmann walls, c = 0.05", "c = 0.05")
     frames = []
     with plt.rc_context(PAPER):
-        for frame, time in enumerate(cases[0.0]["time"]):
+        for frame, when in enumerate(cases[0.0]["time"]):
             fig = plt.figure(figsize=(7.2, 3.45), dpi=200)  # 1440 px across; small inches keep the text large
             profiles, walls = fig.add_axes((0.69, 0.62, 0.29, 0.29)), fig.add_axes((0.69, 0.14, 0.29, 0.29))
             for row, (color, (conductance, case)) in enumerate(zip(SERIES, cases.items())):
@@ -915,7 +915,7 @@ def thermal_heated_duct(hartmann: float = 1000.0, peclet: float = 2000.0) -> Non
             profiles.set_title("Inlet velocity: side-layer jets", fontsize=12)
             walls.set(xlim=(0, x[-1]), ylim=(0, 1.08 * norm.vmax), xlabel="Distance from the inlet $x/a$")
             walls.set_ylabel(r"Hottest $kT_w/(q\,a)$")
-            walls.set_title(rf"Heated wall at t = {time:.0f} $a/\bar u$", fontsize=12)
+            walls.set_title(rf"Heated wall at t = {when:.0f} $a/\bar u$", fontsize=12)
             walls.legend(loc="lower right")
             for inset in (profiles, walls):
                 inset.tick_params(labelsize=11)

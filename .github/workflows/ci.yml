@@ -18,7 +18,7 @@ permissions:
 env:
   MPLBACKEND: Agg
   XLA_PYTHON_CLIENT_PREALLOCATE: "false"
-  XLA_FLAGS: --xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1
+  XLA_FLAGS: --xla_cpu_multi_thread_eigen=false
   OMP_NUM_THREADS: "1"
   OPENBLAS_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
@@ -68,6 +68,7 @@ jobs:
       - uses: ./.github/actions/setup-hartmax
         with:
           python-version: "3.13"
+      - run: python -c "import os,sys;sys.exit(*[t for t in os.environ.get('XLA_FLAGS','').split() if t[:2]!='--'][:1])"
       - name: Check Python quality
         run: |
           python -m ruff check src/hartmax validation tests examples scripts docs/conf.py
