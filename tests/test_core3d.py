@@ -710,8 +710,9 @@ def test_the_exact_axial_solve_meets_shercliff_and_hunt_in_both_precisions(condu
 
 
 def test_a_duct_march_under_rk3_is_held_below_the_damping_that_grows_a_disturbance_along_its_flow():
-    """A disturbance along a duct's flow decays at dt sigma B^2 / rho = 5 and grows 1.1 to 1.7 times a step at 10 to
-    20 (RK3, 16^3). RK3's limit for a field along an axis, 6.74976, runs a step just inside and refuses one outside."""
+    """A duct's disturbance decays at dt sigma B^2 / rho = 5 and grows 1.38 to 2.21 times a step at 10 to 20 (RK3,
+    Ha 100, 16^3 and 32^3). RK3's limit for a field along an axis, 6.74976, runs a step just inside and refuses one
+    outside."""
     grid = Grid(uniform_faces(8, 0.0, 1.0), uniform_faces(8, -1.0, 1.0), uniform_faces(8, -1.0, 1.0))
     duct = ChannelProblem(grid, (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 10.0, 0.0), dt=0.0674)
     assert np.all(advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3).finite)

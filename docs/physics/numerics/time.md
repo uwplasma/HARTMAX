@@ -47,14 +47,12 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cells over a length of 2), the metric weights of the Lorentz force leave a few $\epsilon$ times that sum (at most
   3.2 measured), under the floor. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$ of its
   largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum in a channel and 80 to 870 in a
-  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). A duct at $\Delta
-  t\,\sigma B^2/\rho = 20$ (Ha 100, $\Delta t = 2\times10^{-3}$) is unstable to along-flow variations (a $10^{-10}$
-  disturbance grows 14 times a step in RK3, 9.5 in Euler; at $\Delta t = 5\times10^{-4}$ it decays): there the
-  round-off of the transforms seeded that growth, so that in float32 the flow lost its divergence-free state within 10
-  steps; the exact solve leaves a developed flow on its exact state but does not stabilize the step for a flow that
-  varies along the axis. The disturbance decays at $\Delta t\,\sigma B^2/\rho = 5$ and grows 1.1 to 1.7
-  times a step at 10 to 20 (RK3, $16^3$); RK3's damping limit, 6.74976 for a field along an axis, refuses those
-  steps. Euler has no such limit. The thin-wall potential solve does not split its periodic axis, so the
+  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). Under this split a
+  $z$-periodic duct with stretched walls (Ha 100) grows past the damping limit, 1.02 times a step at
+  $\Delta t\,\sigma B^2/\rho = 7$, 1.38 at 10 and 2.21 at 20 ($16^3$ and $32^3$, float64 and float32), and decays
+  below it (0.94 to 0.99 up to 6.7); RK3's damping limit, 6.74976 for a field along an axis, refuses those steps.
+  Euler has no such limit, and the duct decays under it (0.988 to 0.993 a step up to 20). The thin-wall potential
+  solve does not split its periodic axis, so the
   zero-iteration claim is for insulating walls; a Hunt duct's thin Hartmann walls were measured at zero iterations
   with 4 cells along the axis, in float64 and float32 (Ha 20, $c=0.1$).
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
