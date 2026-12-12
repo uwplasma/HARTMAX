@@ -229,6 +229,77 @@ def _basis(factorization, axis: int, transpose: bool) -> np.ndarray:
     return vector.T if transpose else vector
 
 
+def _split_root(factorization, axis: int) -> np.ndarray:
+    """The weight roots along ``axis``, one on its first slice: that slice carries only the other two axes' roots."""
+    root = np.array(factorization.scales[axis], dtype=float)
+    root[0] = 1.0
+    return root.reshape([-1 if position == axis else 1 for position in range(3)])
+
+
+def _after_first(factorization, axis: int) -> np.ndarray:
+    """One along ``axis`` but zero on its first slice."""
+    shape = factorization.scales[axis].shape + (1,) * (2 - axis)
+    return (np.arange(shape[0]) > 0).astype(float).reshape(shape)
+
+
+def _split_basis(factorization, axis: int, transpose: bool) -> np.ndarray:
+    """``V^T`` whose first column is ``|r|`` on the constants' mode, or ``V`` without that mode."""
+    matrix = np.array(
+        factorization.vectors[axis].T if transpose else factorization.vectors[axis], dtype=float
+    )
+    matrix[:, 0] = 0.0
+    matrix[0, 0] = np.linalg.norm(factorization.scales[axis]) if transpose else 0.0
+    return matrix
+
+
+def _mode_scale(factorization, axis: int) -> np.ndarray:
+    """``1 / |r|`` along ``axis`` over the other two axes' weight roots: the inverse of a constant mode."""
+    others = (_axis_scale(factorization, other, False) for other in range(3) if other != axis)
+    return 1.0 / (np.linalg.norm(factorization.scales[axis]) * functools.reduce(np.multiply, others))
+
+
+def _constant_mode_first(eigenvalues: np.ndarray, eigenvectors: np.ndarray, root: np.ndarray):
+    """A periodic axis's basis with the constants' mode first, exactly ``r/|r|``, and the others orthogonal to it."""
+    first = np.argsort(eigenvalues != 0.0, kind="stable")
+    eigenvalues, eigenvectors = eigenvalues[first], eigenvectors[:, first]
+    eigenvectors[:, 0] = root / np.linalg.norm(root)
+    eigenvectors[:, 1:] -= np.outer(eigenvectors[:, 0], eigenvectors[:, 0] @ eigenvectors[:, 1:])
+    return eigenvalues, eigenvectors
+
+
+def _transformed(factorization, data: jnp.ndarray, single: bool, axis: int | None, middle) -> jnp.ndarray:
+    """Scale and transform ``data``, apply ``middle`` to the modes, transform back and unscale.
+
+    Along the periodic ``axis`` (basis from :func:`_constant_mode_first`) the first slice is split off before the
+    transforms, carried on the first column of V^T to the constants' mode alone, and that mode is restored after
+    them without V. What is uniform along the axis meets the axis's dense transform as exact zeros and stays exactly
+    uniform; transformed whole, it varied by round-off along the axis. Exact in arithmetic, at no measurable cost.
+    """
+    if axis is None:
+        transformed = _contracted(
+            factorization, _scaled(factorization, data, single, inverse=False), single, transpose=True
+        )
+        restored = _contracted(factorization, middle(transformed), single, transpose=False)
+        return _scaled(factorization, restored, single, inverse=True)
+    others, dtype = [other for other in range(3) if other != axis], data.dtype
+    first = jax.lax.slice_in_dim(data, 0, 1, axis=axis)
+    later = host_array(factorization, _after_first, axis, dtype=dtype)
+    roots = [host_array(factorization, _axis_scale, other, False, dtype=dtype) for other in others]
+    scaled = functools.reduce(
+        jnp.multiply,
+        roots,
+        (data - first * later) * host_array(factorization, _split_root, axis, dtype=dtype),
+    )
+    modes = _contracted(factorization, scaled, single, transpose=True, axes=[axis], split=True)
+    modes = middle(_contracted(factorization, modes, single, transpose=True, axes=others))
+    modes = _contracted(factorization, modes, single, transpose=False, axes=others)
+    mode = jax.lax.slice_in_dim(modes, 0, 1, axis=axis)
+    restored = _contracted(factorization, modes, single, transpose=False, axes=[axis], split=True)
+    return _scaled(factorization, restored, single, inverse=True) + mode * host_array(
+        factorization, _mode_scale, axis, dtype=dtype
+    )
+
+
 def _single_bases(vectors, scales) -> dict:
     """Return the float32 copies a mixed-precision Cartesian solve contracts with."""
     shapes = [tuple(-1 if position == axis else 1 for position in range(3)) for axis in range(3)]
@@ -254,9 +325,13 @@ def _scaled(factorization, data: jnp.ndarray, single: bool, *, inverse: bool) ->
     return data
 
 
-def _contracted(factorization, data: jnp.ndarray, single: bool, *, transpose: bool) -> jnp.ndarray:
-    for axis in range(3):
-        if not single:
+def _contracted(
+    factorization, data: jnp.ndarray, single: bool, *, transpose: bool, axes=range(3), split: bool = False
+) -> jnp.ndarray:
+    for axis in axes:
+        if split:
+            matrix = host_array(factorization, _split_basis, axis, transpose, dtype=data.dtype)
+        elif not single:
             matrix = host_array(factorization, _basis, axis, transpose, dtype=data.dtype)
         else:
             matrix = host_array(factorization, _low_entry, "transposed" if transpose else "vectors", axis)
@@ -619,6 +694,7 @@ class FastDiagonalPoisson:
     precision: str = "state"
     refinements: int = 2
     corrections: int = 0
+    split_axis: int | None = None  # a periodic axis whose basis is _constant_mode_first's: split off exactly
     _low: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -646,13 +722,12 @@ class FastDiagonalPoisson:
         if self.singular:
             weights = _normalized_measure(self, dtype)
             data = data - jnp.sum(weights * data)
-        scaled = _scaled(self, data, single, inverse=False)
-        transformed = _contracted(self, scaled, single, transpose=True)
-        solution = transformed / _denominator_of(self, single, transformed.dtype)
-        if self.singular:
-            solution = solution.at[0, 0, 0].set(0.0)
-        restored = _contracted(self, solution, single, transpose=False)
-        result = _scaled(self, restored, single, inverse=True)
+
+        def middle(transformed):
+            solution = transformed / _denominator_of(self, single, transformed.dtype)
+            return solution.at[0, 0, 0].set(0.0) if self.singular else solution
+
+        result = _transformed(self, data, single, self.split_axis, middle)
         if self.singular:
             result = result - jnp.sum(weights * result)
         return result
@@ -706,6 +781,8 @@ def fast_diagonal_poisson(
             f"axis {axis} operator is not symmetric under the cell widths",
             _constant_null(CENTER, condition),
         )
+        if condition.is_periodic:
+            eigenvalues, eigenvectors = _constant_mode_first(eigenvalues, eigenvectors, root)
         vectors.append(eigenvectors)
         values.append(eigenvalues)
         scales.append(root)
@@ -724,6 +801,7 @@ def fast_diagonal_poisson(
         precision,
         refinements,
         corrections,
+        next((axis for axis, condition in enumerate(conditions) if condition.is_periodic), None),
     )
 
 
@@ -1562,12 +1640,11 @@ class FastDiagonalHelmholtz:
         return attribute(self, "shift") - jax.lax.optimization_barrier(attribute(self, "coefficient") * total)
 
     def _direct(self, interior: jnp.ndarray, single: bool = False) -> jnp.ndarray:
-        scaled = _scaled(self, interior, single, inverse=False)
-        transformed = _contracted(self, scaled, single, transpose=True)
-        restored = _contracted(
-            self, transformed / _denominator_of(self, single, transformed.dtype), single, transpose=False
+        own = [axis for axis, value in enumerate(self.offset) if value == FACE]
+        axis = own[0] if len(own) == 1 and self.conditions[own[0]].is_periodic else None
+        return _transformed(
+            self, interior, single, axis, lambda t: t / _denominator_of(self, single, t.dtype)
         )
-        return _scaled(self, restored, single, inverse=True)
 
 
 def fast_diagonal_helmholtz(
@@ -1601,6 +1678,8 @@ def fast_diagonal_helmholtz(
         message = f"axis {axis} operator is not symmetric under its cell weights"
         null = _constant_null(offset[axis], condition)
         eigenvalues, eigenvectors, root = _symmetric_eigen(operator, weights, message, null)
+        if condition.is_periodic:
+            eigenvalues, eigenvectors = _constant_mode_first(eigenvalues, eigenvectors, root)
         vectors.append(eigenvectors)
         values.append(eigenvalues)
         scales.append(root)

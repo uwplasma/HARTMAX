@@ -294,8 +294,7 @@ def test_rk3_from_a_moving_start_is_second_order_in_velocity_and_first_in_pressu
 
 
 def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
-    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``, and one at Ha 100 grows 14 times a step at 20 (32^3, #389);
-    a field along a 1-D channel's only axis still runs."""
+    """A duct at Ha 5 ran to 1e12 at ``dt sigma B^2 = 25``; a field along a 1-D channel's only axis still runs."""
     faces = uniform_faces(4, -1.0, 1.0)
     duct = ChannelProblem(
         Grid(faces, faces, faces), (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 5.0, 0.0), dt=1.0

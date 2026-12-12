@@ -28,14 +28,33 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cell of rate $r$ then updates by $1-\Delta t\,r/(1+\Delta t\,\lambda)$, which lies inside $(0,1]$ wherever
   $r\le\lambda$. A smaller shift, such as the volume mean, would overshoot past $-1$ once
   $\Delta t\,r>2(1+\Delta t\,\lambda)$.
-- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest
-  cell is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at
-  most that in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the
-  singular pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so
-  the tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A parallel
-  flow (a Hartmann channel's $u_x(z)$) still makes a round-off divergence of 11 to 35 times $\epsilon$ times that sum
-  in float64 on $64^3$ to $512\times16\times16$, so its stages iterate on it: the implicit viscous solve's dense
-  transforms leave a field uniform along a periodic axis varying by about 12 $\epsilon$ along it.
+- **Round-off is not a source.** The stage drops the divergence of the predicted velocity whole when its largest cell
+  is under $16\epsilon\sum_a\max|u_a|/\Delta x_a$, and solves it whole otherwise: a dropped source leaves at most that
+  in any cell, a kept one nothing. Cell by cell, a source near that level kept a one-signed part, which the singular
+  pressure solve cannot satisfy. The floor sets the value only: derivatives take the divergence as it is, so the
+  tangent of a laminar step is the raw source's, and a NaN reaches the solve and is rejected there. A developed flow
+  along a periodic axis (a Hartmann channel's $u_x(z)$, a periodic duct's $u_z(x,y)$ in a transverse field) leaves no
+  round-off near the floor, so its stages take no iteration (channel: 16$^3$ to 384$^3$; duct: Ha 20 to 100, 24$^3$
+  and 32$^3$ at a stable step, CPU; float64 and float32). The implicit viscous solve keeps a velocity component that
+  is uniform along its own periodic axis exactly uniform, and the potential solve keeps a potential whose source is
+  uniform along the first periodic axis exactly uniform: along that axis each subtracts the first slice before the
+  dense transform and carries it to the constants' mode alone, whose eigenvector is set to $r/|r|$ ($r$ the square
+  roots of the axis weights), and restores that mode after the inverse transform without it. The uniform part meets
+  the transform as exact zeros and the split is exact in arithmetic, at no measurable cost. The divergence takes the
+  difference of the face velocities before it multiplies by the face area wherever that area is constant along its own
+  axis (all but a radial face), so a uniform flow differences to exact zeros. The largest stage divergence is then
+  zero where the axis's cells are equal to the bit. Where they differ by round-off (`uniform_faces` at 24, 31 or 48
+  cells over a length of 2), the metric weights of the Lorentz force leave a few $\epsilon$ times that sum (at most
+  3.2 measured), under the floor. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$ of its
+  largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum in a channel and 80 to 870 in a
+  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). Under this split a
+  $z$-periodic duct with stretched walls (Ha 100) grows past the damping limit, 1.02 times a step at
+  $\Delta t\,\sigma B^2/\rho = 7$, 1.38 at 10 and 2.21 at 20 ($16^3$ and $32^3$, float64 and float32), and decays
+  below it (0.94 to 0.99 up to 6.7); RK3's damping limit, 6.74976 for a field along an axis, refuses those steps.
+  Euler has no such limit, and the duct decays under it (0.988 to 0.993 a step up to 20). The thin-wall potential
+  solve does not split its periodic axis, so the
+  zero-iteration claim is for insulating walls; a Hunt duct's thin Hartmann walls were measured at zero iterations
+  with 4 cells along the axis, in float64 and float32 (Ha 20, $c=0.1$).
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
   faces and makes the duplicated first and last face of a periodic axis equal. Without either, the divergence carries a
   net boundary flux that the pressure cannot remove when every axis is periodic or Neumann.
