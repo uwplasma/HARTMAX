@@ -67,7 +67,7 @@ $$
 with the conditions above. `solve_open_duct` takes an advective duct (`advection="central"` or `"limited"`) from the
 Stokes-limit solution to this state. The residual is the physical steady residual, the projected momentum balance.
 
-**The march** is the RK3 scheme of [Time stepping](numerics/time.md), with the exact constrained stage, Crank-Nicolson
+**The march** is the RK3 scheme of [Time stepping](numerics/time.md), with the exact constrained stage, implicit
 damping and viscosity, central transport, and the lift carrying the inlet.
 
 - The step is the smaller of 0.9 of the Courant limit $\sqrt3/\sum_a\max|u_a|/\Delta x_a$ and $4/\lambda_{\max}$, with
