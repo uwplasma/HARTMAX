@@ -843,19 +843,6 @@ class ChannelProblem:
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
 
-    def _check_periodic_duct_step(self) -> None:
-        """Refuse an implicit march of a duct with cells along its one periodic axis at ``dt sigma (B^2 - B_a^2) / rho`` of 10."""
-        periodic = [axis for axis, condition in enumerate(self.conditions) if condition.is_periodic]
-        if (
-            len(periodic) == 1
-            and not any(condition.is_mixed for condition in self.conditions)
-            and self.grid.shape[periodic[0]] > 1
-            and (product := float(self.dt) * self.damping_rates[periodic[0]]) >= 10
-        ):  # measured: a disturbance along the flow decays at 5 and grows 1.1-1.7 times a step at 10-20
-            raise ValueError(
-                f"a march of a duct with cells along its periodic axis needs dt * sigma (B^2 - B_axis^2) / rho under 10, got {product:.3g}"
-            )
-
     def viscous_factorizations(self, scheme: Tableau = EULER) -> tuple:
         """Factorize the implicit viscous operator for each velocity component.
 
@@ -865,7 +852,6 @@ class ChannelProblem:
         solve with float64 correction of :mod:`hartmax.poisson` for float64 states.
         A multi-stage ``scheme`` gets one tuple of components per stage, each at its implicit weight.
         """
-        self._check_periodic_duct_step()
         per_component = tuple(component_conditions(self, component) for component in range(3))
         stages = tuple(
             tuple(

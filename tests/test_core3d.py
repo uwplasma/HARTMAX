@@ -697,16 +697,15 @@ def test_the_exact_axial_solve_meets_shercliff_and_hunt_in_both_precisions(condu
     assert abs(single / wide - 1) < 1e-5
 
 
-def test_a_duct_march_refuses_a_step_past_the_measured_stability_limit():
-    """At dt sigma B^2 / rho = 5 a disturbance along the flow decays; at 10 to 20 it grows 1.1 to 1.7 times a step."""
+def test_a_duct_march_under_rk3_is_held_below_the_damping_that_grows_a_disturbance_along_its_flow():
+    """A disturbance along a duct's flow decays at dt sigma B^2 / rho = 5 and grows 1.1 to 1.7 times a step at 10 to
+    20 (RK3, 16^3). RK3's limit for a field along an axis, 6.74976, runs a step just inside and refuses one outside."""
     grid = Grid(uniform_faces(8, 0.0, 1.0), uniform_faces(8, -1.0, 1.0), uniform_faces(8, -1.0, 1.0))
-    kwargs = {"conditions": (PERIODIC_X, WALL, WALL), "magnetic_field": (0.0, 10.0, 0.0)}
-    ChannelProblem(grid, dt=0.05, **kwargs).viscous_factorizations()
-    problem = ChannelProblem(grid, dt=0.1, **kwargs)  # the steady routes ignore dt
-    with pytest.raises(ValueError, match="under 10, got 10"):
-        problem.viscous_factorizations()
-    channel = ChannelProblem(grid, (PERIODIC_X, PERIODIC_X, WALL), magnetic_field=(0.0, 0.0, 10.0), dt=0.1)
-    channel.viscous_factorizations()
+    duct = ChannelProblem(grid, (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 10.0, 0.0), dt=0.0674)
+    assert np.all(advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3).finite)
+    outside = dataclasses.replace(duct, dt=0.0676)
+    with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 6.76"):
+        advance(outside, 1, viscous=outside.viscous_factorizations(RK3), scheme=RK3)
 
 
 def test_a_force_on_one_face_is_projected_however_small_its_source():

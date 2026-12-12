@@ -52,9 +52,9 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   disturbance grows 14 times a step in RK3, 9.5 in Euler; at $\Delta t = 5\times10^{-4}$ it decays): there the
   round-off of the transforms seeded that growth, so that in float32 the flow lost its divergence-free state within 10
   steps; the exact solve leaves a developed flow on its exact state but does not stabilize the step for a flow that
-  varies along the axis. `ChannelProblem` refuses a duct with several cells along its one periodic axis at
-  $\Delta t\,\sigma(B^2-B_a^2)/\rho\ge10$ ($a$ the periodic axis): the disturbance decays at 5 and grows 1.1 to 1.7
-  times a step at 10 to 20 (RK3, $16^3$). The thin-wall potential solve does not split its periodic axis, so the
+  varies along the axis. The disturbance decays at $\Delta t\,\sigma B^2/\rho = 5$ and grows 1.1 to 1.7
+  times a step at 10 to 20 (RK3, $16^3$); RK3's damping limit, 6.74976 for a field along an axis, refuses those
+  steps. Euler has no such limit. The thin-wall potential solve does not split its periodic axis, so the
   zero-iteration claim is for insulating walls; a Hunt duct's thin Hartmann walls were measured at zero iterations
   with 4 cells along the axis, in float64 and float32 (Ha 20, $c=0.1$).
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
