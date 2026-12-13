@@ -821,3 +821,21 @@ def test_periodic_slab_factors():
         result = jax.jit(solver._direct)(rhs)
         np.testing.assert_allclose(result, expected, atol=1e-11, rtol=1e-11)
         assert all(shard.data.shape[0] == 8 for shard in result.addressable_shards)
+
+    # Exercise the periodic face seam inside the pressure iteration as well.
+    velocity = core3d.zero_velocity(base)
+    data = rng.standard_normal(velocity[0].data.shape) * 1e-3
+    data[-1] = data[0]
+    initial = core3d.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
+
+    def advance(problem):
+        return core3d.advance(
+            problem, 1, initial, factorization=problem.factorization(),
+            viscous=problem.viscous_factorizations(core3d.RK3), scheme=core3d.RK3,
+        )
+
+    stock, slabs = advance(base), advance(split)
+    for left, right in zip(stock.velocity, slabs.velocity, strict=True):
+        np.testing.assert_allclose(left.data, right.data, rtol=0, atol=1e-11, equal_nan=False)
+    np.testing.assert_array_equal(slabs.velocity[0].data[0], slabs.velocity[0].data[-1])
+    np.testing.assert_allclose(stock.pressure.data, slabs.pressure.data, rtol=0, atol=1e-10, equal_nan=False)

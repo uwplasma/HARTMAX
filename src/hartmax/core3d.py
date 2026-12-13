@@ -1458,12 +1458,34 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
+            # The duplicate x face belongs at the field boundary only. Inside
+            # PCG it would force a redistribution on every operator action.
+            packed = (viscous is not None and viscous[0].x_mesh is not None
+                      and scalar[0].is_periodic and all(not c.is_periodic for c in scalar[1:]))
+            if packed:
+                from . import ops
+
+                inv_dx = ops.host_array(grid, ops._inverse_distances, 0, scalar[0], dtype=rhs.dtype)[:-1]
+                area = ops._product(grid, ops._area_factors, (0,), rhs.dtype)
+                ivol = ops._product(grid, ops._inverse_volume_factors, (), rhs.dtype)
+
+                def packed_gradient(q):
+                    return ((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:])
+
+                def packed_div(fields):
+                    flux = area * fields[0]
+                    total = (jnp.roll(flux, -1, axis=0) - flux) * ivol
+                    for axis in (1, 2):
+                        face = Field(fields[axis], velocity_offset(axis), grid)
+                        total = total + ops.axis_divergence(face, axis).data
+                    return total
+
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
-                gradient=gradient,
-                divergence=lambda fields: divergence(constrained(fields)).data,
-                helmholtz=inverse,
+                gradient=packed_gradient if packed else gradient,
+                divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
+                helmholtz=(viscous[0]._direct, *inverse[1:]) if packed else inverse,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
