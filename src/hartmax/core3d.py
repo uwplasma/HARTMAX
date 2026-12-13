@@ -583,6 +583,7 @@ class ChannelProblem:
     magnetic_damping: str = "implicit"
     slip: tuple = ((False, False), (False, False), (False, False))
     electric_conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition] | None = None
+    x_mesh: jax.sharding.Mesh | None = dataclasses.field(default=None, kw_only=True)
     potential_walls: object = dataclasses.field(default=None, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -843,9 +844,17 @@ class ChannelProblem:
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
 
+    def _on_mesh(self, factor):
+        if self.x_mesh is None:
+            return factor
+        return dataclasses.replace(factor, x_mesh=self.x_mesh)
+
     def viscous_factorizations(self, scheme: Tableau = EULER) -> tuple:
         """Factorize the implicit viscous operator for each velocity component.
 
+        For uniform periodic x ducts in float64, set ``x_mesh`` to a one-dimensional
+        JAX mesh named ``x`` before building factors. Each direct solve exchanges
+        slabs for complete x lines, transforms locally and restores the slabs.
         Build these once on the host and pass them to :func:`step` to take
         diffusion implicitly. The shift carries the magnetic damping, so one
         solve removes both stiff terms. :attr:`precision` selects the float32
@@ -867,6 +876,8 @@ class ChannelProblem:
             )
             for weight in scheme.implicit
         )
+        if self.x_mesh is not None:
+            stages = tuple(tuple(self._on_mesh(f) for f in stage) for stage in stages)
         return stages[0] if len(stages) == 1 else stages
 
     def factorization(self) -> FastDiagonalPoisson:
@@ -881,9 +892,13 @@ class ChannelProblem:
         A thin conducting wall changes the potential's operator but not the
         pressure's; the potential then uses :meth:`potential_factorization`.
         """
-        return fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision)
+        return self._on_mesh(fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision))
 
     def potential_factorization(self) -> FastDiagonalPoisson:
+        """Use the same axial mesh for potential and pressure."""
+        return self._on_mesh(self._potential_factorization())
+
+    def _potential_factorization(self) -> FastDiagonalPoisson:
         """Factorize the charge operator, with a sheet of potential unknowns on each conducting wall.
 
         :meth:`factorization` when no wall conducts; otherwise

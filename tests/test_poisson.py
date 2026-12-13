@@ -796,3 +796,28 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
     with pytest.raises(NotImplementedError, match="two axes"):
         jax.jit(build)(2.0)
     assert build(2.0).corner_fix is not None
+
+
+def test_periodic_slab_factors():
+    """Compare pressure, thin-wall potential and all three viscous solves."""
+    from dataclasses import replace
+
+    from hartmax import core3d
+
+    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    base = core3d.duct_problem(hartmann=20., cells=24, wall_conductance=0.1, forcing=1., advection="central")
+    grid = Grid(uniform_faces(8 * mesh.size, 0., 4.), base.grid.y_faces, base.grid.z_faces)
+    base = replace(base, grid=grid, dt=0.0025)
+    split = replace(base, x_mesh=mesh)
+
+    def factors(problem):
+        return (*problem.viscous_factorizations(core3d.RK3)[0], problem.factorization(), problem.potential_factorization())
+
+    rng = np.random.default_rng(402)
+    for reference, solver in zip(factors(base), factors(split), strict=True):
+        assert solver.x_mesh is mesh
+        rhs = jnp.asarray(rng.standard_normal(tuple(len(v) for v in solver.values)))
+        expected = reference._direct(rhs)
+        result = jax.jit(solver._direct)(rhs)
+        np.testing.assert_allclose(result, expected, atol=1e-11, rtol=1e-11)
+        assert all(shard.data.shape[0] == 8 for shard in result.addressable_shards)
