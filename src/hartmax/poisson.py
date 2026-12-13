@@ -1827,6 +1827,7 @@ def variable_helmholtz(
 def _slab_solve(f, data):
     """Input/output contain only free indices. Never put nx+1 faces on the mesh."""
     from jax.sharding import PartitionSpec as P
+    from solvax import map_slab_lines
 
     mesh = f.x_mesh
     if mesh.axis_names != ("x",):
@@ -1843,16 +1844,12 @@ def _slab_solve(f, data):
         raise ValueError("multiple conducting axes require additional corrections")
     helm = isinstance(f, FastDiagonalHelmholtz)
     singular = (not helm) and f.singular
-    p = (-ny * nz) % ranks
-    width = (ny * nz + p) // ranks
     dx = f.grid.widths[0][0]
     if not np.allclose(f.scales[0], f.scales[0][0], atol=0, rtol=1e-15):
         raise ValueError("axial scaling must be constant")
     symbol = -4 * (np.sin(np.pi * np.arange(nx // 2 + 1) / nx) / dx) ** 2
 
     def local(x):
-        rank = jax.lax.axis_index("x")
-
         def yz(x, transpose):
             for axis in (1, 2):
                 a = jnp.asarray(f.vectors[axis])
@@ -1868,24 +1865,20 @@ def _slab_solve(f, data):
 
         if singular:
             x = center(x)
-        plane = yz(x * root, True).reshape(nx // ranks, ny * nz)
-        # Exchange flattened transverse modes for complete periodic x lines.
-        pencil = jax.lax.all_to_all(
-            jnp.pad(plane, ((0, 0), (0, p))), "x", split_axis=1, concat_axis=0, tiled=True
-        )
-        mode = rank * width + jnp.arange(width)
-        iy = jnp.minimum(mode // nz, ny - 1)
-        iz = mode % nz
-        eig = jnp.asarray(symbol)[:, None] + jnp.asarray(f.values[1])[iy] + jnp.asarray(f.values[2])[iz]
-        denom = f._denominator(eig) if helm else eig
-        keep = mode[None, :] < ny * nz
-        if singular:
-            keep = keep & ~((jnp.arange(len(symbol))[:, None] == 0) & (mode[None, :] == 0))
-        spectral = jnp.fft.rfft(pencil, axis=0)
-        sol = jnp.where(keep, spectral, 0.0) / jnp.where(keep, denom, 1.0)
-        back = jnp.fft.irfft(sol, n=nx, axis=0)
-        slab = jax.lax.all_to_all(back, "x", split_axis=0, concat_axis=1, tiled=True)
-        out = yz(slab[:, : ny * nz].reshape(x.shape), False) / root
+
+        def transform(pencil, mode, valid):
+            iy, iz = mode // nz, mode % nz
+            eig = jnp.asarray(symbol)[:, None] + jnp.asarray(f.values[1])[iy] + jnp.asarray(f.values[2])[iz]
+            denom = f._denominator(eig) if helm else eig
+            keep = valid[None, :]
+            if singular:
+                keep = keep & ~((jnp.arange(len(symbol))[:, None] == 0) & (mode[None, :] == 0))
+            spectral = jnp.fft.rfft(pencil, axis=0)
+            sol = jnp.where(keep, spectral, 0.0) / jnp.where(keep, denom, 1.0)
+            return jnp.fft.irfft(sol, n=nx, axis=0)
+
+        slab = map_slab_lines(transform, yz(x * root, True), mesh)
+        out = yz(slab, False) / root
         return center(out) if singular else out
 
     return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(data)
