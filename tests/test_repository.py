@@ -671,3 +671,23 @@ def test_every_cited_doi_and_arxiv_number_is_in_the_bibliography():
         if match.group(0).rstrip(".").lower() not in bibliography
     }
     assert not missing, "\n".join(sorted(missing))
+
+
+def test_default_cache_tracks_cpu_count_and_handles_unavailable_storage(tmp_path, monkeypatch):
+    import jax
+
+    from hartmax._programs import _default_cache
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("HARTMAX_COMPILATION_CACHE", raising=False)
+    for cores in ({2}, {1, 4}, {3, 5}):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _, ids=cores: ids, raising=False)
+        assert _default_cache() == tmp_path / "hartmax" / "jax_compilation" / f"cpus-{len(cores)}"
+    (tmp_path / "hartmax").touch()
+    monkeypatch.setattr(hartmax, "_cache_read_unsafe", lambda: False)
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(jax_enable_compilation_cache=True, jax_compilation_cache_dir=None)
+    before = jax.config.jax_compilation_cache_dir
+    hartmax._enable_default_cache(cfg)
+    assert jax.config.jax_compilation_cache_dir == before
