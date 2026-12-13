@@ -806,7 +806,7 @@ def test_periodic_slab_factors():
 
     mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
     base = core3d.duct_problem(hartmann=20., cells=24, wall_conductance=0.1, forcing=1., advection="central")
-    grid = Grid(uniform_faces(8 * mesh.size, 0., 4.), base.grid.y_faces, base.grid.z_faces)
+    grid = Grid(uniform_faces(10 * mesh.size, 0., 1.), base.grid.y_faces, base.grid.z_faces)
     base = replace(base, grid=grid, dt=0.0025)
     split = replace(base, x_mesh=mesh)
 
@@ -820,7 +820,7 @@ def test_periodic_slab_factors():
         expected = reference._direct(rhs)
         result = jax.jit(solver._direct)(rhs)
         np.testing.assert_allclose(result, expected, atol=1e-11, rtol=1e-11)
-        assert all(shard.data.shape[0] == 8 for shard in result.addressable_shards)
+        assert all(shard.data.shape[0] == 10 for shard in result.addressable_shards)
 
     # Exercise the periodic face seam inside the pressure iteration as well.
     velocity = core3d.zero_velocity(base)
