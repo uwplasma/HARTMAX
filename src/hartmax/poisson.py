@@ -1838,14 +1838,14 @@ def _slab_solve(f, data):
         raise ValueError("need uniform periodic x split evenly")
     if f.precision != "state":
         raise ValueError("slab solves require state precision")
-    if data.dtype != jnp.float64 or not np.all(f.grid.widths[0] == f.grid.widths[0][0]):
+    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], f.grid.widths[0][0], rtol=1e-13, atol=0):
         raise ValueError("require uniform axial mesh and float64")
     if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
         raise ValueError("multiple conducting axes require additional corrections")
     helm = isinstance(f, FastDiagonalHelmholtz)
     singular = (not helm) and f.singular
     dx = f.grid.widths[0][0]
-    if not np.allclose(f.scales[0], f.scales[0][0], atol=0, rtol=1e-15):
+    if not np.allclose(f.scales[0], f.scales[0][0], atol=0, rtol=1e-13):
         raise ValueError("axial scaling must be constant")
     symbol = -4 * (np.sin(np.pi * np.arange(nx // 2 + 1) / nx) / dx) ** 2
 
