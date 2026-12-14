@@ -1837,7 +1837,9 @@ def _slab_solve(f, data):
         raise ValueError("need uniform periodic x split evenly")
     if f.precision != "state":
         raise ValueError("slab solves require state precision")
-    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], f.grid.widths[0][0], rtol=1e-13, atol=0):
+    if data.dtype != jnp.float64 or not np.allclose(
+        f.grid.widths[0], f.grid.widths[0][0], rtol=1e-13, atol=0
+    ):
         raise ValueError("require uniform axial mesh and float64")
     if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
         raise ValueError("multiple conducting axes require additional corrections")

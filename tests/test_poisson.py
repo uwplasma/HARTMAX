@@ -805,13 +805,19 @@ def test_periodic_slab_factors():
     from hartmax import core3d
 
     mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
-    base = core3d.duct_problem(hartmann=20., cells=24, wall_conductance=0.1, forcing=1., advection="central")
-    grid = Grid(uniform_faces(10 * mesh.size, 0., 1.), base.grid.y_faces, base.grid.z_faces)
+    base = core3d.duct_problem(
+        hartmann=20.0, cells=24, wall_conductance=0.1, forcing=1.0, advection="central"
+    )
+    grid = Grid(uniform_faces(10 * mesh.size, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
     base = replace(base, grid=grid, dt=0.0025)
     split = replace(base, x_mesh=mesh)
 
     def factors(problem):
-        return (*problem.viscous_factorizations(core3d.RK3)[0], problem.factorization(), problem.potential_factorization())
+        return (
+            *problem.viscous_factorizations(core3d.RK3)[0],
+            problem.factorization(),
+            problem.potential_factorization(),
+        )
 
     rng = np.random.default_rng(402)
     for reference, solver in zip(factors(base), factors(split), strict=True):
@@ -830,8 +836,12 @@ def test_periodic_slab_factors():
 
     def advance(problem):
         return core3d.advance(
-            problem, 1, initial, factorization=problem.factorization(),
-            viscous=problem.viscous_factorizations(core3d.RK3), scheme=core3d.RK3,
+            problem,
+            1,
+            initial,
+            factorization=problem.factorization(),
+            viscous=problem.viscous_factorizations(core3d.RK3),
+            scheme=core3d.RK3,
         )
 
     stock, slabs = advance(base), advance(split)
