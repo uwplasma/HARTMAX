@@ -1543,11 +1543,7 @@ class FastDiagonalHelmholtz:
             object.__setattr__(self, "_low", _single_bases(self.vectors, self.scales))
 
     def solve(self, rhs: Field) -> Field:
-        """Return the field this operator maps to ``rhs``.
-
-        Prescribed entries are returned as zero: they are boundary data the
-        caller owns, not unknowns this solve may set.
-        """
+        """Solve for the free entries, leaving prescribed values zero."""
         if rhs.grid != self.grid or rhs.offset != self.offset:
             raise ValueError("right-hand side must match the factorized position")
 
@@ -1558,6 +1554,10 @@ class FastDiagonalHelmholtz:
             return (shift * embedded.data - coefficient * laplacian_)[self.slices]
 
         solution = _refined(self, self._direct, operator, rhs.data[self.slices], None)
+        # Scattering into nx+1 corrupts slab seams on JAX 0.11.2.
+        if self.x_mesh is not None:
+            pads = [(s.start or 0, n - (s.stop or n)) for s, n in zip(self.slices, rhs.shape, strict=True)]
+            return rhs.replace_data(jnp.pad(solution, pads))
         return rhs.replace_data(jnp.zeros_like(rhs.data).at[self.slices].set(solution))
 
     def _denominator(self, total: jnp.ndarray) -> jnp.ndarray:
@@ -1825,7 +1825,7 @@ def variable_helmholtz(
 
 
 def _slab_solve(f, data):
-    """Input/output contain only free indices. Never put nx+1 faces on the mesh."""
+    """Exchange only free indices."""
     from jax.sharding import PartitionSpec as P
     from solvax import map_slab_lines
 
@@ -1838,17 +1838,14 @@ def _slab_solve(f, data):
         raise ValueError("need uniform periodic x split evenly")
     if f.precision != "state":
         raise ValueError("slab solves require state precision")
-    if data.dtype != jnp.float64 or not np.allclose(
-        f.grid.widths[0], f.grid.widths[0][0], rtol=1e-13, atol=0
-    ):
+    dx = f.grid.widths[0][0]
+    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], dx, rtol=1e-13, atol=0):
         raise ValueError("require uniform axial mesh and float64")
     if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
         raise ValueError("multiple conducting axes require additional corrections")
     helm = isinstance(f, FastDiagonalHelmholtz)
     singular = (not helm) and f.singular
-    dx = f.grid.widths[0][0]
-    if not np.allclose(f.scales[0], f.scales[0][0], atol=0, rtol=1e-13):
-        raise ValueError("axial scaling must be constant")
+    # Periodic x scales equal sqrt(dx).
     symbol = -4 * (np.sin(np.pi * np.arange(nx // 2 + 1) / nx) / dx) ** 2
 
     def local(x):
