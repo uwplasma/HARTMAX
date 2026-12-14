@@ -892,7 +892,9 @@ class ChannelProblem:
         A thin conducting wall changes the potential's operator but not the
         pressure's; the potential then uses :meth:`potential_factorization`.
         """
-        return self._on_mesh(fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision))
+        return self._on_mesh(
+            fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision)
+        )
 
     def potential_factorization(self) -> FastDiagonalPoisson:
         """Use the same axial mesh for potential and pressure."""
@@ -1460,8 +1462,12 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         if not open_axes:
             # The duplicate x face belongs at the field boundary only. Inside
             # PCG it would force a redistribution on every operator action.
-            packed = (viscous is not None and viscous[0].x_mesh is not None
-                      and scalar[0].is_periodic and all(not c.is_periodic for c in scalar[1:]))
+            packed = (
+                viscous is not None
+                and viscous[0].x_mesh is not None
+                and scalar[0].is_periodic
+                and all(not c.is_periodic for c in scalar[1:])
+            )
             if packed:
                 from . import ops
 
