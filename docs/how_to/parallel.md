@@ -81,8 +81,7 @@ cost 23 µs per call for the sweep's `run` above on a laptop CPU.
   transport).
 - **Derivatives.** `jax.grad`, `jax.jvp` and `jax.jacrev` pass through: the gradient of a sweep's energy matched the
   loop's to 1e-12 and a central difference to 1e-7, on one CPU device and on four. `jax.jacfwd` and `jax.hessian` of a
-  run in time need SOLVAX's forward-mode batching of its masked solves (SOLVAX #253); with it they match reverse mode
-  and central differences to eight digits, without it JAX refuses them ("output was batched").
+  run in time match reverse mode and central differences to eight digits.
 
 The answers match a loop over `hartmax.solve` to round-off. On the A100 runs with limited transport, against the
 serial member, the largest difference was 6.4e-15 of the field in float64 and 3.8e-6 in float32; the ensemble over

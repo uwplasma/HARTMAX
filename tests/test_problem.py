@@ -20,7 +20,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-import solvax
 
 import hartmax
 from hartmax import Problem, Solver, duct
@@ -1284,10 +1283,9 @@ def test_a_kept_program_follows_what_its_function_reads():
     assert found() == pytest.approx(first + 2.01)
 
 
+@pytest.mark.slow
 def test_forward_mode_through_an_ensemble_meets_reverse_mode():
-    """``jax.jacfwd`` through a run in time needs SOLVAX's batching of its masked solves (SOLVAX #253)."""
-    if "nan_on_failure" not in inspect.signature(solvax.pcg_linear_solve).parameters:
-        pytest.skip("jax.jacfwd through a masked SOLVAX solve needs SOLVAX #253")
+    """``jax.jacfwd`` passes through a run in time: SOLVAX masks a failed solve inside the solve."""
     energy = lambda b: jnp.sum(_velocity(_channel(b))[0].data ** 2)  # noqa: E731
     strengths = jnp.asarray([0.7, 2.9])
     forward = jnp.diag(jax.jacfwd(lambda x: hartmax.ensemble(energy, x))(strengths))

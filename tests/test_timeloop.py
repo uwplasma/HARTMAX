@@ -708,10 +708,9 @@ def test_a_source_in_time_reads_its_closure_at_every_call():
     assert abs(float(mean_temperature(2.0)) - doubled) < 1e-12  # and a concrete value again
 
 
-def test_a_thermal_rollout_takes_its_jacobian_as_a_vmap_of_jvp_tangents():
-    """``jax.jacfwd`` of a rollout fails (#365): SOLVAX's PCG returns its diagnostics as the aux of a
-    ``custom_linear_solve`` with a transpose solve, which JAX batches under ``vmap`` of ``jvp``, so the primal
-    carry comes out batched. A ``vmap`` over the tangent of ``jvp`` alone gives the Jacobian."""
+@pytest.mark.slow
+def test_a_thermal_rollout_takes_forward_jacobians_and_a_symmetric_hessian():
+    """``jax.jacfwd`` and ``jax.hessian`` pass through a rollout: SOLVAX masks a failed solve inside the solve."""
     from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal = _buoyant_duct()
@@ -724,8 +723,10 @@ def test_a_thermal_rollout_takes_its_jacobian_as_a_vmap_of_jvp_tangents():
         )
 
     at = jnp.array([0.4, 1.0])
-    columns = jax.vmap(lambda t: jax.jvp(objective, (at,), (t,))[1])(jnp.eye(2))
-    np.testing.assert_allclose(columns, jax.grad(objective)(at), rtol=1e-10)
+    gradient, hessian = jax.grad(objective)(at), np.asarray(jax.hessian(objective)(at))
+    np.testing.assert_allclose(jax.jacfwd(objective)(at), gradient, rtol=1e-10)
+    # p[1] = 1 multiplies a function of p[0] whose slope is gradient[0].
+    np.testing.assert_allclose(hessian, [[hessian[0, 0], gradient[0]], [gradient[0], 0]], rtol=1e-10)
 
 
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():

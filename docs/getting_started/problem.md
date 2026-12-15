@@ -191,8 +191,6 @@ derivative leaves that part out. On a short fringe duct (upstream length 2 half-
 derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
 A longer upstream length makes the difference smaller.
 
-A thermal run supports Hessian-vector products, including `jax.jvp` of `jax.grad`. With SOLVAX up to
-0.38, `jax.jacfwd` and `jax.hessian` can fail when the pressure solve batches its convergence
-diagnostics. For a forward Jacobian, map the tangent alone with
-`jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`.
+A thermal run supports forward Jacobians and second derivatives: `jax.jacfwd`, `jax.hessian` and
+Hessian-vector products such as `jax.jvp` of `jax.grad`.
 See [derivatives of a run in time](../physics/numerics/derivatives.md).
