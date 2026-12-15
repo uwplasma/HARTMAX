@@ -615,6 +615,112 @@ def _parallel_channel(n):
     return problem, (rest[0].replace_data(jnp.broadcast_to(1.0 - z**2, rest[0].data.shape)), *rest[1:])
 
 
+def test_the_viscous_solve_keeps_a_component_uniform_along_its_periodic_axis_exactly_uniform():
+    """Its dense transforms left one varying by 16-19 eps of its largest value along the axis (24 cells, whose widths
+    differ by 12 eps): the divergence a parallel flow brought to every stage."""
+    problem, _ = _parallel_channel(24)
+    rng = np.random.default_rng(5)
+    for stage in problem.viscous_factorizations(RK3):
+        for axis in (0, 1):
+            factorization, like = stage[axis], zero_velocity(problem)[axis]
+            shape = tuple(1 if a == axis else n for a, n in enumerate(like.data.shape))
+            data = jnp.broadcast_to(jnp.asarray(rng.standard_normal(shape)), like.data.shape)
+            solved = np.asarray(factorization.solve(like.replace_data(data)).data)[factorization.slices]
+            assert np.ptp(solved, axis=axis).max() == 0.0
+
+
+@pytest.mark.parametrize("cells", [24, 32])
+def test_a_parallel_flow_takes_no_stage_iteration_and_stays_divergence_free(cells):
+    """A Hartmann channel's u_x(z) has no divergence, so no stage solves one under the 16 eps floor. With the viscous
+    solve's round-off it took 193 iterations in 10 steps at 24^3 and 63 at 32^3 (peaks of 30 and 17 eps scale)."""
+    problem, _ = _parallel_channel(cells)
+    run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
+    assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def test_a_developed_duct_flow_takes_no_stage_iteration():
+    """A z-periodic duct's u_z(x, y) in a transverse field: the potential solve keeps its z-uniform source's potential
+    exactly z-uniform too, so no stage source appears. With the potential's transform round-off along z (the viscous
+    solve already exact), Ha 100 at 32^3 took 136 iterations in 10 RK3 steps (peaks of 97 eps scale)."""
+    problem = ChannelProblem(
+        Grid(tanh_faces(32, -1.0, 1.0, 2.0), tanh_faces(32, -1.0, 1.0, 3.0), uniform_faces(32, 0.0, 4.0)),
+        (WALL, WALL, PERIODIC_X),
+        magnetic_field=(0.0, 100.0, 0.0),
+        forcing=(0.0, 0.0, 1.0),
+        dt=5e-4,
+    )
+    run = advance(problem, 10, viscous=problem.viscous_factorizations(RK3), scheme=RK3)
+    assert int(jnp.max(run.stage_iterations)) == 0 and float(jnp.max(run.divergence_residual)) < 1e-13
+    assert float(run.kinetic_energy[-1]) > 0.0
+
+
+def _axial_duct_rate(x64, cells, conductance):
+    """Hartmann 20 duct with 4 cells along its periodic axis, marched to steady: mean velocity, its range along the
+    axis, and that range's round-off budget, 4 eps of the dtype times the field's peak."""
+    with jax.enable_x64(x64) if hasattr(jax, "enable_x64") else jax.experimental.enable_x64(x64):
+        faces = [
+            wall_resolving_faces(
+                cells, -1.0, 1.0, layer_thickness=1.0 / width, cells_in_layer=6, max_ratio=1.35
+            )
+            for width in (20.0, 20.0**0.5)
+        ]
+        grid = Grid(uniform_faces(4, 0.0, 1.0), *faces)
+        problem = ChannelProblem(
+            grid,
+            (PERIODIC_X, WALL, WALL),
+            magnetic_field=(0.0, 20.0, 0.0),
+            forcing=(1.0, 0.0, 0.0),
+            dt=5e-3,
+            wall_conductance=(0.0, conductance, 0.0),
+        )
+        run = advance(
+            problem, 300, viscous=problem.viscous_factorizations(), factorization=problem.factorization()
+        )
+        u, volumes = np.asarray(run.velocity[0].data)[:4], np.asarray(grid.cell_volumes())
+        assert int(jnp.max(run.stage_iterations)) == 0
+        budget = 4.0 * float(jnp.finfo(run.velocity[0].data.dtype).eps) * float(np.max(np.abs(u)))
+        return float((u * volumes).sum() / volumes.sum()), float(np.ptp(u, axis=0).max()), budget
+
+
+@pytest.mark.parametrize("conductance", [0.0, 0.1], ids=["shercliff", "hunt"])
+def test_the_exact_axial_solve_meets_shercliff_and_hunt_in_both_precisions(conductance):
+    """Shercliff's (c = 0) and Hunt's duct at Ha 20 (c = 0.1, Hartmann walls thin), Chebyshev reference, through the
+    split periodic axis. The 32 resolved cells (6 in the Hartmann layer) are 1.0e-2 (c = 0) and 7.4e-3 (c = 0.1) high
+    and 64 cells 8.2e-3 and 6.5e-3: the mesh's truncation, and the existing duct tests accept 2 % there, so 1.2e-2
+    holds it. The two precisions agree to 1e-5, 80 float32 eps.
+
+    Shercliff's field is uniform along the axis to the bit in both precisions: every solve splits that axis. Hunt's
+    thin-wall potential solve does not split it, so its field is held to a round-off regression budget instead,
+    ``4 * finfo(dtype).eps * max|u|`` of the tested field in each precision, motivated by the potential's two dense
+    transforms along the 4-cell axis. It is not a rigorous bound on a 300-step coupled solve. Measured: 0 on an
+    AVX-512 Xeon (JAX 0.7.2 and 0.12.1) in both precisions, and 3.96e-9 in float32 on the CI runner (1.42 times
+    eps32 * max|u|). The first stage at which the two machines diverge has not been isolated: it does not reproduce on
+    the AVX-512 machine."""
+    exact = flow_rate(20.0, 48, hartmann_wall=conductance)
+    (wide, spread, budget), (single, single_spread, single_budget) = (
+        _axial_duct_rate(x64, 32, conductance) for x64 in (True, False)
+    )
+    if conductance:
+        assert spread <= budget and single_spread <= single_budget
+    else:
+        assert spread == 0.0 and single_spread == 0.0
+    assert abs(wide / exact - 1) < 1.2e-2
+    assert abs(single / wide - 1) < 1e-5
+
+
+def test_a_duct_march_under_rk3_is_held_below_the_damping_that_grows_a_disturbance_along_its_flow():
+    """A duct's disturbance decays at dt sigma B^2 / rho = 5 and grows 1.38 to 2.21 times a step at 10 to 20 (RK3,
+    Ha 100, 16^3 and 32^3). RK3's limit for a field along an axis, 6.74976, runs a step just inside and refuses one
+    outside."""
+    grid = Grid(uniform_faces(8, 0.0, 1.0), uniform_faces(8, -1.0, 1.0), uniform_faces(8, -1.0, 1.0))
+    duct = ChannelProblem(grid, (PERIODIC_X, WALL, WALL), magnetic_field=(0.0, 10.0, 0.0), dt=0.0674)
+    assert np.all(advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3).finite)
+    outside = dataclasses.replace(duct, dt=0.0676)
+    with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 6.76"):
+        advance(outside, 1, viscous=outside.viscous_factorizations(RK3), scheme=RK3)
+
+
 def test_a_force_on_one_face_is_projected_however_small_its_source():
     """A source confined to one face is not round-off, though its RMS over the grid is: the stage solves it.
 

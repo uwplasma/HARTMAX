@@ -198,8 +198,14 @@ def axis_divergence(face: Field, axis: int | str) -> Field:
     grid = face.grid
     index = grid.axis_index(axis)
     _require_face(face, index)
-    flux = _product(grid, _area_factors, (index,), face.dtype) * face.data
-    contribution = _take(flux, index, slice(1, None)) - _take(flux, index, slice(None, -1))
+    area = _product(grid, _area_factors, (index,), face.dtype)
+    if grid.is_polar and index == 0:  # a radial face's area grows with r
+        flux = area * face.data
+        contribution = _take(flux, index, slice(1, None)) - _take(flux, index, slice(None, -1))
+    else:  # the area is constant along its axis: difference first, so a uniform flow has none, not round-off
+        contribution = area * (
+            _take(face.data, index, slice(1, None)) - _take(face.data, index, slice(None, -1))
+        )
     inverse = _product(grid, _inverse_volume_factors, (), face.dtype)
     return Field(contribution * inverse, (CENTER, CENTER, CENTER), grid)
 
