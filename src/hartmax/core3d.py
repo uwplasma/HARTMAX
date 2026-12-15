@@ -2160,7 +2160,8 @@ def advance(
         if dt is not None:
             problem._check_explicit_damping(step_size, scale)
         _check_shifted_damping(problem, scheme, step_size, scale)
-    kept = force is None
+    # The hash excludes traced wall factors. Never capture them in the trajectory cache.
+    kept = force is None and problem.potential_walls is None
     try:
         hash(problem)
     except TypeError:
