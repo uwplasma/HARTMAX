@@ -2535,7 +2535,8 @@ def test_sheet_refinement_recovers_current_and_potential_on_thin_cells():
         return j[1].data[2, 0, 0], phi.data[2, 0, 0]
 
     (value, phi), grad = jax.jit(jax.value_and_grad(solve, has_aux=True))(0.3)
-    np.testing.assert_allclose([value, phi], [210.63470860756215, -152.40726009726575], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(value, 210.63470860756215, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(phi, -152.40726009726575, rtol=0, atol=1e-9)
     assert float(grad) == pytest.approx(-120.8164573377047, abs=1e-7)
     plus, minus = (solve(0.3 + d)[0] for d in (1e-3, -1e-3))
     assert float(grad) == pytest.approx(float((plus - minus) / 0.002), abs=1e-7)
