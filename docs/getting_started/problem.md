@@ -71,8 +71,8 @@ lower end of `r` is the axis) and `"periodic"` on theta and z. The field and the
 Cartesian, z along the pipe: only the transverse field and the axial force act
 on the developed flow, so an axial field gives Poiseuille flow and a uniform
 transverse force moves nothing. `flow_rate` is the flux through the section, as
-for a duct: pi/8 for Poiseuille flow at unit forcing (changed in the next
-release: the flux, as for a duct; it was the mean velocity). A resolved wall (`layers`),
+for a duct: pi/8 for Poiseuille flow at unit forcing. Divide by the area, pi, for
+the mean axial velocity. A resolved wall (`layers`),
 a second wall on the axis, other `bc` or another field refuse in one sentence.
 
 ## Solvers
