@@ -91,7 +91,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.40.0"
           cache-suffix: pr-impact
       - name: Run conservatively affected tests
         run: |
@@ -142,7 +142,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.40.0"
           cache-suffix: ${{ matrix.cache || matrix.label }}
       - name: Run covered test shards
         env:
@@ -302,7 +302,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.40.0"
           cache-suffix: ${{ matrix.cache || format('pr-{0}{1}', matrix.tier, matrix.label || matrix.shard) }}
       - name: Run uncovered evidence tier
         env:

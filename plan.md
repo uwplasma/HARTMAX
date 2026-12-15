@@ -799,7 +799,7 @@ Blanket (after the plan cleanup):
 
 ### Order of work (2026-11-13)
 
-1. **Consolidation and blanket sequence** (ADRs 0011, 0012), one PR per item. Each PR sets the budgets it changes in `scripts/audit_architecture.py` to the measured value and records loans and repayments in the ledger of H.10.8.
+1. **Consolidation and blanket sequence** (ADRs 0011, 0012), one PR per item. A PR leaves the budgets in `scripts/audit_architecture.py` as they are while its line and byte sizes stay within 1 % of them, raises a budget it passes by more to the measured value, and records loans and repayments in the ledger of H.10.8.
    1. ADR 0011 and ADR 0012 (docs). 2. This plan cleanup (docs).
    3. HC1 (−22 lines). 4. HC2 (−54). 5. HC3 (−529). 6. HC4 (+15).
    7. A SOLVAX release that adds an optional per-axis face resistance to `flux_form_operator` (repository `uwplasma/SOLVAX`), then the pin bump. 8. H7.2r (about −140; after 6 and 7).
@@ -1422,8 +1422,8 @@ cap that rises at every PR is not an architectural constraint. From this revisio
   nullspace, metric or parser is one small internal helper, not a plugin system.
 - A PR that adds source lines to `src/hartmax` states the lines it removes in the
   same PR. Where it cannot, the audit targets (`total_package_lines_max`,
-  `maintained_core_lines_max`, `largest_package_module_lines_max`) are raised only
-  as a **loan** with its repayment step named below; a loan unpaid at a release
+  `maintained_core_lines_max`, `largest_package_module_lines_max`) are raised past
+  the audit's 1 % margin only as a **loan** with its repayment step named below; a loan unpaid at a release
   tag blocks the tag. The byte target for docs and plan moves with the docs.
 - Plotting, digitization, movie code and per-benchmark solver branches stay out
   of the package. Docstrings give equations or quantities, units, assumptions,
@@ -1466,7 +1466,7 @@ The loan ledger (ADR 0012 DC6), with every open loan, its size and its repayment
 | CLI device placement report | +28 package and maintained-core lines; +16 test lines | #396 | H4.6 separable-solver migration. Credit 28 net source removals after prior claims. Recheck both source caps with the floor tests. | open |
 
 HC1–HC3 (#324–#326, −602 lines: −19, −54, −529) repaid open loans oldest first; H4.7 (#329, −3,144 lines) repaid the rest of the Program H loans (H4.1 to H4.5, 2,018 lines) and the package stands 1,126 lines below them. Each PR sets the audit
-targets it moves to the measured values; a fall is a repayment and a rise is a
+targets it moves past their 1 % margin to the measured values; a fall is a repayment and a rise is a
 loan with its step. The module, test, example and validation counts quoted in
 D34 and D38 are the audit's values of their day, not separate caps. H3.5 is
 done (#302): the Newton stack became a branch of the march's function, and
@@ -1490,10 +1490,11 @@ with ADR 0011's steps (each a loan with its repayment named in its row), and
 falls to about 12,000 once H4.6 and H4.7 are done. `thermal.py` (1,413 lines)
 passes the largest-module target (about 2,060 against 1,716); that loan is
 repaid when H4.7 frees `fully_developed.py` and the developed solves and the
-march move to its successor. Budget rule of every PR: run the audit, set each
-changed target in `scripts/audit_architecture.py` to the measured value, and
+march move to its successor. Budget rule of every PR: run the audit, leave the
+targets in `scripts/audit_architecture.py` as they are while line and byte sizes
+stay within 1 % of them, set a target they pass by more to the measured value, and
 record the change here (a decrease is a repayment, an increase a loan with its
-repayment step); test and validation budgets move to the measured value in the
+repayment step); test and validation counts move to the measured value in the
 PR that adds them.
 
 ##### H.10.9 Capability status in one table
@@ -1696,10 +1697,11 @@ iterates marked, fixed colour scales and physical time in movies.
   log is `plan-log.md`; the text before the cleanup is `plan.md` at commit
   `7f8b8dddaf46b70ec6180f2956e39ec217be07fa`, cited by commit and not copied.
 - **Size.** Architecture audit budgets follow DH15's loan rule (H.10.8): each
-  target equals the measured size (at `689a119`: 21 modules, 15,891 package
+  target is set to a measured size (at `689a119`: 21 modules, 15,891 package
   lines, maintained core 14,778, largest module 1,716, 26 test files, 17,194
   test lines; the checkout target is set to the measured bytes by the plan
-  cleanup), and a raise is a loan with its repayment step; media ≤ 1.18 MB,
+  cleanup); line and byte sizes may exceed their target by up to 1 % and counts
+  not at all, and a raise is a loan with its repayment step; media ≤ 1.18 MB,
   clone ≤ 5 MB. About 9,000 source lines and
   14 modules are the direction of H4.7, not a gate. No history rewrite unless a
   measured size problem appears.

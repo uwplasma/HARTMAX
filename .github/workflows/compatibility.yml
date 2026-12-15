@@ -1,6 +1,6 @@
 name: compatibility
 
-# The supported range outside the pull-request gate, whose jobs pin JAX 0.7.2 and SOLVAX 0.36.2 on Python 3.11:
+# The supported range outside the pull-request gate, whose jobs pin JAX 0.7.2 and SOLVAX 0.40.0 on Python 3.11:
 # the newest JAX and SOLVAX releases on Python 3.13, and Python 3.12 at the oldest JAX with the newest SOLVAX.
 # Nightly, on request, and on a pull request that changes this file.
 on:

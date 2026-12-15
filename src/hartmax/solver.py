@@ -179,8 +179,8 @@ class Solution(NamedTuple):
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
-    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` how a marched
+    the volumetric flux (through the first x face of a duct, through the section of a pipe, whose
+    mean axial velocity is this over the area pi), ``residual`` the kernel's residual norm, ``status`` how a marched
     open duct ended (:data:`hartmax.axial.CONVERGED`, ``STAGNATED`` or ``UNSTEADY``) and ``summary`` what an
     :class:`~hartmax.output.Output` wrote to ``summary.json`` (None without one).
     """
@@ -885,8 +885,8 @@ def ensemble(
     may differ in a start, a heat source or initial temperature, a Q2D state or coefficient, the strength of a
     :class:`~hartmax.fields.Uniform` field in a run in time or a steady duct, and a steady periodic duct's
     ``Wall(c, conducting=True)``; what the kernels build on the host is refused. A mapped member past its
-    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp`` and
-    ``jax.jacrev`` pass through; ``jax.jacfwd`` needs SOLVAX's forward-mode batching of its masked solves (#253).
+    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp``,
+    ``jax.jacrev``, ``jax.jacfwd`` and ``jax.hessian`` pass through.
     """
     _pin_matmul_precision()  # before the trace: a pin inside it would retrace the second call
     local = jax.local_devices()

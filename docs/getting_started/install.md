@@ -74,11 +74,13 @@ python scripts/run_full_test_suite.py
 ## What HARTMAX sets for you
 
 `import hartmax` is lazy and does not start JAX. The first case you build turns
-on JAX's persistent compilation cache in `~/.cache/hartmax/jax_compilation`. A
+on JAX's persistent compilation cache in the platform user cache, under
+`hartmax/jax_compilation/cpus-N` for N available CPUs. An absolute `XDG_CACHE_HOME`
+sets the cache root. An unavailable directory leaves caching off. A
 new process, or a new Hartmann number on the same mesh, then reuses compiled
 solves instead of compiling them again.
 
-- The cache keeps compiles that take over one second, up to 2 GiB in total.
+- The cache keeps compiles that take over one second, up to 2 GiB per directory.
 - The cache shares programs across field values, which makes a repeated warm
   solve 35–60 % slower. For long loops over one compiled function, call
   `hartmax.enable_compilation_cache(share_across_values=False)` first.

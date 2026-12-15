@@ -47,7 +47,7 @@ import jax.numpy as jnp
 import numpy as np
 import solvax
 
-from ._programs import attribute, grid_program, host_array, is_traced, x64
+from ._programs import attribute, grid_program, host_array, host_values, is_traced, x64
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -836,7 +836,7 @@ def _constant_null(offset_value: float, condition: BoundaryCondition) -> bool:
 
 
 def _conducts(value) -> bool:
-    """Whether a wall end conducts: a traced conductance does (its sign is the caller's), else it must be positive."""
+    """Whether a wall end conducts: a traced conductance does (its sign is checked if known)."""
     return is_traced(value) or float(value) > 0.0
 
 
@@ -877,8 +877,8 @@ def assemble_thin_wall_operator(grid: Grid, axis: int, conductance: tuple) -> tu
         if not _conducts(value):
             continue
         weight = value * face[0 if index == 0 else -1]
-        if not is_traced(weight) and weight <= 0.0:
-            raise ValueError("a thin wall needs a wall face of nonzero area")
+        if (known := host_values(weight) if is_traced(weight) else weight) is not None and known <= 0.0:
+            raise ValueError("a thin wall needs positive conductance and area")
         row, coupling = lead + index, insulating[index, index] - prescribed[index, index]
         operator[row, row] -= coupling
         operator[row, node] = coupling
@@ -1176,11 +1176,8 @@ def fast_diagonal_thin_wall_poisson(
         raise ValueError("walls resolved in cells on two axes need one cell along the third")
     conducting = conducting + resolved
     pads, fractions = [], []
-    if (
-        len(conditions) != 3
-        or len(conductance) != 3
-        or (not is_traced(conductance) and min(conductance) < 0.0)
-    ):
+    known = host_values(conductance) if is_traced(conductance) else conductance
+    if len(conditions) != 3 or len(conductance) != 3 or min(known or (0.0,)) < 0.0:
         raise ValueError("thin walls need one condition and one non-negative conductance per axis")
     operators, vectors, values, scales, weights = [], [], [], [], []
     for axis, condition in enumerate(conditions):

@@ -10,6 +10,7 @@ import hashlib
 import importlib
 import os
 import pickle
+import sys
 import threading
 from pathlib import Path
 
@@ -426,6 +427,26 @@ def _signature_dtype(value) -> str:
     return "scalar" if isinstance(value, float) else str(value.dtype)
 
 
+def _default_cache() -> Path:
+    """Keep executables compiled with different CPU allowances apart."""
+    root = Path(os.environ.get("XDG_CACHE_HOME", ""))
+    if not root.is_absolute():
+        if sys.platform == "win32":
+            root = Path(os.environ.get("LOCALAPPDATA", ""))
+            if not root.is_absolute():
+                raise OSError("no user cache directory")
+        else:
+            try:
+                root = Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+            except RuntimeError as error:
+                raise OSError("no user home directory") from error
+    try:
+        count = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    return root / "hartmax" / "jax_compilation" / f"cpus-{count}"
+
+
 def enable_compilation_cache(
     cache_dir: str | Path | None = None,
     *,
@@ -444,8 +465,10 @@ def enable_compilation_cache(
     reuse one compiled function; the default keeps them embedded.
     """
 
-    target = Path(cache_dir or (Path.home() / ".cache" / "hartmax" / "jax_compilation"))
-    target.mkdir(parents=True, exist_ok=True)
+    target = Path(cache_dir) if cache_dir else _default_cache()
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not os.access(target, os.W_OK | os.X_OK):
+        raise PermissionError(target)
     jax.config.update("jax_compilation_cache_dir", str(target))
     jax.config.update("jax_persistent_cache_min_entry_size_bytes", min_entry_size_bytes)
     jax.config.update("jax_persistent_cache_min_compile_time_secs", min_compile_time_secs)
