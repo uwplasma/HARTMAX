@@ -2516,3 +2516,30 @@ def test_an_injected_current_closes_and_its_power_enters_the_energy_balance():
             abs(float(budget.wall) - power) < 1e-12 * joule
             and abs(float(budget.ohmic_defect)) < 1e-12 * joule
         )
+
+
+def test_sheet_refinement_recovers_current_and_potential_on_thin_cells():
+    """Compare to a 60-digit conductance network with a fluid-volume gauge."""
+    base = duct_problem(hartmann=500, cells=24, wall_conductance=0.01, forcing=1.0, advection="central")
+    grid = Grid(
+        uniform_faces(4, 0.0, 1.0), *[f[[0, 1, 12, 23, 24]] for f in (base.grid.y_faces, base.grid.z_faces)]
+    )
+    p = dataclasses.replace(base, grid=grid)
+    rest = zero_velocity(p)
+    x = grid.x_faces[:, None, None]
+    y, z = grid.centers[1][None, :, None], grid.centers[2][None, None, :]
+
+    def solve(t):
+        u = (1 + t * jnp.cos(2 * np.pi * x)) * (1 - y**2) * (1 - z**2)
+        phi, j, _ = face_currents((rest[0].replace_data(u), *rest[1:]), p, refine_wall_current=True)
+        return j[1].data[2, 0, 0], phi.data[2, 0, 0]
+
+    (value, phi), grad = jax.jit(jax.value_and_grad(solve, has_aux=True))(0.3)
+    np.testing.assert_allclose([value, phi], [210.63470860756215, -152.40726009726575], rtol=0, atol=1e-9)
+    assert float(grad) == pytest.approx(-120.8164573377047, abs=1e-7)
+    plus, minus = (solve(0.3 + d)[0] for d in (1e-3, -1e-3))
+    assert float(grad) == pytest.approx(float((plus - minus) / 0.002), abs=1e-7)
+    with pytest.raises(ValueError, match="thin conducting walls"):
+        face_currents(
+            rest, dataclasses.replace(p, wall_conductance=(0.0, 0.0, 0.0)), refine_wall_current=True
+        )
