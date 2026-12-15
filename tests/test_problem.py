@@ -1301,7 +1301,7 @@ def test_forward_mode_through_an_ensemble_meets_reverse_mode():
         ("euler", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
         ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (0.0, 0.0, 1.0)),
         ("rk3", "explicit", 14.1, 14.2, "explicit Lorentz force", (3 / 7, 2 / 7, 6 / 7)),
-        ("rk3", "implicit", 25.9, 26.0, "implicit damping shift", (0.0, 0.0, 1.0)),
+        ("rk3", "implicit", 48.6, 48.7, "implicit damping shift", (0.0, 0.0, 1.0)),
     ],
 )
 def test_magnetic_damping_is_checked_at_each_member_s_field(
@@ -1446,7 +1446,7 @@ def test_a_held_flow_rate_under_a_field_scale_is_the_run_at_that_field():
     expected = held(kernel(3.0)).velocity
     for scale in (3.0, jnp.asarray(3.0)):
         assert _worst(scaled_run(scale).velocity, expected) < 1e-12
-    rejected = scaled_run(26.0)
+    rejected = scaled_run(48.7)
     assert not np.asarray(rejected.finite).any() and float(rejected.time) == 0.0
     assert np.isnan(np.asarray(rejected.drive)).all()
     assert np.isnan(np.asarray(rejected.velocity[0].data)).all()

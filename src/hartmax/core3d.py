@@ -71,8 +71,8 @@ layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
 *Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
-scheme: the explicit weights of Spalart, Moser and Rogers and an even Crank-Nicolson split of
-each stage for the viscous and damping terms, as in Rai and Moin and Verzicco and Orlandi:
+scheme: the explicit and implicit weights of Spalart, Moser and Rogers, whose uneven split of
+each stage for the viscous and damping terms damps the stiff modes a Crank-Nicolson split leaves ringing:
 each stage is the constrained stage above with the weights of its :class:`Tableau`, so
 the rest state and the divergence constraint hold at every stage. Forward Euler with
 central transport is unstable at every Courant number; the RK3 stage map is stable to
@@ -201,8 +201,9 @@ _ADVECTION = ("off", "central", "limited")
 class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
 
-    :data:`RK3` takes their explicit weights and ``implicit = (explicit + carried) / 2``, the even
-    Crank-Nicolson split of Rai and Moin (1991), not their uneven implicit pair.
+    :data:`RK3` takes their weights: ``implicit`` is the new level's ``(37/160, 5/24, 1/6)`` and the old level
+    keeps the rest of ``explicit + carried``, ``(29/96, -3/40, 1/6)``. Its implicit part tends to ``-87/185`` per
+    step on a stiff mode, where the even Crank-Nicolson split ``(4/15, 1/15, 1/6)`` tends to ``-1``.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -
     implicit) L(u_old) + implicit L(u_new))``: ``R`` is transport and the force that is not damping,
@@ -217,7 +218,9 @@ class Tableau(NamedTuple):
 
 
 EULER = Tableau((1.0,), (0.0,), (1.0,), 0.0)
-RK3 = Tableau((8 / 15, 5 / 12, 3 / 4), (0.0, -17 / 60, -5 / 12), (4 / 15, 1 / 15, 1 / 6), float(np.sqrt(3.0)))
+RK3 = Tableau(
+    (8 / 15, 5 / 12, 3 / 4), (0.0, -17 / 60, -5 / 12), (37 / 160, 5 / 24, 1 / 6), float(np.sqrt(3.0))
+)
 
 
 def velocity_offset(component: int) -> tuple[float, float, float]:
@@ -1332,7 +1335,7 @@ def step(
 ) -> tuple[tuple[Field, Field, Field], Field, Field]:
     """Advance one step of ``scheme`` and return velocity, pressure and potential.
 
-    Passing ``viscous`` takes diffusion implicitly (Crank-Nicolson in :data:`RK3`) and lifts the step
+    Passing ``viscous`` takes diffusion implicitly (split between old and new velocity in :data:`RK3`) and lifts the step
     off :attr:`ChannelProblem.diffusive_step_limit`; a multi-stage ``scheme`` takes the per-stage
     tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
     on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
@@ -2042,18 +2045,18 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
 
 
 # The dt sigma |B|^2 / rho at which RK3 under the implicit shift first grows: the stage map's least limit over every
-# wavevector and diffusion rate, for a field along an axis (6.749767, a balanced mode) and over every other direction
-# (the shift leaves the off-diagonal force explicit; least 45 degrees between two axes, 4.82871). Numerics: time.
-_SHIFT_LIMITS = (6.74976, 4.8287)
+# wavevector and diffusion rate, for a field along an axis (23.620488, a balanced mode) and over every other direction
+# (the shift leaves the off-diagonal force explicit; least 45 degrees between two axes, 5.277899). Numerics: time.
+_SHIFT_LIMITS = (23.6204, 5.2778)
 
 
 def _shifted_damping_limit(problem: ChannelProblem, scheme: Tableau) -> float | None:
     """Give the implicit RK3 limit on ``dt sigma |B|^2 / rho`` where a current can return.
 
-    The returning current's force is explicit and the shift Crank-Nicolson, so a balanced mode that also diffuses grows
-    past 6.7498 for a field along an axis. The shift takes only the diagonal of ``sigma (B^2 I - B B^T) / rho``, so a
-    field with two or more components, or one that varies, is held at the least limit over directions, 4.8287, at its
-    peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
+    The returning current's force is explicit and the shift implicit, so a balanced mode that also diffuses grows past
+    23.62 for a field along an axis (6.75 under the even Crank-Nicolson split). The shift takes only the diagonal of
+    ``sigma (B^2 I - B B^T) / rho``, so a field with two or more components, or one that varies, is held at the least
+    limit over directions, 5.2778 (4.8287 under the even split), at its peak ``|B|^2``. A field along the only axis with more than one cell (a 1-D Hartmann channel) returns none.
     """
     field, damping = problem.magnetic_field, problem.magnetic_damping
     if scheme != RK3 or damping != "implicit":
