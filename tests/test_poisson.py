@@ -799,25 +799,19 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
 
 
 def test_periodic_slab_factors():
-    """Compare pressure, thin-wall potential and all three viscous solves."""
+    """Check slab solves, wall sensitivity and seam parity."""
     from dataclasses import replace
 
-    from hartmax import core3d
+    from hartmax import core3d as c
 
     mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
-    base = core3d.duct_problem(
-        hartmann=20.0, cells=24, wall_conductance=0.1, forcing=1.0, advection="central"
-    )
+    base = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1, advection="central")
     grid = Grid(uniform_faces(10 * mesh.size, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
     base = replace(base, grid=grid, dt=0.0025)
     split = replace(base, x_mesh=mesh)
 
-    def factors(problem):
-        return (
-            *problem.viscous_factorizations(core3d.RK3)[0],
-            problem.factorization(),
-            problem.potential_factorization(),
-        )
+    def factors(p):
+        return (*p.viscous_factorizations(c.RK3)[0], p.factorization(), p.potential_factorization())
 
     rng = np.random.default_rng(402)
     for reference, solver in zip(factors(base), factors(split), strict=True):
@@ -828,21 +822,22 @@ def test_periodic_slab_factors():
         np.testing.assert_allclose(result, expected, atol=1e-11, rtol=1e-11)
         assert all(shard.data.shape[0] == 10 for shard in result.addressable_shards)
 
-    # Exercise the periodic face seam inside the pressure iteration as well.
-    velocity = core3d.zero_velocity(base)
+    # Check the seam inside the pressure iteration.
+    velocity = c.zero_velocity(base)
     data = rng.standard_normal(velocity[0].data.shape) * 1e-3
     data[-1] = data[0]
-    initial = core3d.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
+    initial = c.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
 
-    def advance(problem):
-        return core3d.advance(
-            problem,
-            1,
-            initial,
-            factorization=problem.factorization(),
-            viscous=problem.viscous_factorizations(core3d.RK3),
-            scheme=core3d.RK3,
-        )
+    def energy(wall):
+        _, current, _ = c.face_currents(initial, split.with_walls((0.0, wall, 0.0)))
+        return jnp.sum(current[1].data ** 2)
+
+    h = 1e-5
+    fd = (energy(0.1 + h) - energy(0.1 - h)) / (2 * h)
+    np.testing.assert_allclose(jax.jit(jax.grad(energy))(0.1), fd, rtol=1e-6, equal_nan=False)
+
+    def advance(p):
+        return c.advance(p, 1, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3)
 
     stock, slabs = advance(base), advance(split)
     for left, right in zip(stock.velocity, slabs.velocity, strict=True):
