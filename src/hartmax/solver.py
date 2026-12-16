@@ -522,6 +522,8 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
         raise NotImplementedError("an unsteady run takes a concrete drive, and no open axis")
     controlled = controlled or is_traced(scale) or float(scale) != 1.0  # the field's scale rides as dt does
     viscous = _viscous(kernel, scheme)
+    if walls is not None:
+        kernel = kernel.with_walls(*walls)
     # A Solution starts with its velocity, pressure and drive; a velocity alone leaves the drive to be found (NaN).
     solution = start if isinstance(start, Solution) else Solution({"velocity": start})
     velocity = zero_velocity(kernel) if solution.velocity in (None, "rest") else solution.velocity
@@ -575,8 +577,7 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     state, history, summary = _drive(run, problem, solver, output, record)
     fields = {name: value for name, value in run.fields(state).items() if value is not None}
     drive = kernel.forcing[0] if state.drive is None else state.drive
-    found = Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
-    return hold_walls(found, walls)
+    return Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
 
 
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
@@ -584,7 +585,9 @@ _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_
 
 def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
     """:func:`channel_kernel` at ``dt`` (default ``solver.dt``) for a run in time, with the solver's ``magnetic_damping``."""
-    kernel, *rest = channel_kernel(problem, solver.dt if dt is None else dt, solver.precision)
+    kernel, *rest = channel_kernel(
+        problem, solver.dt if dt is None else dt, solver.precision, carried=problem.thermal is None
+    )
     if solver.magnetic_damping != kernel.magnetic_damping:
         # A scaled field is checked at its scale by the run (``advance``), not at the kernel's reference here.
         scaled = is_traced(rest[1]) or float(rest[1]) != 1.0
@@ -800,7 +803,7 @@ def solve(
     With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
     steady solve writes its fields once. Without one it does no I/O, and ``jax.grad`` and ``jax.jvp`` apply.
     ``jax.jit`` and ``jax.vmap`` apply to a periodic duct's steady forcing and flow rate, a held flow rate in
-    time, the wall conductance of a periodic Stokes solve, a pipe's forcing, and the strength of a uniform field
+    time, a periodic Stokes duct's wall conductance, a pipe's forcing, and the strength of a uniform field
     in a mechanical run in time or a steady duct. The field strength of a heated run, a pipe or an open duct
     must be concrete when setting up the solve.
     """

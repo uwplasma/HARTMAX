@@ -1039,7 +1039,7 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
         jax.grad(
             lambda c: _drive(_hunt(Wall(c)).replace(bc=("periodic", Sides(Wall(c), Wall(2.0 * c)), "wall")))
         )(0.05)
-    # An open duct and an unsteady run take the primal; their derivative in a wall number is NaN, not a silent zero.
+    # An open duct takes the primal and reports a NaN wall derivative.
     fringe = fringe_duct(10.0, **_SMALL_FRINGE)
     gradient = jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe)
     solved = hartmax.solve(fringe)
@@ -1511,3 +1511,19 @@ print(sorted(os.listdir(sys.argv[1])))
     )
     assert child.returncode == 0, child.stderr[-4000:]
     assert any(name.startswith("jit_") for name in os.listdir(tmp_path)), child.stdout
+
+
+def test_transient_wall_conductance_gradient():
+    hartmax.enable_x64()
+    solver = Solver(method="rk3", dt=2e-3, steps=3)
+
+    def energy(c):
+        problem = _hunt(Wall(c, conducting=True))
+        return jnp.sum(hartmax.solve(problem, solver).velocity[0].data ** 2)
+
+    evaluate = jax.jit(jax.value_and_grad(energy))
+    for c in (0.05, 0.12):
+        value, slope = evaluate(c)
+        assert float(value) == pytest.approx(float(energy(c)), rel=1e-10)
+        assert abs(float(slope)) > 1e-8
+        assert float(slope) == pytest.approx(float(_central(energy, c, 1e-4)), rel=1e-5)
