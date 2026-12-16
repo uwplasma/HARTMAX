@@ -800,14 +800,12 @@ def solve(
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.
 
-    With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
-    steady solve writes its fields once. Without one it does no I/O, and ``jax.grad`` and ``jax.jvp`` apply.
-    ``jax.jit`` and ``jax.vmap`` apply to a periodic duct's steady forcing and flow rate, a held flow rate in
-    time, a pipe's forcing, and the strength of a uniform field
+    A steady solve writes fields once with :class:`~hartmax.output.Output`. Omit I/O for ``jax.grad`` and ``jax.jvp``.
+    In periodic ducts, use ``Wall(c, conducting=True)`` to trace positive thin-wall conductance in steady
+    Stokes or transient mechanical flow. ``jax.jit`` and ``jax.vmap`` support steady periodic duct forcing
+    and flow rate, held transient flow rate, pipe forcing and the strength of a uniform field
     in a mechanical run in time or a steady duct. The field strength of a heated run, a pipe or an open duct
-    must be concrete when setting up the solve. For a periodic duct, a positive thin-wall conductance
-    can be differentiated in a steady Stokes solve or a transient mechanical solve. Use
-    ``Wall(c, conducting=True)`` when tracing ``c`` under ``jax.jit``.
+    must be concrete when setting up the solve.
     """
     if isinstance(problem, Case):
         case = problem

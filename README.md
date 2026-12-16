@@ -66,7 +66,7 @@ Hartmann flow between two plates against its exact profile.
   [differentiate a transient response with respect to wall conductance](docs/tutorials/differentiation.md#wall-conductance-and-thickness).
 - **Thin-sheet currents.** For a closed duct with one conducting sheet pair, request
   [a second charge solve](docs/physics/numerics/solvers.md#thin-sheet-current-refinement) with
-  `core3d.face_currents(velocity, problem, refine_wall_current=True)`. This corrects the returned
+  `hartmax.core3d.face_currents(velocity, problem, refine_wall_current=True)`. This corrects the returned
   potential and currents for that call only. Time stepping is unchanged.
 - **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
 - **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into

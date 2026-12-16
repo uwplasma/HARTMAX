@@ -109,8 +109,9 @@ What is differentiable:
   correction against the traced thin-wall operator, which matches central
   differences to 1e-8.
 - `jax.vmap` and `jax.jit` pass through an input that the solve takes as an
-  argument: a periodic duct's forcing, flow rate and Stokes wall numbers, and
-  a pipe's forcing. Close over a field strength.
+  argument: a periodic duct's forcing or flow rate, or a pipe's forcing.
+  For a periodic duct, pass positive thin-wall conductance through
+  `Wall(c, conducting=True)` in steady Stokes or transient mechanical runs.
 
 What is not:
 - Open ducts (`Open` axis), thermal runs and steady solves with advection
