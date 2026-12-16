@@ -1526,7 +1526,9 @@ def test_transient_wall_conductance_gradient():
         value, slope = evaluate(c)
         assert float(value) == pytest.approx(float(energy(c)), rel=1e-10)
         assert abs(float(slope)) > 1e-8
-        assert float(slope) == pytest.approx(float(_central(energy, c, 1e-4)), rel=1e-5)
+        # Reuse the compiled primal for the four perturbed conductances.
+        fd = _central(lambda x: evaluate(x)[0], c, 1e-4)
+        assert float(slope) == pytest.approx(float(fd), rel=1e-5)
 
 
 def test_transient_material_response():

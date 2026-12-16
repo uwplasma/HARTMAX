@@ -1301,14 +1301,14 @@ def enforce_face_constraints(
     constrained = []
     for component, field in enumerate(velocity):
         data = field.data
-        selection = (slice(None),) * component
+        selection = (slice(None),) * component  # Keep face indices nonnegative across mixed x64 traces.
         if problem.conditions[component].is_periodic:
-            data = data.at[selection + (-1,)].set(data[selection + (0,)])
+            data = data.at[selection + (data.shape[component] - 1,)].set(data[selection + (0,)])
         elif problem.conditions[component].is_mixed:
             data = data.at[selection + (0,)].set(0.0)
         else:
             data = data.at[selection + (0,)].set(0.0)
-            data = data.at[selection + (-1,)].set(0.0)
+            data = data.at[selection + (data.shape[component] - 1,)].set(0.0)
         constrained.append(field.replace_data(data))
     return tuple(constrained)
 
