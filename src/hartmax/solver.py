@@ -513,12 +513,11 @@ def _q2d(problem: Q2D, solver: Solver, output, record) -> Solution:
 
 
 def _material_run(problem, solver, start, output, record, scheme):
-    options = (start, output, record, solver.cfl, problem.flow_rate)
     linear = problem.advection == "off" and solver.magnetic_damping == "implicit"
-    fixed = isinstance(problem.B, Uniform) and not is_traced(problem.forcing)
-    if any(x is not None for x in options) or solver.statistics or not linear:
+    options = (start, output, record, solver.cfl, problem.flow_rate)
+    if not linear or solver.statistics or any(x is not None for x in options):
         raise NotImplementedError("material gradients require fixed-step Stokes flow from rest")
-    if not fixed or problem.bc[0] != "periodic":
+    if problem.bc[0] != "periodic" or not isinstance(problem.B, Uniform) or is_traced(problem.forcing):
         raise NotImplementedError("material gradients require a periodic duct, uniform field and fixed force")
     material = jnp.asarray([problem.density, problem.viscosity, problem.conductivity])
     valid = jnp.all(jnp.isfinite(material) & (material > 0))
@@ -533,7 +532,6 @@ def _material_run(problem, solver, start, output, record, scheme):
                 raise ValueError("expected fixed positive wall conductivity and thickness")
             wall = Wall(_thin(wall, 1.0) / sigma, conducting=True)
         bc.append(wall)
-
     # With unchanged force per volume, t' = nu*t and u' = rho*nu*u.
     b = jnp.sqrt(sigma / (rho * nu))
     reference = problem.replace(density=1.0, viscosity=1.0, conductivity=1.0, bc=tuple(bc))
@@ -543,12 +541,16 @@ def _material_run(problem, solver, start, output, record, scheme):
     fields["velocity"] = tuple(v.replace_data(speed * v.data) for v in result.velocity)
     fields["potential"] = result.potential.replace_data(speed * result.potential.data / b)
     fields["pressure"] = result.pressure.replace_data(jnp.where(valid, result.pressure.data, jnp.nan))
-    history = result.history.copy()
-    history["kinetic_energy"] *= rho * speed**2
+    history = dict(result.history, kinetic_energy=result.history["kinetic_energy"] * speed / nu)
     history["divergence"] *= speed
     history["dt"] /= nu
-    history["finite"] &= valid
-    return result._replace(fields=fields, flow_rate=result.flow_rate * speed, history=history)
+    flow = result.flow_rate * speed
+    for key in ("kinetic_energy", "divergence", "dt"):
+        history["finite"] &= jnp.isfinite(history[key]) & valid
+    outputs = (*fields["velocity"], fields["potential"], fields["pressure"])
+    final = jnp.isfinite(flow) & jnp.all(jnp.stack([jnp.all(jnp.isfinite(v.data)) for v in outputs]))
+    history["finite"] = history["finite"].at[-1].set(history["finite"][-1] & final)
+    return result._replace(fields=fields, flow_rate=flow, history=history)
 
 
 def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER, units=None) -> Solution:

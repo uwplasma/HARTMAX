@@ -1535,17 +1535,19 @@ def test_transient_material_response():
     solver = Solver(method="euler", dt=0.002, steps=3, dtype="float64")
     wall = Wall(conductivity=1.0, thickness=0.05)
 
-    def outputs(z):
+    def outputs(z, stress=False):
         p = Problem(
             grid,
             density=z[0],
             viscosity=z[1],
             conductivity=z[2],
-            bc=("periodic", wall, "wall"),
+            bc=("periodic", Wall(0.05) if stress else wall, "wall"),
             B=Uniform(0.0, 5.0, 0.0),
             forcing=(1.0, 0.25, 0.0),
         )
         r = hartmax.solve(p, solver)
+        if stress:
+            return r.history["finite"], r.history["kinetic_energy"]
         return jnp.stack(
             (
                 r.flow_rate,
@@ -1556,6 +1558,11 @@ def test_transient_material_response():
         )
 
     x = np.array([1.2, 0.8, 1.15])
+    stress = jax.jit(lambda rho: outputs(jnp.array([rho, 1.0, rho]), stress=True))
+    finite, energy = stress(1e-200)
+    assert finite.all()
+    np.testing.assert_allclose(energy * 1e-200, stress(1.0)[1], rtol=1e-10)
+    assert not stress(0.0)[0].any()
     value = jax.jit(outputs)
     actual = value(x)
     assert actual[2] > 1e-4
