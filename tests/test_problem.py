@@ -1527,3 +1527,41 @@ def test_transient_wall_conductance_gradient():
         assert float(value) == pytest.approx(float(energy(c)), rel=1e-10)
         assert abs(float(slope)) > 1e-8
         assert float(slope) == pytest.approx(float(_central(energy, c, 1e-4)), rel=1e-5)
+
+
+def test_transient_material_response():
+    hartmax.enable_x64()
+    grid = Grid(axis(2, 0.0, 1.0), axis(6, -1.0, 1.0), axis(6, -1.0, 1.0))
+    solver = Solver(method="euler", dt=0.002, steps=3, dtype="float64")
+    wall = Wall(conductivity=1.0, thickness=0.05)
+
+    def outputs(z):
+        p = Problem(
+            grid,
+            density=z[0],
+            viscosity=z[1],
+            conductivity=z[2],
+            bc=("periodic", wall, "wall"),
+            B=Uniform(0.0, 5.0, 0.0),
+            forcing=(1.0, 0.25, 0.0),
+        )
+        r = hartmax.solve(p, solver)
+        return jnp.stack(
+            (
+                r.flow_rate,
+                r.history["kinetic_energy"][-1],
+                jnp.sum(r.pressure.data**2),
+                jnp.sum(r.potential.data**2),
+            )
+        )
+
+    x = np.array([1.2, 0.8, 1.15])
+    value = jax.jit(outputs)
+    actual = value(x)
+    assert actual[2] > 1e-4
+    np.testing.assert_allclose(actual, outputs(x), rtol=1e-9)
+    assert np.all(np.isnan(value(x * [1, 1, 0])))
+    grad = jax.jit(jax.grad(lambda z: jnp.sum(outputs(z))))(x)
+    for d, slope in zip(np.eye(3), grad, strict=True):
+        fd = jnp.sum(outputs(x + 1e-4 * d) - outputs(x - 1e-4 * d)) / 2e-4
+        np.testing.assert_allclose(slope, fd, rtol=1e-5, atol=1e-9)
