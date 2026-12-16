@@ -16,9 +16,9 @@ An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one c
 :class:`~hartmax.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
 
 :func:`jax.grad` through the leaves of a problem runs the implicit derivative of the steady solve.
-The factorizations are built on the host from the primal values, so :func:`jax.jit` is for the
-objective with the problem closed over; the exception is a conducting wall's numbers, which the Stokes solve
-of a periodic duct takes as arguments (their potential factorization is built in the trace).
+Host factorizations use concrete geometry. A periodic Stokes duct also accepts traced conducting
+wall parameters. For unheated, fixed-step Euler or RK3 runs from rest, build the problem inside
+the objective to trace fluid properties as scalar arguments. See :func:`solve` for restrictions.
 """
 
 from __future__ import annotations
