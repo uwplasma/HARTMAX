@@ -994,6 +994,37 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         pads = self.pads
         data = jnp.pad(rhs.data, pads)
         solution = _solved(self, data) if is_traced(self.operators) else self._solve_data(data)
+        return self._split_solution(solution)
+
+    def _refined_sheets(self, rhs: Field):
+        """Keep the residual solve separate until after taking face differences."""
+        if self.fractions is not None or sum(self.pads, ()).count(1) != 2 or (1, 1) not in self.pads:
+            raise ValueError("wall refinement needs one pair of thin conducting walls")
+        data = jnp.pad(rhs.data, self.pads)
+
+        def solve(b):
+            return _solved(self, b) if is_traced(self.operators) else self._solve_data(b)
+
+        a = solve(data)
+        # The sheet operator annihilates constants. Difference neighbours
+        # before scaling by the inverse squared widths of the narrow cells.
+        residual = data
+        for axis, matrix in enumerate(self.operators):
+            n = a.shape[axis]
+            rows = np.arange(n)
+            # Two periodic neighbours coincide for n=2. Their coefficients
+            # are already combined in the assembled matrix.
+            for offset in (1, -1) if n > 2 else (1,):
+                weight = matrix[rows, (rows + offset) % n]
+                shape = [1, 1, 1]
+                shape[axis] = n
+                residual = residual - jnp.asarray(weight, a.dtype).reshape(shape) * (
+                    jnp.roll(a, -offset, axis=axis) - a
+                )
+        return self._split_solution(a), self._split_solution(solve(residual))
+
+    def _split_solution(self, solution):
+        pads = self.pads
         cells = tuple(slice(low, size - high) for (low, high), size in zip(pads, solution.shape))
         volumes = host_array(self.grid, _cell_volumes, dtype=solution.dtype)
         solution = solution - jnp.sum(volumes * solution[cells]) / jnp.sum(volumes)

@@ -122,3 +122,30 @@ branch, in fresh processes. The test cases ran on the CPU and the ANL duct of #1
 | ANL fringe duct, Ha 1600 | $70\times96^2$ | 4,848 to 2,283 | 239 to 111 | 265 to 137 |
 | ANL fringe duct, Ha 3200 | $70\times128^2$ | 8,307 to 4,353 | 810 to 425 | 841 to 456 |
 | ANL fringe duct, Ha $10^4$ (after only) | $70\times128^2$ | 13,406 | 1,307 | 1,339 |
+
+## Thin-sheet current refinement
+
+On a stretched grid a small potential error can produce a large current error
+when divided by the half width of a wall cell. For a closed duct with one pair
+of conducting sheets, call
+`hartmax.core3d.face_currents(velocity, problem, refine_wall_current=True)`.
+The default is off. This option applies to that call only. It does not change
+the time integrator. Solid or resolved walls, open circuits and prescribed
+boundary currents are excluded.
+
+The first solve gives a potential $a$ on cells and sheets. Evaluate the
+residual $b-Aa$ by multiplying each off-diagonal entry by the difference
+between the neighbouring and local potentials. This uses the zero row sums
+of the charge operator. Solve once more for the correction $d$. The returned
+fluid potential is $a+d$ in the zero fluid-volume-mean gauge. The current
+adds the separate conductive response to $d$ so that small differences
+survive rounding. Only the first term includes the motional electric field.
+
+The regression uses four cells per direction, retaining the two narrow wall
+cells from a 24-cell Hunt grid at Hartmann number 500. The reference network
+uses a face area divided by a centre distance for each link, half-cell
+distances to the sheets, and the sheet conductance for tangential links.
+It fixes one node for elimination at 60 decimal digits, then subtracts
+the fluid-volume mean. The reference derivative follows by subtracting
+the network solutions for axial wave amplitudes one and zero, since the
+source is affine in that amplitude.

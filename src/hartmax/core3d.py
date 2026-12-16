@@ -937,6 +937,7 @@ def face_currents(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
     *,
+    refine_wall_current: bool = False,
     magnetic_field: tuple[Field, Field, Field] | None = None,
     boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> tuple[Field, tuple[Field, Field, Field], tuple[Field, Field, Field]]:
@@ -960,7 +961,18 @@ def face_currents(
     ``boundary_current`` is a normal current driven across insulating boundary faces, positive along the axis.
     It closes through a grounded end, or else sums to zero over the boundary. Either argument out of its
     bounds raises, or under a trace returns NaN, the only signal a trace carries.
+
+    Set ``refine_wall_current=True`` for a closed duct with one conducting
+    sheet pair. One extra potential solve corrects the charge residual.
+    Both potentials and currents include the correction.
     """
+    if refine_wall_current and (
+        not problem.conducting_walls
+        or problem.has_solid_walls
+        or problem.open_circuit_axes
+        or boundary_current is not None
+    ):
+        raise ValueError("wall refinement needs a closed duct with one pair of thin conducting walls")
     if magnetic_field is not None:
         magnetic_field = _bounded_field(magnetic_field, problem)
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale, magnetic_field)
@@ -973,7 +985,13 @@ def face_currents(
         if injected is None
         else tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
     )
-    potential, walls = _solve_potential(divergence(rhs), problem, factorization)
+    source = divergence(rhs)
+    if refine_wall_current:
+        wall_solver = bound(problem, _potential_factorization)
+        scaled = source.replace_data(host_scalar(problem, _resistivity) * source.data)
+        (potential, walls), (delta, sheet_delta) = wall_solver._refined_sheets(scaled)
+    else:
+        potential, walls = _solve_potential(source, problem, factorization)
     currents = [
         _closed_current(
             potential,
@@ -986,6 +1004,12 @@ def face_currents(
         )
         for axis in range(3)
     ]
+    if refine_wall_current:
+        for axis, (current, emf) in enumerate(zip(currents, emfs, strict=True)):
+            zero = emf.replace_data(jnp.zeros_like(emf.data))
+            dj = _closed_current(delta, sheet_delta[axis], conductivities[axis], zero, axis, problem)
+            currents[axis] = current.replace_data(current.data + dj.data)
+        potential = potential.replace_data(potential.data + delta.data)
     for axis in problem.open_circuit_axes:
         current, condition = currents[axis], problem.scalar_conditions[axis]
         ones = current.replace_data(jnp.ones_like(current.data))
