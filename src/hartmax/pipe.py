@@ -291,10 +291,10 @@ def solve_pipe(problem: PipeProblem, *, tolerance: float = 1.0e-11, max_restarts
 
 
 def flow_rate(velocity: Field):
-    """Return the volumetric flux through the section, the area integral of the axial velocity (pi/8 for Poiseuille).
+    """Return the volumetric flux through the pipe cross-section, the area integral of the axial velocity.
 
-    It is the flux :attr:`hartmax.solver.Solution.flow_rate` reports for a duct; divide by pi for the mean velocity.
-    Changed in the next release: the flux, as for a duct (was the mean velocity).
+    It is pi/8 for Poiseuille flow in the code's units, the same flux :attr:`hartmax.solver.Solution.flow_rate`
+    reports for a duct. Divide by the area, pi for the unit-radius pipe, for the mean axial velocity.
     """
     grid = velocity.grid
     volumes = jnp.asarray(grid.cell_volumes(), velocity.dtype)

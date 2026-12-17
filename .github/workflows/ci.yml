@@ -91,7 +91,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.43.0"
           cache-suffix: pr-impact
       - name: Run conservatively affected tests
         run: |
@@ -142,7 +142,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.43.0"
           cache-suffix: ${{ matrix.cache || matrix.label }}
       - name: Run covered test shards
         env:
@@ -185,6 +185,7 @@ jobs:
           uv pip list --python "$RUNNER_TEMP/venv/bin/python" | grep -Ei '^(jax|jaxlib|solvax) '
           ensemble_test=tests/test_problem.py::test_an_ensemble_over_four_devices_is_the_one_device_ensemble
           python -m pytest -n 0 --timeout 600 "$ensemble_test"
+          JAX_NUM_CPU_DEVICES=2 python -m pytest -n 0 --timeout 600 tests/test_poisson.py::test_periodic_slab_factors
           PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} --deselect=$ensemble_test" \
             python scripts/run_full_test_suite.py --budget-seconds 1500 --test-timeout-seconds 600 \
               --no-coverage --shard physics --shard api --shard api_gradients
@@ -302,7 +303,7 @@ jobs:
         with:
           python-version: "3.11"
           jax-version: "0.7.2"
-          solvax-version: "0.36.2"
+          solvax-version: "0.43.0"
           cache-suffix: ${{ matrix.cache || format('pr-{0}{1}', matrix.tier, matrix.label || matrix.shard) }}
       - name: Run uncovered evidence tier
         env:
