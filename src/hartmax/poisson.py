@@ -46,7 +46,7 @@ import jax.numpy as jnp
 import numpy as np
 import solvax
 
-from ._programs import attribute, grid_program, host_array, is_traced, x64
+from ._programs import attribute, grid_program, host_array, host_values, is_traced, x64
 from .grid import (
     CENTER,
     DIRICHLET,
@@ -618,6 +618,7 @@ class FastDiagonalPoisson:
     precision: str = "state"
     refinements: int = 2
     corrections: int = 0
+    x_mesh: jax.sharding.Mesh | None = field(default=None, kw_only=True)
     _low: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -641,6 +642,8 @@ class FastDiagonalPoisson:
         return Field(result, (CENTER, CENTER, CENTER), self.grid)
 
     def _direct(self, data: jnp.ndarray, single: bool = False) -> jnp.ndarray:
+        if self.x_mesh is not None:
+            return _slab_solve(self, data)
         dtype = data.dtype
         if self.singular:
             weights = _normalized_measure(self, dtype)
@@ -835,7 +838,7 @@ def _constant_null(offset_value: float, condition: BoundaryCondition) -> bool:
 
 
 def _conducts(value) -> bool:
-    """Whether a wall end conducts: a traced conductance does (its sign is the caller's), else it must be positive."""
+    """Whether a wall end conducts: a traced conductance does (its sign is checked if known)."""
     return is_traced(value) or float(value) > 0.0
 
 
@@ -876,8 +879,8 @@ def assemble_thin_wall_operator(grid: Grid, axis: int, conductance: tuple) -> tu
         if not _conducts(value):
             continue
         weight = value * face[0 if index == 0 else -1]
-        if not is_traced(weight) and weight <= 0.0:
-            raise ValueError("a thin wall needs a wall face of nonzero area")
+        if (known := host_values(weight) if is_traced(weight) else weight) is not None and known <= 0.0:
+            raise ValueError("a thin wall needs positive conductance and area")
         row, coupling = lead + index, insulating[index, index] - prescribed[index, index]
         operator[row, row] -= coupling
         operator[row, node] = coupling
@@ -993,6 +996,37 @@ class FastDiagonalThinWallPoisson(FastDiagonalPoisson):
         pads = self.pads
         data = jnp.pad(rhs.data, pads)
         solution = _solved(self, data) if is_traced(self.operators) else self._solve_data(data)
+        return self._split_solution(solution)
+
+    def _refined_sheets(self, rhs: Field):
+        """Keep the residual solve separate until after taking face differences."""
+        if self.fractions is not None or sum(self.pads, ()).count(1) != 2 or (1, 1) not in self.pads:
+            raise ValueError("wall refinement needs one pair of thin conducting walls")
+        data = jnp.pad(rhs.data, self.pads)
+
+        def solve(b):
+            return _solved(self, b) if is_traced(self.operators) else self._solve_data(b)
+
+        a = solve(data)
+        # The sheet operator annihilates constants. Difference neighbours
+        # before scaling by the inverse squared widths of the narrow cells.
+        residual = data
+        for axis, matrix in enumerate(self.operators):
+            n = a.shape[axis]
+            rows = np.arange(n)
+            # Two periodic neighbours coincide for n=2. Their coefficients
+            # are already combined in the assembled matrix.
+            for offset in (1, -1) if n > 2 else (1,):
+                weight = matrix[rows, (rows + offset) % n]
+                shape = [1, 1, 1]
+                shape[axis] = n
+                residual = residual - jnp.asarray(weight, a.dtype).reshape(shape) * (
+                    jnp.roll(a, -offset, axis=axis) - a
+                )
+        return self._split_solution(a), self._split_solution(solve(residual))
+
+    def _split_solution(self, solution):
+        pads = self.pads
         cells = tuple(slice(low, size - high) for (low, high), size in zip(pads, solution.shape))
         volumes = host_array(self.grid, _cell_volumes, dtype=solution.dtype)
         solution = solution - jnp.sum(volumes * solution[cells]) / jnp.sum(volumes)
@@ -1175,11 +1209,8 @@ def fast_diagonal_thin_wall_poisson(
         raise ValueError("walls resolved in cells on two axes need one cell along the third")
     conducting = conducting + resolved
     pads, fractions = [], []
-    if (
-        len(conditions) != 3
-        or len(conductance) != 3
-        or (not is_traced(conductance) and min(conductance) < 0.0)
-    ):
+    known = host_values(conductance) if is_traced(conductance) else conductance
+    if len(conditions) != 3 or len(conductance) != 3 or min(known or (0.0,)) < 0.0:
         raise ValueError("thin walls need one condition and one non-negative conductance per axis")
     operators, vectors, values, scales, weights = [], [], [], [], []
     for axis, condition in enumerate(conditions):
@@ -1530,6 +1561,7 @@ class FastDiagonalHelmholtz:
     slices: tuple[slice, slice, slice]
     precision: str = "state"
     refinements: int = 1
+    x_mesh: jax.sharding.Mesh | None = field(default=None, kw_only=True)
     _low: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -1538,11 +1570,7 @@ class FastDiagonalHelmholtz:
             object.__setattr__(self, "_low", _single_bases(self.vectors, self.scales))
 
     def solve(self, rhs: Field) -> Field:
-        """Return the field this operator maps to ``rhs``.
-
-        Prescribed entries are returned as zero: they are boundary data the
-        caller owns, not unknowns this solve may set.
-        """
+        """Solve for the free entries, leaving prescribed values zero."""
         if rhs.grid != self.grid or rhs.offset != self.offset:
             raise ValueError("right-hand side must match the factorized position")
 
@@ -1553,6 +1581,10 @@ class FastDiagonalHelmholtz:
             return (shift * embedded.data - coefficient * laplacian_)[self.slices]
 
         solution = _refined(self, self._direct, operator, rhs.data[self.slices], None)
+        # Scattering into nx+1 corrupts slab seams on JAX 0.11.2.
+        if self.x_mesh is not None:
+            pads = [(s.start or 0, n - (s.stop or n)) for s, n in zip(self.slices, rhs.shape, strict=True)]
+            return rhs.replace_data(jnp.pad(solution, pads))
         return rhs.replace_data(jnp.zeros_like(rhs.data).at[self.slices].set(solution))
 
     def _denominator(self, total: jnp.ndarray) -> jnp.ndarray:
@@ -1561,6 +1593,8 @@ class FastDiagonalHelmholtz:
         return attribute(self, "shift") - jax.lax.optimization_barrier(attribute(self, "coefficient") * total)
 
     def _direct(self, interior: jnp.ndarray, single: bool = False) -> jnp.ndarray:
+        if self.x_mesh is not None:
+            return _slab_solve(self, interior)
         scaled = _scaled(self, interior, single, inverse=False)
         transformed = _contracted(self, scaled, single, transpose=True)
         restored = _contracted(
@@ -1815,3 +1849,62 @@ def variable_helmholtz(
         precision=precision,
     )
     return VariableHelmholtz(grid, homogeneous, s.copy(), preconditioner=preconditioner, **settings)
+
+
+def _slab_solve(f, data):
+    """Exchange only free indices."""
+    from jax.sharding import PartitionSpec as P
+    from solvax import map_slab_lines
+
+    mesh = f.x_mesh
+    if mesh.axis_names != ("x",):
+        raise ValueError("expected a one-dimensional mesh named x")
+    nx, ny, nz = data.shape
+    ranks = mesh.size
+    if nx % ranks or not f.conditions[0].is_periodic:
+        raise ValueError("need uniform periodic x split evenly")
+    if f.precision != "state":
+        raise ValueError("slab solves require state precision")
+    dx = f.grid.widths[0][0]
+    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], dx, rtol=1e-13, atol=0):
+        raise ValueError("require uniform axial mesh and float64")
+    if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
+        raise ValueError("multiple conducting axes require additional corrections")
+    helm = isinstance(f, FastDiagonalHelmholtz)
+    singular = (not helm) and f.singular
+    # Periodic x scales equal sqrt(dx).
+    symbol = -4 * (np.sin(np.pi * np.arange(nx // 2 + 1) / nx) / dx) ** 2
+
+    def local(x):
+        def yz(x, transpose):
+            for axis in (1, 2):
+                a = jnp.asarray(f.vectors[axis])
+                x = jnp.moveaxis(jnp.tensordot(a.T if transpose else a, x, axes=([1], [axis])), 0, axis)
+            return x
+
+        root = jnp.asarray(f.scales[1])[:, None] * jnp.asarray(f.scales[2])[None, :] * f.scales[0][0]
+
+        def center(v):
+            w = root**2
+            total = jax.lax.psum(jnp.sum(v * w), "x")
+            return v - total / (nx * jnp.sum(w))
+
+        if singular:
+            x = center(x)
+
+        def transform(pencil, mode, valid):
+            iy, iz = mode // nz, mode % nz
+            eig = jnp.asarray(symbol)[:, None] + jnp.asarray(f.values[1])[iy] + jnp.asarray(f.values[2])[iz]
+            denom = f._denominator(eig) if helm else eig
+            keep = valid[None, :]
+            if singular:
+                keep = keep & ~((jnp.arange(len(symbol))[:, None] == 0) & (mode[None, :] == 0))
+            spectral = jnp.fft.rfft(pencil, axis=0)
+            sol = jnp.where(keep, spectral, 0.0) / jnp.where(keep, denom, 1.0)
+            return jnp.fft.irfft(sol, n=nx, axis=0)
+
+        slab = map_slab_lines(transform, yz(x * root, True), mesh)
+        out = yz(slab, False) / root
+        return center(out) if singular else out
+
+    return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(data)

@@ -532,6 +532,19 @@ def test_the_heat_ledger_closes_at_its_rounding_floor(case):
     assert float(record.external_power) == pytest.approx(28.0 if case in ("heated", "flowing") else 0.0)
 
 
+def test_mean_cooling_by_wall_fluxes():
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
+
+    flow = _uniform_duct(6, hartmann=0.0)
+    walls = thermal_boundary("heat_flux", -2.0, 5.0, conductivity=0.5)
+    insulated = thermal_boundary("heat_flux", conductivity=0.5)
+    thermal = _heated(flow, (PERIODIC_AXIS, walls, insulated))
+    step = build_thermal_step(thermal, dtype=jnp.float64)
+    end, _ = step(initial_thermal_state(thermal, 1.0), _cells(thermal, 1.0))
+    rate = (4 * 1.0 - 2 * (5.0 - 2.0)) / (4 * 2.0)  # volume 4, wall area 2
+    assert float(jnp.mean(end.temperature.data - 1.0)) == pytest.approx(flow.dt * rate, abs=1e-12)
+
+
 def test_the_thermal_step_keeps_its_structure_and_compute_dtype():
     """Six array leaves in, the pressure's among them, the same out, whole-output jit; a foreign dtype is refused,
     true float32 runs."""
@@ -708,10 +721,9 @@ def test_a_source_in_time_reads_its_closure_at_every_call():
     assert abs(float(mean_temperature(2.0)) - doubled) < 1e-12  # and a concrete value again
 
 
-def test_a_thermal_rollout_takes_its_jacobian_as_a_vmap_of_jvp_tangents():
-    """``jax.jacfwd`` of a rollout fails (#365): SOLVAX's PCG returns its diagnostics as the aux of a
-    ``custom_linear_solve`` with a transpose solve, which JAX batches under ``vmap`` of ``jvp``, so the primal
-    carry comes out batched. A ``vmap`` over the tangent of ``jvp`` alone gives the Jacobian."""
+@pytest.mark.slow
+def test_a_thermal_rollout_takes_forward_jacobians_and_a_symmetric_hessian():
+    """``jax.jacfwd`` and ``jax.hessian`` pass through a rollout: SOLVAX masks a failed solve inside the solve."""
     from hartmax.thermal import advance_thermal, build_thermal_step, initial_thermal_state
 
     thermal = _buoyant_duct()
@@ -724,8 +736,10 @@ def test_a_thermal_rollout_takes_its_jacobian_as_a_vmap_of_jvp_tangents():
         )
 
     at = jnp.array([0.4, 1.0])
-    columns = jax.vmap(lambda t: jax.jvp(objective, (at,), (t,))[1])(jnp.eye(2))
-    np.testing.assert_allclose(columns, jax.grad(objective)(at), rtol=1e-10)
+    gradient, hessian = jax.grad(objective)(at), np.asarray(jax.hessian(objective)(at))
+    np.testing.assert_allclose(jax.jacfwd(objective)(at), gradient, rtol=1e-10)
+    # p[1] = 1 multiplies a function of p[0] whose slope is gradient[0].
+    np.testing.assert_allclose(hessian, [[hessian[0, 0], gradient[0]], [gradient[0], 0]], rtol=1e-10)
 
 
 def test_new_values_reuse_the_compiled_run_and_a_new_problem_rebuilds():
