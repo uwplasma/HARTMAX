@@ -1972,7 +1972,7 @@ def test_solve_runs_a_heated_open_duct_with_its_flow_evolving(monkeypatch):
     )
     rest = solve(thermal, Solver(dt=0.1, steps=5))
     assert float(jnp.max(jnp.abs(station_flow_rates(rest.velocity) - 4.0))) < 1e-11 * 4.0
-    # A steady start that is no root raises, as the steady solve does (review of 2026-12-09, A01).
+    # A steady start that is no root raises, as the steady solve does.
     import hartmax.solver as solver_module
     from hartmax.axial import STAGNATED
 

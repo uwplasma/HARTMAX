@@ -336,8 +336,7 @@ def test_a_march_that_has_not_converged_is_classified_stagnated_or_unsteady():
 def test_a_march_cut_short_returns_its_last_state_and_no_derivative():
     """A march that ends before a root keeps its last state as a diagnostic, and no derivative.
 
-    The implicit derivative of a root is not the derivative of that state. It was finite, and 2.6e-4 off the
-    root's (review of 2026-12-09, A01).
+    The implicit derivative of a root is not the derivative of that state.
     """
     problem = _small_fringe(spacing=1.0, upstream=2.0, downstream=2.0, flow_rate=20.0, advection="central")
 
