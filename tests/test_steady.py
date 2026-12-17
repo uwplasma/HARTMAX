@@ -679,9 +679,8 @@ def test_a_solve_that_does_not_converge_raises():
         solve_steady_state(problem, pseudo_step=1.0e3, max_steps=1, linear_restart=1, linear_max_restarts=1)
 
 
-@pytest.mark.parametrize("drive", [1.0, 1e-9, np.nan])
+@pytest.mark.parametrize("drive", [1.0, np.nan])
 def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
-    """No step is taken, so the root is the start; at a drive of 1e-9 a unit floor in the certificate accepted it."""
     problem = _duct(4, 0.0)
 
     def objective(drive):
@@ -697,11 +696,8 @@ def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
 
 
 def test_a_small_drive_meets_the_relative_tolerance_of_a_unit_one():
-    """A converged solve meets the relative tolerance at every drive size (review of 2026-12-09, A01).
-
-    The pipe's zero start no longer passes at a drive of 1e-9. A cut-short duct is the 1e-9 case of
-    ``test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient``.
-    """
+    """A converged solve meets the relative tolerance at every drive size, and the pipe's zero start does not pass
+    at a drive of 1e-9."""
     problem = _duct(8, 10.0)
     for drive in (1.0, 1e-4, 1e-9):
         found = solve_steady_state(problem, forcing=(drive, 0.0, 0.0))
@@ -712,6 +708,17 @@ def test_a_small_drive_meets_the_relative_tolerance_of_a_unit_one():
     with pytest.raises(RuntimeError, match="did not converge"):
         solve_pipe(small, max_restarts=0)  # the zero start, whose residual is the whole drive
     assert np.isfinite(float(jnp.sum(solve_pipe(small)[0].data)))
+
+
+def test_an_inertial_duct_cut_short_is_refused_at_a_small_drive():
+    """One Newton update at a drive of 1e-4 leaves the residual at 5.8e-7 of the drive's, far above a 1e-9 request."""
+    from hartmax.problem import channel_kernel
+
+    base = hartmax.duct(10.0, 16, advection="central")
+    base = base.replace(grid=Grid(uniform_faces(2, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces))
+    kernel = channel_kernel(base)[0]
+    with pytest.raises(RuntimeError, match="did not converge"):
+        solve_steady_state(kernel, forcing=(1e-4, 0.0, 0.0), tolerance=1e-9, max_steps=1)
 
 
 def test_a_failed_tangent_solve_is_rejected_eagerly_and_under_jit():

@@ -904,7 +904,7 @@ def _finish(
     The root is accepted at ``10 * tolerance`` of ``unit``: the drive's residual, or a warm start's own where that is
     larger. The solvers stop at ``tolerance`` relative to their start, and the certificate reads the residual after
     its second projection. There is no absolute floor, so a small drive meets the same relative tolerance as a unit
-    one (it met 1e-8 absolute before, 5.8e-7 relative at a drive of 1e-4, review of 2026-12-09).
+    one.
     """
     final = _volume_norm(residual(root), problem)
     accepted = jnp.isfinite(final) & jnp.isfinite(unit) & (final <= 10.0 * tolerance * unit)
