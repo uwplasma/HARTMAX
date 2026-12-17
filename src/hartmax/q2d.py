@@ -159,8 +159,8 @@ def make_q2d_case(
 
     if len(shape) != 2 or len(length) != 2 or len(mode) != 2 or any(value < 1 for value in mode):
         raise ValueError("shape, length, and positive mode must each describe two axes")
-    x = jnp.arange(shape[0]) * length[0] / shape[0]
-    y = jnp.arange(shape[1]) * length[1] / shape[1]
+    x = jnp.arange(shape[0], dtype=float) * length[0] / shape[0]
+    y = jnp.arange(shape[1], dtype=float) * length[1] / shape[1]
     kx, ky = 2.0 * jnp.pi * mode[0] / length[0], 2.0 * jnp.pi * mode[1] / length[1]
     vorticity = amplitude * jnp.sin(kx * x[:, None]) * jnp.sin(ky * y[None, :])
     return Q2DProblem(

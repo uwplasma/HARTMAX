@@ -81,8 +81,7 @@ cost 23 µs per call for the sweep's `run` above on a laptop CPU.
   transport).
 - **Derivatives.** `jax.grad`, `jax.jvp` and `jax.jacrev` pass through: the gradient of a sweep's energy matched the
   loop's to 1e-12 and a central difference to 1e-7, on one CPU device and on four. `jax.jacfwd` and `jax.hessian` of a
-  run in time need SOLVAX's forward-mode batching of its masked solves (SOLVAX #253); with it they match reverse mode
-  and central differences to eight digits, without it JAX refuses them ("output was batched").
+  run in time match reverse mode and central differences to eight digits.
 
 The answers match a loop over `hartmax.solve` to round-off. On the A100 runs with limited transport, against the
 serial member, the largest difference was 6.4e-15 of the field in float64 and 3.8e-6 in float32; the ensemble over
@@ -115,10 +114,10 @@ Each process pays a fixed start before its first answer, whatever the number of 
 64³ for 16 members on four cards, limited transport, one measurement each) and `srun`'s launch. From `srun` to the
 first step it was 12.5 s with the compilation cache cold and 8 s warm (the table below).
 
-- **The compilation cache, on by default.** HARTMAX keeps compiled programs in `HARTMAX_COMPILATION_CACHE`
-  (`~/.cache/hartmax/jax_compilation` unless set). On a cluster point it at one directory on scratch, shared by every
-  process of every job: `export HARTMAX_COMPILATION_CACHE=$SCRATCH/hartmax-cache`. Four processes writing the same
-  programs to it at once left it readable, and the warm runs gave the same bits. A program is keyed by its shapes,
+- **The compilation cache, on by default.** HARTMAX separates its default user cache by available CPU count.
+  A program compiled with one core can underuse a larger allocation. Explicit `HARTMAX_COMPILATION_CACHE`
+  and JAX directories stay unchanged. Choose a private location for each CPU count if you set one.
+  A program is keyed by its shapes,
   including the members per device and the number of steps, so a short warm-up job of the same shape fills the
   cache for the production run. A single-device solve also reuses its cached shape programs when the process
   sees several devices. HARTMAX's own `hartmax_shapes` directory in it is not bounded by the 2 GiB limit of JAX's

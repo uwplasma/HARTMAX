@@ -102,9 +102,8 @@ the only axis with more than one cell, where no current returns. A field at 17°
 axis's own limit and is held at the oblique one. A duct at $Ha=5$ ran to $10^{12}$ at $\beta=25$; a periodic $8^3$ box
 with $\mathbf B=3(0,\sin45°,\cos45°)$ grew from round-off to $2\times10^{9}$ in 100 steps at $\beta=6$, holds a
 $10^{-12}$ disturbance for 1000 steps at 4.83 and grows at 4.9. Euler under the shift has no such limit on a
-periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at $\beta=5$ on
-$16^3$ at $Ha=100$
-([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+periodic mode. A $z$-periodic duct at $Ha=100$ with stretched walls decays under both schemes: on $16^3$ and $32^3$ its
+largest growth per step is 0.988 to 0.993 for Euler at $\beta$ from 2 to 20, and 0.93 to 0.99 for RK3 up to 6.7.
 The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).

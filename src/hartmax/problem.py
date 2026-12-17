@@ -73,8 +73,8 @@ class Wall:
 
     The numbers of a conducting wall are leaves of the :class:`Problem`: ``conductance``, ``conductivity``
     and ``thickness``, and each layer's conductivity and thickness (the cells are static), so ``jax.grad``
-    and ``jax.jvp`` pass through them; ``jax.vmap`` and ``jax.jit`` only through the Stokes solve of a periodic
-    duct, which takes them as arguments. A conductance that is the literal ``0.0`` is the
+    and ``jax.jvp`` pass through them in a periodic Stokes duct or unheated transient duct.
+    Both accept traced conductance under ``jax.jit``. A conductance that is the literal ``0.0`` is the
     insulating wall: it is structure, not a leaf, and a traced one that is zero has no derivative
     (``ValueError``; use a small positive value). Under ``jax.jit`` the primal is unknown, so declare a
     traced conducting wall with ``conducting=True``. A pipe's wall is the upper end of ``r``.
@@ -335,7 +335,7 @@ def _static(value, wall: Wall | None, carried: bool) -> float:
     what = (
         "a wall number (declare a conductance with Wall(..., conducting=True) to differentiate it under jit)"
         if carried
-        else "a wall number, which this solve takes at its value (only a periodic Stokes duct maps one)"
+        else "a wall number, which this solve takes at its primal value"
     )
     if wall is not None and not wall.conducting and not primal(value, what) > 0.0:
         raise ValueError(
@@ -359,12 +359,12 @@ def hold_walls(solution, walls):
     if walls is None:
         return solution
     zero = sum(_undefined(leaf) for leaf in jax.tree.leaves(walls))
-    return jax.tree.map(
-        lambda x: (
-            x + zero.astype(jnp.result_type(x)) if jnp.issubdtype(jnp.result_type(x), jnp.inexact) else x
-        ),
-        solution,
-    )
+
+    def held(x):
+        dtype = jnp.result_type(x)
+        return x + zero.astype(dtype) if jnp.issubdtype(dtype, jnp.inexact) else x
+
+    return jax.tree.map(held, solution)
 
 
 def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", carried: bool = False):
@@ -376,7 +376,7 @@ def channel_kernel(problem: Problem, dt: float = 1.0, precision: str = "state", 
     traced ``flow_rate`` is built at its primal, and ``rate`` is the factor that restores the derivative.
     ``walls`` is ``None`` unless a wall number is traced; then it is the ``(conductance, layers)`` of
     :meth:`~hartmax.core3d.ChannelProblem.with_walls`. A kernel whose solve ``carried`` them as arguments
-    (the periodic Stokes duct) holds only the pattern, 1.0 for each traced number, so one program serves every
+    (periodic Stokes or unheated transient duct) holds only the pattern, 1.0 for each traced number, so one program serves every
     value; any other takes the primals, and the caller returns the derivative through :func:`hold_walls`.
     """
     if problem.grid.is_polar:

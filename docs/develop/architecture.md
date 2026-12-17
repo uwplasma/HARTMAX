@@ -59,5 +59,6 @@ specifications and compact reference arrays ship as package data.
 
 Structural budgets are enforced by `scripts/audit_architecture.py`: tracked
 size, source/module count, test/script/example count, root API size, import
-latency, and distribution contents. A budget rises only as a loan with a named
-repayment step (`plan.md` H.10.8).
+latency, and distribution contents. Line and byte sizes pass up to 1 % above
+their budget and counts must not exceed theirs. A budget rises only as a loan
+with a named repayment step (`plan.md` H.10.8).

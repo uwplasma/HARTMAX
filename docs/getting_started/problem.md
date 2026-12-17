@@ -71,8 +71,8 @@ lower end of `r` is the axis) and `"periodic"` on theta and z. The field and the
 Cartesian, z along the pipe: only the transverse field and the axial force act
 on the developed flow, so an axial field gives Poiseuille flow and a uniform
 transverse force moves nothing. `flow_rate` is the flux through the section, as
-for a duct: pi/8 for Poiseuille flow at unit forcing (changed in the next
-release: the flux, as for a duct; it was the mean velocity). A resolved wall (`layers`),
+for a duct: pi/8 for Poiseuille flow at unit forcing. Divide by the area, pi, for
+the mean axial velocity. A resolved wall (`layers`),
 a second wall on the axis, other `bc` or another field refuse in one sentence.
 
 ## Solvers
@@ -194,8 +194,6 @@ derivative leaves that part out. On a short fringe duct (upstream length 2 half-
 derivative is 1.1e-3 below a finite difference of the whole solve, and equal to one with the inlet held to 4e-10.
 A longer upstream length makes the difference smaller.
 
-A thermal run supports Hessian-vector products, including `jax.jvp` of `jax.grad`. With SOLVAX up to
-0.38, `jax.jacfwd` and `jax.hessian` can fail when the pressure solve batches its convergence
-diagnostics. For a forward Jacobian, map the tangent alone with
-`jax.vmap(lambda t: jax.jvp(f, (x,), (t,))[1])(jnp.eye(n))`.
+A thermal run supports forward Jacobians and second derivatives: `jax.jacfwd`, `jax.hessian` and
+Hessian-vector products such as `jax.jvp` of `jax.grad`.
 See [derivatives of a run in time](../physics/numerics/derivatives.md).
