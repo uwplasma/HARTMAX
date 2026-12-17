@@ -23,7 +23,7 @@ How failures show:
 - Under autodiff tracing or `jax.jit`, a failure gives nonfinite fields or
   derivatives instead. Reject any nonfinite objective or gradient before
   accepting an optimizer step.
-- Close over static problem geometry, materials and solver controls to compile
+- Close over static problem geometry and solver controls to compile
   objectives with `jax.jit(jax.value_and_grad(objective))`.
 - HARTMAX assembles host factorizations once per trace and does not
   differentiate them. Changing the static problem requires a new trace.
@@ -35,8 +35,24 @@ How failures show:
 A [`Problem`](../getting_started/problem.md) is a pytree, so
 `jax.grad(f)(problem)` returns a `Problem` of derivatives with respect to its
 forcing, flow rate, field amplitude, heat source and initial temperature, and
-the numbers of its conducting walls. Properties and the grid are static, so a
-traced one raises.
+the numbers of its conducting walls. The grid and fluid properties are static
+metadata in this pytree.
+
+### Transient fluid properties
+
+To differentiate with respect to fluid properties, pass positive density,
+kinematic viscosity or conductivity as scalar arguments to the objective.
+Inside it, use `problem.replace(conductivity=sigma)` before calling
+`hartmax.solve`. This works for unheated periodic Stokes ducts with a uniform
+field, fixed forcing per volume, implicit magnetic damping and symmetric
+no-slip thin or insulating walls. Use fixed-step Euler or RK3 from rest
+with no restart, output, statistics or flow-rate control.
+
+With `Wall(conductance=c)`, varying fluid conductivity keeps the wall ratio
+fixed. With `Wall(conductivity=sigma_w, thickness=t)`, the ratio changes as
+`sigma_w * t / sigma`. Check `solution.history["finite"]` and reject nonfinite
+gradients. The last flag also checks the returned fields after conversion
+back to physical units.
 
 ### Wall conductance and thickness
 

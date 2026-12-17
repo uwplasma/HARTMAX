@@ -1526,4 +1526,108 @@ def test_transient_wall_conductance_gradient():
         value, slope = evaluate(c)
         assert float(value) == pytest.approx(float(energy(c)), rel=1e-10)
         assert abs(float(slope)) > 1e-8
-        assert float(slope) == pytest.approx(float(_central(energy, c, 1e-4)), rel=1e-5)
+        # Reuse the compiled primal for the four perturbed conductances.
+        fd = _central(lambda x: evaluate(x)[0], c, 1e-4)
+        assert float(slope) == pytest.approx(float(fd), rel=1e-5)
+
+
+def test_transient_material_response():
+    hartmax.enable_x64()
+    grid = Grid(axis(2, 0.0, 1.0), axis(6, -1.0, 1.0), axis(6, -1.0, 1.0))
+    solver = Solver(method="euler", dt=0.002, steps=3, dtype="float64")
+    wall = Wall(conductivity=1.0, thickness=0.05)
+
+    def outputs(z, stress=False):
+        p = Problem(
+            grid,
+            density=z[0],
+            viscosity=z[1],
+            conductivity=z[2],
+            bc=("periodic", Wall(0.05) if stress else wall, "wall"),
+            B=Uniform(0.0, 5.0, 0.0),
+            forcing=(1.0, 0.25, 0.0),
+        )
+        r = hartmax.solve(p, solver)
+        if stress:
+            return r.history["finite"], r.history["kinetic_energy"]
+        return jnp.stack(
+            (
+                r.flow_rate,
+                r.history["kinetic_energy"][-1],
+                jnp.sum(r.pressure.data**2),
+                jnp.sum(r.potential.data**2),
+            )
+        )
+
+    x = np.array([1.2, 0.8, 1.15])
+    stress = jax.jit(lambda rho: outputs(jnp.array([rho, 1.0, rho]), stress=True))
+    finite, energy = stress(1e-200)
+    assert finite.all()
+    np.testing.assert_allclose(energy * 1e-200, stress(1.0)[1], rtol=1e-10)
+    assert not stress(0.0)[0].any()
+    value = jax.jit(outputs)
+    actual = value(x)
+    assert actual[2] > 1e-4
+    np.testing.assert_allclose(actual, outputs(x), rtol=1e-9)
+    assert np.all(np.isnan(value(x * [1, 1, 0])))
+    grad = jax.jit(jax.grad(lambda z: jnp.sum(outputs(z))))(x)
+    for d, slope in zip(np.eye(3), grad, strict=True):
+        fd = jnp.sum(outputs(x + 1e-4 * d) - outputs(x - 1e-4 * d)) / 2e-4
+        np.testing.assert_allclose(slope, fd, rtol=1e-5, atol=1e-9)
+
+
+def _material_duct(rho, sigma, wall, force=1.0):
+    grid = Grid(axis(2, 0.0, 1.0), axis(6, -1.0, 1.0), axis(6, -1.0, 1.0))
+    return Problem(
+        grid,
+        density=rho,
+        conductivity=sigma,
+        bc=("periodic", wall, "wall"),
+        B=Uniform(0.0, 5.0, 0.0),
+        forcing=(force, 0.0, 0.0),
+    )
+
+
+def test_rk3_conductivity_at_fixed_wall_ratio():
+    solver = Solver(method="rk3", dt=0.002, steps=2, dtype="float64")
+
+    def flow(sigma):
+        p = _material_duct(1.2, sigma, Wall(conductance=0.05))
+        return hartmax.solve(p, solver).flow_rate
+
+    value, slope = jax.jit(lambda x: jax.jvp(flow, (x,), (1.0,)))(1.15)
+    assert value == pytest.approx(float(flow(1.15)), rel=1e-10)
+    assert abs(slope) > 1e-8
+    assert slope == pytest.approx(float(_central(flow, 1.15, 1e-4)), rel=1e-5)
+
+
+def test_material_energy_float32_scaling():
+    solver = Solver(method="euler", dt=0.002, steps=2, dtype="float32")
+
+    @jax.jit
+    def history(rho):
+        p = _material_duct(rho, rho, Wall(0.05), force=1e9)
+        return hartmax.solve(p, solver).history
+
+    reference = history(np.float32(1.0))["kinetic_energy"]
+    scaled = history(np.float32(1e-21))
+    assert reference.dtype == jnp.float32
+    assert scaled["finite"].all()
+    np.testing.assert_allclose(scaled["kinetic_energy"] * 1e-21, reference, rtol=1e-5)
+    overflow = history(np.float32(1e-30))
+    assert jnp.isinf(overflow["kinetic_energy"]).all()
+    assert not overflow["finite"].any()
+
+
+def test_material_gradient_rejects_unsupported_settings():
+    solver = Solver(method="euler", dt=0.002, steps=2)
+
+    def run(rho, wall, **kwargs):
+        return hartmax.solve(_material_duct(rho, 1.0, wall), solver, **kwargs).flow_rate
+
+    with pytest.raises(NotImplementedError, match="from rest"):
+        jax.grad(lambda x: run(x, Wall(), start="rest"))(1.0)
+    with pytest.raises(NotImplementedError, match="no-slip"):
+        jax.grad(lambda x: run(x, Wall(slip=True)))(1.0)
+    with pytest.raises(ValueError, match="wall conductivity"):
+        jax.grad(lambda x: run(x, Wall(conductivity=1.0)))(1.0)

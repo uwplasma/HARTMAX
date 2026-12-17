@@ -16,9 +16,9 @@ An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one c
 :class:`~hartmax.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
 
 :func:`jax.grad` through the leaves of a problem runs the implicit derivative of the steady solve.
-The factorizations are built on the host from the primal values, so :func:`jax.jit` is for the
-objective with the problem closed over; the exception is a conducting wall's numbers, which the Stokes solve
-of a periodic duct takes as arguments (their potential factorization is built in the trace).
+Host factorizations use concrete geometry. A periodic Stokes duct also accepts traced conducting
+wall parameters. For unheated, fixed-step Euler or RK3 runs from rest, build the problem inside
+the objective to trace fluid properties as scalar arguments. See :func:`solve` for restrictions.
 """
 
 from __future__ import annotations
@@ -512,8 +512,51 @@ def _q2d(problem: Q2D, solver: Solver, output, record) -> Solution:
     )
 
 
-def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER) -> Solution:
-    # The kernel is built at solver.dt; only a run held by ``cfl`` takes its step as an argument of one program.
+def _material_run(problem, solver, start, output, record, scheme):
+    linear = problem.advection == "off" and solver.magnetic_damping == "implicit"
+    options = (start, output, record, solver.cfl, problem.flow_rate)
+    if not linear or solver.statistics or any(x is not None for x in options):
+        raise NotImplementedError("material gradients require fixed-step Stokes flow from rest")
+    if problem.bc[0] != "periodic" or not isinstance(problem.B, Uniform) or is_traced(problem.forcing):
+        raise NotImplementedError("material gradients require a periodic duct, uniform field and fixed force")
+    material = jnp.asarray([problem.density, problem.viscosity, problem.conductivity])
+    valid = jnp.all(jnp.isfinite(material) & (material > 0))
+    rho, nu, sigma = jnp.where(valid, material, 1.0)
+    bc = ["periodic"]
+    for entry in problem.bc[1:]:
+        wall = Wall() if entry == "wall" else entry
+        if not isinstance(wall, Wall) or wall.layers or wall.grounded or wall.slip:
+            raise NotImplementedError("material gradients require symmetric no-slip thin walls")
+        if wall.conductivity is not None:
+            if is_traced(wall) or wall.conductivity <= 0 or wall.thickness is None or wall.thickness <= 0:
+                raise ValueError("expected fixed positive wall conductivity and thickness")
+            wall = Wall(_thin(wall, 1.0) / sigma, conducting=True)
+        bc.append(wall)
+    # With unchanged force per volume, t' = nu*t and u' = rho*nu*u.
+    b = jnp.sqrt(sigma / (rho * nu))
+    reference = problem.replace(density=1.0, viscosity=1.0, conductivity=1.0, bc=tuple(bc))
+    result = _transient(reference, solver, None, None, None, scheme, units=(nu, b))
+    speed = jnp.where(valid, 1.0 / (rho * nu), jnp.nan)
+    fields = result.fields.copy()
+    fields["velocity"] = tuple(v.replace_data(speed * v.data) for v in result.velocity)
+    fields["potential"] = result.potential.replace_data(speed * result.potential.data / b)
+    fields["pressure"] = result.pressure.replace_data(jnp.where(valid, result.pressure.data, jnp.nan))
+    history = dict(result.history, kinetic_energy=result.history["kinetic_energy"] * speed / nu)
+    history["divergence"] *= speed
+    history["dt"] /= nu
+    flow = result.flow_rate * speed
+    for key in ("kinetic_energy", "divergence", "dt"):
+        history["finite"] &= jnp.isfinite(history[key]) & valid
+    outputs = (*fields["velocity"], fields["potential"], fields["pressure"])
+    final = jnp.isfinite(flow) & jnp.all(jnp.stack([jnp.all(jnp.isfinite(v.data)) for v in outputs]))
+    history["finite"] = history["finite"].at[-1].set(history["finite"][-1] & final)
+    return result._replace(fields=fields, flow_rate=flow, history=history)
+
+
+def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER, units=None) -> Solution:
+    if is_traced((problem.density, problem.viscosity, problem.conductivity)):
+        return _material_run(problem, solver, start, output, record, scheme)
+    # CFL control and material scaling both pass the step to the compiled run.
     # An explicit Lorentz force keeps the kernel at solver.dt, the largest step, so its bound covers every step.
     controlled = solver.cfl is not None
     argument = controlled and solver.magnetic_damping == "implicit"
@@ -521,6 +564,8 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     if forcing is not None or kernel.open_axis is not None:
         raise NotImplementedError("an unsteady run takes a concrete drive, and no open axis")
     controlled = controlled or is_traced(scale) or float(scale) != 1.0  # the field's scale rides as dt does
+    if units is not None:
+        controlled, scale = True, scale * units[1]
     viscous = _viscous(kernel, scheme)
     if walls is not None:
         kernel = kernel.with_walls(*walls)
@@ -540,7 +585,7 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
                 checkpoint=solver.checkpoint,
                 pressure=state.pressure,
                 time=state.time,
-                dt=solver.dt if controlled else None,
+                dt=solver.dt * units[0] if units is not None else (solver.dt if controlled else None),
                 cfl=solver.cfl,
                 statistics=state.statistics or False,
                 flow_rate=problem.flow_rate,
@@ -806,6 +851,11 @@ def solve(
     and flow rate, held transient flow rate, pipe forcing and the strength of a uniform field
     in a mechanical run in time or a steady duct. The field strength of a heated run, a pipe or an open duct
     must be concrete when setting up the solve.
+
+    Trace positive density, kinematic viscosity and conductivity in periodic Stokes flow from rest
+    with fixed steps and forcing, implicit damping, uniform field and symmetric no-slip thin or
+    insulating walls. Omit statistics and I/O. A fixed sheet conductance gives a ratio inversely
+    proportional to fluid conductivity. A specified ratio stays fixed.
     """
     if isinstance(problem, Case):
         case = problem
