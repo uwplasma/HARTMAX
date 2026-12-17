@@ -16,9 +16,9 @@ An unsteady run is a loop of compiled chunks (``Output.every`` steps each; one c
 :class:`~hartmax.output.Output`), so a run in chunks, or restarted from a record, is the run in one, bit for bit.
 
 :func:`jax.grad` through the leaves of a problem runs the implicit derivative of the steady solve.
-The factorizations are built on the host from the primal values, so :func:`jax.jit` is for the
-objective with the problem closed over; the exception is a conducting wall's numbers, which the Stokes solve
-of a periodic duct takes as arguments (their potential factorization is built in the trace).
+Host factorizations use concrete geometry. A periodic Stokes duct also accepts traced conducting
+wall parameters. For unheated, fixed-step Euler or RK3 runs from rest, build the problem inside
+the objective to trace fluid properties as scalar arguments. See :func:`solve` for restrictions.
 """
 
 from __future__ import annotations
@@ -192,8 +192,8 @@ class Solution(NamedTuple):
     ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
     ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
-    the volumetric flux (through the first x face of a duct, through the section of a pipe; changed in the next
-    release for a pipe, which gave the mean velocity), ``residual`` the kernel's residual norm, ``status`` an open duct's
+    the volumetric flux (through the first x face of a duct, through the section of a pipe, whose
+    mean axial velocity is this over the area pi), ``residual`` the kernel's residual norm, ``status`` an open duct's
     :data:`hartmax.axial.CONVERGED` (one that ends ``STAGNATED`` or ``UNSTEADY`` raises :class:`NumericalFailure`, or
     under :func:`jax.jit`, where the status has no value, has NaN fields; :func:`hartmax.axial.solve_open_duct` returns
     that state with its status) and ``summary`` what an
@@ -531,8 +531,51 @@ def _q2d(problem: Q2D, solver: Solver, output, record) -> Solution:
     )
 
 
-def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER) -> Solution:
-    # The kernel is built at solver.dt; only a run held by ``cfl`` takes its step as an argument of one program.
+def _material_run(problem, solver, start, output, record, scheme):
+    linear = problem.advection == "off" and solver.magnetic_damping == "implicit"
+    options = (start, output, record, solver.cfl, problem.flow_rate)
+    if not linear or solver.statistics or any(x is not None for x in options):
+        raise NotImplementedError("material gradients require fixed-step Stokes flow from rest")
+    if problem.bc[0] != "periodic" or not isinstance(problem.B, Uniform) or is_traced(problem.forcing):
+        raise NotImplementedError("material gradients require a periodic duct, uniform field and fixed force")
+    material = jnp.asarray([problem.density, problem.viscosity, problem.conductivity])
+    valid = jnp.all(jnp.isfinite(material) & (material > 0))
+    rho, nu, sigma = jnp.where(valid, material, 1.0)
+    bc = ["periodic"]
+    for entry in problem.bc[1:]:
+        wall = Wall() if entry == "wall" else entry
+        if not isinstance(wall, Wall) or wall.layers or wall.grounded or wall.slip:
+            raise NotImplementedError("material gradients require symmetric no-slip thin walls")
+        if wall.conductivity is not None:
+            if is_traced(wall) or wall.conductivity <= 0 or wall.thickness is None or wall.thickness <= 0:
+                raise ValueError("expected fixed positive wall conductivity and thickness")
+            wall = Wall(_thin(wall, 1.0) / sigma, conducting=True)
+        bc.append(wall)
+    # With unchanged force per volume, t' = nu*t and u' = rho*nu*u.
+    b = jnp.sqrt(sigma / (rho * nu))
+    reference = problem.replace(density=1.0, viscosity=1.0, conductivity=1.0, bc=tuple(bc))
+    result = _transient(reference, solver, None, None, None, scheme, units=(nu, b))
+    speed = jnp.where(valid, 1.0 / (rho * nu), jnp.nan)
+    fields = result.fields.copy()
+    fields["velocity"] = tuple(v.replace_data(speed * v.data) for v in result.velocity)
+    fields["potential"] = result.potential.replace_data(speed * result.potential.data / b)
+    fields["pressure"] = result.pressure.replace_data(jnp.where(valid, result.pressure.data, jnp.nan))
+    history = dict(result.history, kinetic_energy=result.history["kinetic_energy"] * speed / nu)
+    history["divergence"] *= speed
+    history["dt"] /= nu
+    flow = result.flow_rate * speed
+    for key in ("kinetic_energy", "divergence", "dt"):
+        history["finite"] &= jnp.isfinite(history[key]) & valid
+    outputs = (*fields["velocity"], fields["potential"], fields["pressure"])
+    final = jnp.isfinite(flow) & jnp.all(jnp.stack([jnp.all(jnp.isfinite(v.data)) for v in outputs]))
+    history["finite"] = history["finite"].at[-1].set(history["finite"][-1] & final)
+    return result._replace(fields=fields, flow_rate=flow, history=history)
+
+
+def _transient(problem: Problem, solver: Solver, start, output, record, scheme=EULER, units=None) -> Solution:
+    if is_traced((problem.density, problem.viscosity, problem.conductivity)):
+        return _material_run(problem, solver, start, output, record, scheme)
+    # CFL control and material scaling both pass the step to the compiled run.
     # An explicit Lorentz force keeps the kernel at solver.dt, the largest step, so its bound covers every step.
     controlled = solver.cfl is not None
     argument = controlled and solver.magnetic_damping == "implicit"
@@ -540,7 +583,11 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     if forcing is not None or kernel.open_axis is not None:
         raise NotImplementedError("an unsteady run takes a concrete drive, and no open axis")
     controlled = controlled or is_traced(scale) or float(scale) != 1.0  # the field's scale rides as dt does
+    if units is not None:
+        controlled, scale = True, scale * units[1]
     viscous = _viscous(kernel, scheme)
+    if walls is not None:
+        kernel = kernel.with_walls(*walls)
     # A Solution starts with its velocity, pressure and drive; a velocity alone leaves the drive to be found (NaN).
     solution = start if isinstance(start, Solution) else Solution({"velocity": start})
     velocity = zero_velocity(kernel) if solution.velocity in (None, "rest") else solution.velocity
@@ -557,7 +604,7 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
                 checkpoint=solver.checkpoint,
                 pressure=state.pressure,
                 time=state.time,
-                dt=solver.dt if controlled else None,
+                dt=solver.dt * units[0] if units is not None else (solver.dt if controlled else None),
                 cfl=solver.cfl,
                 statistics=state.statistics or False,
                 flow_rate=problem.flow_rate,
@@ -594,8 +641,7 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     state, history, summary = _drive(run, problem, solver, output, record)
     fields = {name: value for name, value in run.fields(state).items() if value is not None}
     drive = kernel.forcing[0] if state.drive is None else state.drive
-    found = Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
-    return hold_walls(found, walls)
+    return Solution(fields, drive, _flux(state.velocity[0]), history=history, summary=summary)
 
 
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
@@ -603,7 +649,9 @@ _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_
 
 def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
     """:func:`channel_kernel` at ``dt`` (default ``solver.dt``) for a run in time, with the solver's ``magnetic_damping``."""
-    kernel, *rest = channel_kernel(problem, solver.dt if dt is None else dt, solver.precision)
+    kernel, *rest = channel_kernel(
+        problem, solver.dt if dt is None else dt, solver.precision, carried=problem.thermal is None
+    )
     if solver.magnetic_damping != kernel.magnetic_damping:
         # A scaled field is checked at its scale by the run (``advance``), not at the kernel's reference here.
         scaled = is_traced(rest[1]) or float(rest[1]) != 1.0
@@ -820,12 +868,17 @@ def solve(
     or imports its state. A steady solve takes none. A :class:`Case` brings its own solver, start and output
     unless they are given.
 
-    With an :class:`~hartmax.output.Output` the run writes its files (``Solution.summary`` is the summary); a
-    steady solve writes its fields once. Without one it does no I/O, and ``jax.grad`` and ``jax.jvp`` apply.
-    ``jax.jit`` and ``jax.vmap`` apply to a periodic duct's steady forcing and flow rate, a held flow rate in
-    time, the wall conductance of a periodic Stokes solve, a pipe's forcing, and the strength of a uniform field
+    A steady solve writes fields once with :class:`~hartmax.output.Output`. Omit I/O for ``jax.grad`` and ``jax.jvp``.
+    In periodic ducts, use ``Wall(c, conducting=True)`` to trace positive thin-wall conductance in steady
+    Stokes or transient mechanical flow. ``jax.jit`` and ``jax.vmap`` support steady periodic duct forcing
+    and flow rate, held transient flow rate, pipe forcing and the strength of a uniform field
     in a mechanical run in time or a steady duct. The field strength of a heated run, a pipe or an open duct
     must be concrete when setting up the solve.
+
+    Trace positive density, kinematic viscosity and conductivity in periodic Stokes flow from rest
+    with fixed steps and forcing, implicit damping, uniform field and symmetric no-slip thin or
+    insulating walls. Omit statistics and I/O. A fixed sheet conductance gives a ratio inversely
+    proportional to fluid conductivity. A specified ratio stays fixed.
     """
     if isinstance(problem, Case):
         case = problem
@@ -908,8 +961,8 @@ def ensemble(
     may differ in a start, a heat source or initial temperature, a Q2D state or coefficient, the strength of a
     :class:`~hartmax.fields.Uniform` field in a run in time or a steady duct, and a steady periodic duct's
     ``Wall(c, conducting=True)``; what the kernels build on the host is refused. A mapped member past its
-    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp`` and
-    ``jax.jacrev`` pass through; ``jax.jacfwd`` needs SOLVAX's forward-mode batching of its masked solves (#253).
+    magnetic damping limit takes no steps and returns NaN fields and non-finite flags. ``jax.grad``, ``jax.jvp``,
+    ``jax.jacrev``, ``jax.jacfwd`` and ``jax.hessian`` pass through.
     """
     _pin_matmul_precision()  # before the trace: a pin inside it would retrace the second call
     local = jax.local_devices()

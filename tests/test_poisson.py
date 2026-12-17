@@ -452,11 +452,7 @@ def test_mixed_precision_poisson_reaches_the_float64_solve(true_float32_matmuls,
 
 
 def test_mixed_precision_is_as_accurate_as_float64_where_float64_is_not_exact(true_float32_matmuls):
-    """A 1e-4 layer on 64 cells leaves the float64 solve 1.3e-8 off; mixed lands on its float64 correction.
-
-    The 24-cell 1e-3 mesh this used was 1e-7 off; with the parity bases of ``_eigh`` it is 5e-11
-    off, so it no longer tests this.
-    """
+    """A 1e-4 layer on 64 cells leaves the float64 solve 1.3e-8 off; mixed lands on its float64 correction."""
     grid, conditions = _layer_grid(64, 1.0e-4), (WRAPPED, WALL, WALL)
     exact = fast_diagonal_poisson(grid, conditions)
     rhs = _random_cells(grid, seed=37)
@@ -728,6 +724,9 @@ def test_a_wall_operator_assembled_in_the_trace_is_the_host_operator():
     for a, b in zip(host[:2], traced[:2], strict=True):
         np.testing.assert_allclose(b, a, rtol=1e-15, atol=0.0)  # XLA fuses one product: one rounding at most
     np.testing.assert_allclose(traced[2], host[2], rtol=1e-15)
+    for wall in (-0.05, 0.0):
+        with pytest.raises(ValueError, match="positive"):
+            jax.grad(lambda c: assemble_thin_wall_operator(grid, 1, (c, 0.05))[0].sum())(wall)
 
 
 @pytest.mark.parametrize("precision", ["state", "mixed"])
@@ -796,3 +795,61 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
     with pytest.raises(NotImplementedError, match="two axes"):
         jax.jit(build)(2.0)
     assert build(2.0).corner_fix is not None
+
+
+def test_periodic_slab_factors():
+    from dataclasses import replace
+
+    from hartmax import core3d as c
+
+    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    base = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1, advection="central")
+    grid = Grid(uniform_faces(10 * mesh.size, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
+    base = replace(base, grid=grid, dt=0.0025)
+    split = replace(base, x_mesh=mesh)
+
+    def factors(p):
+        grid35 = Grid(grid.x_faces, uniform_faces(5, 0.0, 1.0), uniform_faces(7, 0.0, 1.0))
+        odd = replace(p, grid=grid35).factorization()
+        return (*p.viscous_factorizations(c.RK3)[0], p.factorization(), p.potential_factorization(), odd)
+
+    rng = np.random.default_rng(402)
+    for reference, solver in zip(factors(base), factors(split), strict=True):
+        assert solver.x_mesh is mesh
+        rhs = jnp.asarray(rng.standard_normal(tuple(len(v) for v in solver.values)))
+        result = jax.jit(solver._direct)(rhs)
+        np.testing.assert_allclose(result, reference._direct(rhs), atol=1e-11, rtol=1e-11)
+        assert all(shard.data.shape[0] == 10 for shard in result.addressable_shards)
+    with pytest.raises(ValueError, match="float64"):
+        solver._direct(rhs.astype(jnp.float32))
+    with pytest.raises(ValueError, match="mesh named x"):
+        replace(solver, x_mesh=jax.sharding.Mesh(mesh.devices, ("z",)))._direct(rhs)
+
+    velocity = c.zero_velocity(base)
+    data = rng.standard_normal(velocity[0].data.shape) * 1e-3
+    data[-1] = data[0]
+    initial = c.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
+
+    def energy(wall):
+        _, current, _ = c.face_currents(initial, split.with_walls((0.0, wall, 0.0)))
+        return jnp.sum(current[1].data ** 2)
+
+    h = 1e-5
+    fd = (energy(0.1 + h) - energy(0.1 - h)) / (2 * h)
+    np.testing.assert_allclose(jax.jit(jax.grad(energy))(0.1), fd, rtol=1e-6, equal_nan=False)
+
+    def advance(p):
+        return c.advance(p, 1, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3)
+
+    stock, slabs = advance(base), advance(split)
+    for left, right in zip(stock.velocity, slabs.velocity, strict=True):
+        np.testing.assert_allclose(left.data, right.data, rtol=0, atol=1e-11, equal_nan=False)
+    np.testing.assert_array_equal(slabs.velocity[0].data[0], slabs.velocity[0].data[-1])
+    np.testing.assert_allclose(stock.pressure.data, slabs.pressure.data, rtol=0, atol=1e-10, equal_nan=False)
+
+    def loss(p, scale):
+        return jnp.sum(c.advance(p, 1, initial, scheme=c.RK3, field_scale=scale).velocity[0].data[:-1] ** 2)
+
+    fd = (loss(base, 1 + h) - loss(base, 1 - h)) / (2 * h)
+    assert abs(fd) > 1e-12
+    np.testing.assert_allclose(jax.grad(lambda s: loss(split, s))(1.0), fd, rtol=1e-6, equal_nan=False)
