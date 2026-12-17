@@ -62,7 +62,12 @@ Hartmann flow between two plates against its exact profile.
 - **Three-dimensional and open ducts,** with an inlet and an outlet through a field that varies along them, with or
   without inertia (`method="auto"` picks Newton or marching the Runge-Kutta step).
 - **Runs in time,** by `Solver(method="euler" | "rk3", dt=, steps=)`. An `Output` writes records, ParaView files and
-  a summary, and a later run restarts from them bit for bit.
+  a summary, and a later run restarts from them bit for bit. In a periodic mechanical duct you can
+  [differentiate a transient response with respect to wall conductance](docs/tutorials/differentiation.md#wall-conductance-and-thickness).
+- **Thin-sheet currents.** For a closed duct with one conducting sheet pair, request
+  [a second charge solve](docs/physics/numerics/solvers.md#thin-sheet-current-refinement) with
+  `hartmax.core3d.face_currents(velocity, problem, refine_wall_current=True)`. This corrects the returned
+  potential and currents for that call only. Time stepping is unchanged.
 - **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
 - **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into
   grounded electrodes, and a carried scalar to measure mixing.

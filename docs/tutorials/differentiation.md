@@ -80,16 +80,41 @@ What is differentiable:
   has no derivative. A traced zero raises `ValueError`, so use a small positive
   value instead.
 
+- A transient mechanical solve of a periodic duct also carries a positive
+  thin-wall conductance through the time steps. For example, differentiate
+  the sum of squared axial face velocities after three RK3 steps.
+
+  ```python
+  import jax
+  import jax.numpy as jnp
+  import hartmax
+  from hartmax.problem import Wall
+
+  hartmax.enable_x64()
+  solver = hartmax.Solver(method="rk3", dt=0.002, steps=3)
+
+
+  def response(c):
+      wall = Wall(c, conducting=True)
+      problem = hartmax.duct(20.0, 24, flow_rate=4.0, walls=dict(y=wall))
+      velocity = hartmax.solve(problem, solver).velocity
+      return jnp.sum(velocity[0].data ** 2)
+
+
+  value, slope = jax.jit(jax.value_and_grad(response))(0.05)
+  ```
+
 - A pipe differentiates its forcing, flow rate, field strength and wall
   conductance by `jax.grad` and `jax.jvp`; the wall's derivative is one
   correction against the traced thin-wall operator, which matches central
   differences to 1e-8.
 - `jax.vmap` and `jax.jit` pass through an input that the solve takes as an
-  argument: a periodic duct's forcing, flow rate and Stokes wall numbers, and
-  a pipe's forcing. Close over a field strength.
+  argument: a periodic duct's forcing or flow rate, or a pipe's forcing.
+  For a periodic duct, pass positive thin-wall conductance through
+  `Wall(c, conducting=True)` in steady Stokes or transient mechanical runs.
 
 What is not:
-- Open ducts (`Open` axis), unsteady and thermal runs, and runs with advection
+- Open ducts (`Open` axis), thermal runs and steady solves with advection
   take the primal wall numbers. Their derivative in a wall number is NaN, never
   a silent zero, and the other leaves are unaffected.
 - Two resolved walls on two axes with traced parameters raise
