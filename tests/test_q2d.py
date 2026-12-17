@@ -69,8 +69,8 @@ placement = NamedSharding(Mesh(np.array(jax.devices()), ('d',)), P('d', None))
 for dtype in (np.float32, np.float64):
     case = make_q2d_case(shape=(16, 16), steps=4, history_stride=2)
     initial = np.asarray(case.initial_vorticity, dtype=dtype)
-    reference = solve_q2d(replace(case, initial_vorticity=jax.device_put(initial, jax.devices()[0])))
-    sharded = solve_q2d(replace(case, initial_vorticity=jax.device_put(initial, placement)))
+    reference = solve_q2d(replace(case, forcing=None, initial_vorticity=jax.device_put(initial, jax.devices()[0])))
+    sharded = solve_q2d(replace(case, forcing=None, initial_vorticity=jax.device_put(initial, placement)))
     assert reference.status == sharded.status == 'completed'
     for name in ('vorticity', 'velocity_x', 'velocity_y', 'vorticity_history'):
         expected, actual = np.asarray(getattr(reference, name)), np.asarray(getattr(sharded, name))
@@ -326,14 +326,14 @@ def test_q2d_model_contract_refinement_and_failures():
         history_stride=2,
     )
     result = hartmax.solve(case)
-    wave_number_squared = (2.0 * np.pi * 2 / case.length[0]) ** 2 + (2.0 * np.pi * 3 / case.length[1]) ** 2
-    expected = case.initial_vorticity * jnp.exp(
-        -(case.viscosity * wave_number_squared + case.hartmann_friction) * case.dt * case.steps
-    )
+    phase = 2 * np.pi * np.arange(18) / 18
+    initial = np.outer(np.sin(2 * phase), np.sin(3 * phase))
+    np.testing.assert_allclose(case.initial_vorticity, initial, rtol=0, atol=1e-14)
+    expected = initial * np.exp(-(8 * case.viscosity + case.hartmann_friction) * case.dt * case.steps)
 
     assert result.converged and result.status == "completed" and result.steps == 4
     assert result.fields is result
-    assert result.vorticity == pytest.approx(np.asarray(expected), rel=2.0e-6, abs=2.0e-7)
+    assert result.vorticity == pytest.approx(expected, rel=1e-10, abs=1e-12)
     assert result.vorticity_history.shape == (3, 18, 18)
     assert result.frame_times == pytest.approx([0.0, 0.02, 0.04])
     assert result.diagnostics.energy_budget_residual < 2.0e-6

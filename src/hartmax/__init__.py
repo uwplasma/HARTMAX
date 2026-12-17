@@ -92,11 +92,19 @@ def _enable_default_cache(config) -> None:
     older than 0.10, which can crash reading back a large cached CPU program.
     """
     choice = os.environ.get("HARTMAX_COMPILATION_CACHE", "")
-    if choice == "0" or config.jax_compilation_cache_dir or _cache_read_unsafe():
+    if (
+        choice == "0"
+        or not config.jax_enable_compilation_cache
+        or config.jax_compilation_cache_dir
+        or _cache_read_unsafe()
+    ):
         return
     from ._programs import enable_compilation_cache
 
-    enable_compilation_cache(choice or None, min_compile_time_secs=1.0, share_across_values=True)
+    try:
+        enable_compilation_cache(choice or None, min_compile_time_secs=1.0, share_across_values=True)
+    except OSError:  # unavailable home or unwritable cache
+        return
     config.update("jax_compilation_cache_max_size", 2**31)
 
 

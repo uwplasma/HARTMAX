@@ -16,6 +16,8 @@ import pytest
 import hartmax
 from hartmax.config import load
 from scripts.audit_architecture import (
+    BUDGET_CHECKS,
+    SLACK_TARGETS,
     _checkout_size,
     architecture_budget_errors,
     build_inventory,
@@ -460,6 +462,24 @@ def test_root_import_is_lazy_and_within_budget() -> None:
     assert architecture_budget_errors(payload) == []
 
 
+@pytest.mark.parametrize(
+    ("key", "target"), [item for item in BUDGET_CHECKS.items() if item[1] in SLACK_TARGETS]
+)
+def test_line_and_byte_budgets_allow_one_percent(key, target) -> None:
+    payload = build_inventory()
+    payload["targets"][target] = 1000
+    payload["inventory"][key] = 1010
+    assert architecture_budget_errors(payload) == []
+    payload["inventory"][key] = 1011
+    assert architecture_budget_errors(payload) == [f"{key}=1011 exceeds {target}=1000 by more than 1%"]
+
+
+def test_count_budgets_allow_none() -> None:
+    payload = build_inventory()
+    payload["inventory"]["package_module_count"] = payload["targets"]["package_module_count_max"] + 1
+    assert architecture_budget_errors(payload)[0].startswith("package_module_count=")
+
+
 def test_numerical_modules_do_not_import_optional_visualization() -> None:
     code = """
 import sys
@@ -582,7 +602,7 @@ assert jax.config.x64_enabled and solution.velocity[0].data.dtype == "float64"
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or mentions of automated authorship."""
     import re
     import subprocess
     from pathlib import Path
@@ -671,3 +691,23 @@ def test_every_cited_doi_and_arxiv_number_is_in_the_bibliography():
         if match.group(0).rstrip(".").lower() not in bibliography
     }
     assert not missing, "\n".join(sorted(missing))
+
+
+def test_default_cache_tracks_cpu_count_and_handles_unavailable_storage(tmp_path, monkeypatch):
+    import jax
+
+    from hartmax._programs import _default_cache
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("HARTMAX_COMPILATION_CACHE", raising=False)
+    for cores in ({2}, {1, 4}, {3, 5}):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _, ids=cores: ids, raising=False)
+        assert _default_cache() == tmp_path / "hartmax" / "jax_compilation" / f"cpus-{len(cores)}"
+    (tmp_path / "hartmax").touch()
+    monkeypatch.setattr(hartmax, "_cache_read_unsafe", lambda: False)
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(jax_enable_compilation_cache=True, jax_compilation_cache_dir=None)
+    before = jax.config.jax_compilation_cache_dir
+    hartmax._enable_default_cache(cfg)
+    assert jax.config.jax_compilation_cache_dir == before

@@ -583,6 +583,7 @@ class ChannelProblem:
     magnetic_damping: str = "implicit"
     slip: tuple = ((False, False), (False, False), (False, False))
     electric_conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition] | None = None
+    x_mesh: jax.sharding.Mesh | None = dataclasses.field(default=None, kw_only=True)
     potential_walls: object = dataclasses.field(default=None, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -843,9 +844,17 @@ class ChannelProblem:
         inverse = sum(1.0 / float(np.min(widths)) ** 2 for widths in self.grid.widths)
         return 1.0 / (2.0 * float(self.viscosity) * inverse)
 
+    def _on_mesh(self, factor):
+        if self.x_mesh is None:
+            return factor
+        return dataclasses.replace(factor, x_mesh=self.x_mesh)
+
     def viscous_factorizations(self, scheme: Tableau = EULER) -> tuple:
         """Factorize the implicit viscous operator for each velocity component.
 
+        For uniform periodic x ducts in float64, set ``x_mesh`` to a one-dimensional
+        JAX mesh named ``x`` before building factors. Each direct solve exchanges
+        slabs for complete x lines, transforms locally and restores the slabs.
         Build these once on the host and pass them to :func:`step` to take
         diffusion implicitly. The shift carries the magnetic damping, so one
         solve removes both stiff terms. :attr:`precision` selects the float32
@@ -867,6 +876,8 @@ class ChannelProblem:
             )
             for weight in scheme.implicit
         )
+        if self.x_mesh is not None:
+            stages = tuple(tuple(self._on_mesh(f) for f in stage) for stage in stages)
         return stages[0] if len(stages) == 1 else stages
 
     def factorization(self) -> FastDiagonalPoisson:
@@ -881,9 +892,15 @@ class ChannelProblem:
         A thin conducting wall changes the potential's operator but not the
         pressure's; the potential then uses :meth:`potential_factorization`.
         """
-        return fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision)
+        return self._on_mesh(
+            fast_diagonal_poisson(self.grid, self.pressure_conditions, precision=self.precision)
+        )
 
     def potential_factorization(self) -> FastDiagonalPoisson:
+        """Use the same axial mesh for potential and pressure."""
+        return self._on_mesh(self._potential_factorization())
+
+    def _potential_factorization(self) -> FastDiagonalPoisson:
         """Factorize the charge operator, with a sheet of potential unknowns on each conducting wall.
 
         :meth:`factorization` when no wall conducts; otherwise
@@ -937,6 +954,7 @@ def face_currents(
     factorization: FastDiagonalPoisson | None = None,
     field_scale: float | jnp.ndarray = 1.0,
     *,
+    refine_wall_current: bool = False,
     magnetic_field: tuple[Field, Field, Field] | None = None,
     boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> tuple[Field, tuple[Field, Field, Field], tuple[Field, Field, Field]]:
@@ -960,7 +978,18 @@ def face_currents(
     ``boundary_current`` is a normal current driven across insulating boundary faces, positive along the axis.
     It closes through a grounded end, or else sums to zero over the boundary. Either argument out of its
     bounds raises, or under a trace returns NaN, the only signal a trace carries.
+
+    Set ``refine_wall_current=True`` for a closed duct with one conducting
+    sheet pair. One extra potential solve corrects the charge residual.
+    Both potentials and currents include the correction.
     """
+    if refine_wall_current and (
+        not problem.conducting_walls
+        or problem.has_solid_walls
+        or problem.open_circuit_axes
+        or boundary_current is not None
+    ):
+        raise ValueError("wall refinement needs a closed duct with one pair of thin conducting walls")
     if magnetic_field is not None:
         magnetic_field = _bounded_field(magnetic_field, problem)
     field, conductivities, emfs, motional = _motional(velocity, problem, field_scale, magnetic_field)
@@ -973,7 +1002,13 @@ def face_currents(
         if injected is None
         else tuple(m.replace_data(m.data + b.data) for m, b in zip(motional, injected, strict=True))
     )
-    potential, walls = _solve_potential(divergence(rhs), problem, factorization)
+    source = divergence(rhs)
+    if refine_wall_current:
+        wall_solver = bound(problem, _potential_factorization)
+        scaled = source.replace_data(host_scalar(problem, _resistivity) * source.data)
+        (potential, walls), (delta, sheet_delta) = wall_solver._refined_sheets(scaled)
+    else:
+        potential, walls = _solve_potential(source, problem, factorization)
     currents = [
         _closed_current(
             potential,
@@ -986,6 +1021,12 @@ def face_currents(
         )
         for axis in range(3)
     ]
+    if refine_wall_current:
+        for axis, (current, emf) in enumerate(zip(currents, emfs, strict=True)):
+            zero = emf.replace_data(jnp.zeros_like(emf.data))
+            dj = _closed_current(delta, sheet_delta[axis], conductivities[axis], zero, axis, problem)
+            currents[axis] = current.replace_data(current.data + dj.data)
+        potential = potential.replace_data(potential.data + delta.data)
     for axis in problem.open_circuit_axes:
         current, condition = currents[axis], problem.scalar_conditions[axis]
         ones = current.replace_data(jnp.ones_like(current.data))
@@ -1277,14 +1318,14 @@ def enforce_face_constraints(
     constrained = []
     for component, field in enumerate(velocity):
         data = field.data
-        selection = (slice(None),) * component
+        selection = (slice(None),) * component  # Keep face indices nonnegative across mixed x64 traces.
         if problem.conditions[component].is_periodic:
-            data = data.at[selection + (-1,)].set(data[selection + (0,)])
+            data = data.at[selection + (data.shape[component] - 1,)].set(data[selection + (0,)])
         elif problem.conditions[component].is_mixed:
             data = data.at[selection + (0,)].set(0.0)
         else:
             data = data.at[selection + (0,)].set(0.0)
-            data = data.at[selection + (-1,)].set(0.0)
+            data = data.at[selection + (data.shape[component] - 1,)].set(0.0)
         constrained.append(field.replace_data(data))
     return tuple(constrained)
 
@@ -1437,18 +1478,41 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
     widths = grid.volume_factors()
 
     def solve(rhs, rtol=None, x0=None):
-        # No tangent on the warm start: implicit derivatives ignore it, and alone it breaks custom_linear_solve (#365).
-        # Redundant once the SOLVAX floor includes uwplasma/SOLVAX#253.
-        x0 = jax.lax.stop_gradient(x0)
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
+            # The duplicate x face belongs at the field boundary only. Inside
+            # PCG it would force a redistribution on every operator action.
+            packed = (
+                viscous is not None
+                and viscous[0].x_mesh is not None
+                and scalar[0].is_periodic
+                and all(not c.is_periodic for c in scalar[1:])
+            )
+            if packed:
+                from . import ops
+
+                inv_dx = ops.host_array(grid, ops._inverse_distances, 0, scalar[0], dtype=rhs.dtype)[:-1]
+                area = ops._product(grid, ops._area_factors, (0,), rhs.dtype)
+                ivol = ops._product(grid, ops._inverse_volume_factors, (), rhs.dtype)
+
+                def packed_gradient(q):
+                    return ((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:])
+
+                def packed_div(fields):
+                    flux = area * fields[0]
+                    total = (jnp.roll(flux, -1, axis=0) - flux) * ivol
+                    for axis in (1, 2):
+                        face = Field(fields[axis], velocity_offset(axis), grid)
+                        total = total + ops.axis_divergence(face, axis).data
+                    return total
+
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
-                gradient=gradient,
-                divergence=lambda fields: divergence(constrained(fields)).data,
-                helmholtz=inverse,
+                gradient=packed_gradient if packed else gradient,
+                divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
+                helmholtz=(viscous[0]._direct, *inverse[1:]) if packed else inverse,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
@@ -1467,12 +1531,13 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
             precond=lambda r: preconditioner.solve(r / volumes),
             rtol=tolerance,
             max_steps=200,
+            nan_on_failure=True,
         )
         ok = found.converged & jnp.isfinite(found.residual_norm)
         info = solvax.SpdSolveInfo(
             ok, found.iterations, found.relative_residual_norm, found.status, jnp.zeros((), rhs.dtype)
         )
-        return found.x * jnp.where(ok, 1.0, jnp.nan), info
+        return found.x, info
 
     return inverse, gradient, constrained, jax.jit(solve, static_argnames="rtol")
 
@@ -2160,7 +2225,8 @@ def advance(
         if dt is not None:
             problem._check_explicit_damping(step_size, scale)
         _check_shifted_damping(problem, scheme, step_size, scale)
-    kept = force is None
+    # The hash excludes traced wall factors. Never capture them in the trajectory cache.
+    kept = force is None and problem.potential_walls is None
     try:
         hash(problem)
     except TypeError:
