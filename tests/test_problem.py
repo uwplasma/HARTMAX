@@ -587,13 +587,14 @@ def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
         jax.jit(lambda ha: hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
     with pytest.raises(ValueError, match="nonzero primal"):
         jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(b, 0.0 * b, 0.0))).flow_rate)(0.0)
-    # A traced component off the field's axis would turn it; the derivative was the projection (review 2026-12-09).
+    # A traced component off the field's axis would turn it, and so would a tilted field scaled by one amplitude.
     for field in (
         lambda b: Uniform(0.0, 20.0, b),
         lambda b: Uniform(0.0, b, 5.0),
         lambda b: Uniform(b, b, 0.0),
+        lambda b: Uniform(0.0, 0.6 * b, 0.8 * b),
     ):
-        with pytest.raises(ValueError, match="would turn it"):
+        with pytest.raises(ValueError, match=r"would turn it.*Uniform\(strength=b, direction=\.\.\.\)"):
             jax.grad(lambda b, field=field: hartmax.solve(base.replace(B=field(b))).flow_rate)(1.0)
     with pytest.raises(ValueError, match="direction of a uniform field is static"):
         jax.grad(lambda d: Uniform(strength=1.0, direction=(0.0, d, 0.0)).strength)(1.0)
@@ -1079,7 +1080,7 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
     assert float(gradient.B.strength) == pytest.approx(float(drops[0] - drops[1]) / 2e-3, rel=1e-8)
     with pytest.raises(NotImplementedError, match="flow rate"):
         jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe.replace(advection="central"))
-    # A run in time returns its drive as a number, which the NaN must reach too (it raised AttributeError).
+    # A run in time returns its drive as a number, which the NaN must reach too.
     timed = Solver(dt=0.01, steps=2)
     rate = jax.grad(
         lambda c: hartmax.solve(duct(5, 12, cells_in_layer=3, wall_conductance=c), timed).flow_rate

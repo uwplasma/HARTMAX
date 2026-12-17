@@ -88,7 +88,8 @@ class Uniform:
     one through the amplitude; turning the field changes ``direction``, which is static. Traced
     components are taken only when the field lies along one axis and only that component is traced
     (``Uniform(0.0, b, 0.0)``); any other traced component is refused, since its derivative would turn
-    the field, which the fixed direction cannot follow. Differentiate ``Uniform(strength=, direction=)``.
+    the field, which the fixed direction cannot follow. That refuses a tilted field scaled by one traced
+    amplitude too, ``Uniform(0, b cos t, b sin t)``. Differentiate ``Uniform(strength=b, direction=...)``.
     """
 
     strength: float
@@ -111,8 +112,9 @@ class Uniform:
             if traced and (len(traced) > 1 or abs(direction[traced[0]]) != 1.0):
                 raise ValueError(
                     f"traced components {[('bx', 'by', 'bz')[i] for i in traced]} of a field along "
-                    f"{direction} would turn it, and the direction is static; trace the amplitude of "
-                    "Uniform(strength=, direction=) instead"
+                    f"{direction} would turn it, and the direction is static. Trace the amplitude instead with "
+                    "Uniform(strength=b, direction=...), which also covers a tilted field scaled by b, such as "
+                    "Uniform(0, b cos t, b sin t)"
                 )
             strength = sum(v * d for v, d in zip(value, direction)) if traced else norm
         if is_traced(direction):
