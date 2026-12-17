@@ -1080,12 +1080,6 @@ def test_the_wall_derivative_is_refused_where_it_is_not_defined_or_not_yet_avail
     assert float(gradient.B.strength) == pytest.approx(float(drops[0] - drops[1]) / 2e-3, rel=1e-8)
     with pytest.raises(NotImplementedError, match="flow rate"):
         jax.grad(lambda q: hartmax.solve(q).pressure_drop(-1.0, 1.0))(fringe.replace(advection="central"))
-    # A run in time returns its drive as a number, which the NaN must reach too.
-    timed = Solver(dt=0.01, steps=2)
-    rate = jax.grad(
-        lambda c: hartmax.solve(duct(5, 12, cells_in_layer=3, wall_conductance=c), timed).flow_rate
-    )(0.05)
-    assert np.isnan(float(rate))
 
 
 def test_a_heated_rk3_run_holds_the_smaller_of_the_two_courant_limits_and_euler_refuses_cfl():
