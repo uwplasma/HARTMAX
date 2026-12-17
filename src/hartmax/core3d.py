@@ -202,7 +202,7 @@ class Tableau(NamedTuple):
     """An IMEX Runge-Kutta scheme in the low-storage form of Spalart, Moser and Rogers (1991).
 
     :data:`RK3` takes their weights: ``implicit`` is the new level's ``(37/160, 5/24, 1/6)`` and the old level
-    keeps the rest of ``explicit + carried``, ``(29/96, -3/40, 1/6)``. Its implicit part tends to ``-87/185`` per
+    keeps the rest of ``explicit + carried``, ``(29/96, -3/40, 1/6)``. Its implicit part tends to ``87/185`` per
     step on a stiff mode, where the even Crank-Nicolson split ``(4/15, 1/15, 1/6)`` tends to ``-1``.
 
     A stage advances ``u`` by ``dt (explicit R(u_old) + carried R(u_prev) + (explicit + carried -

@@ -59,17 +59,17 @@ damping and the viscous term take their uneven implicit split, $(29/96, -3/40, 1
 $(37/160, 5/24, 1/6)$ on the new. The numbers are read from the `RKSMR` scheme of the Dedalus code, which cites the
 paper's appendix; the paper itself was not consulted. Exact rational arithmetic confirms that each stage's pair sums
 to $\gamma_k+\zeta_k$, that the scheme meets every second-order condition of an IMEX Runge-Kutta pair, and that
-the pair with old and new swapped does not damp a stiff mode (its stiff limit is $-185/87$). The scheme is not
+the pair with old and new swapped does not damp a stiff mode (its stiff limit is $185/87$). The scheme is not
 third order in the implicit part. The even Crank-Nicolson split of Rai and Moin (1991) and Verzicco and Orlandi
 (1996), $(4/15, 1/15, 1/6)$ on each level, is also second order, but its implicit part tends to $-1$ per step on a
-stiff mode, against $-87/185$ for this pair. Transport and the rest of the Lorentz force are explicit, so each stage solves
+stiff mode, against $87/185$ for this pair. Transport and the rest of the Lorentz force are explicit, so each stage solves
 $H_k\mathbf u+c_k\,\Delta t\,G p/\rho=\mathbf b_k$, $D\mathbf u=0$ exactly. A gradient force at balance leaves the
 fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-stage tableau.
 
 **Stability.** For a shear mode carried by a uniform stream at $kh=\pi/2$ the RK3 amplification per step is
 $|g|^2=1-C^4/12+C^6/36$, below one up to $C=\sqrt3$. Forward Euler with the same central flux has $|g|^2=1+C^2$ and
 grows at every $C$. Limited transport stays bounded under both. A diffusive mode far under-resolved in time, at
-$\Delta t\,\nu/\Delta x^2=1000$ on the grid scale, falls by 0.469 a step, the stiff limit $87/185$. The even split
+$\Delta t\,\nu/\Delta x^2=1000$ on the grid scale, retains 0.469 of its amplitude per step, approaching $87/185$. The even split
 would leave it at 0.988 a step, ringing, and at 0.88 for $\Delta t\,\nu/\Delta x^2=100$, where this pair gives 0.46.
 
 **Accuracy.** Against the same scheme at 64 steps:
