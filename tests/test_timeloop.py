@@ -532,6 +532,19 @@ def test_the_heat_ledger_closes_at_its_rounding_floor(case):
     assert float(record.external_power) == pytest.approx(28.0 if case in ("heated", "flowing") else 0.0)
 
 
+def test_mean_cooling_by_wall_fluxes():
+    from hartmax.thermal import build_thermal_step, initial_thermal_state, thermal_boundary
+
+    flow = _uniform_duct(6, hartmann=0.0)
+    walls = thermal_boundary("heat_flux", -2.0, 5.0, conductivity=0.5)
+    insulated = thermal_boundary("heat_flux", conductivity=0.5)
+    thermal = _heated(flow, (PERIODIC_AXIS, walls, insulated))
+    step = build_thermal_step(thermal, dtype=jnp.float64)
+    end, _ = step(initial_thermal_state(thermal, 1.0), _cells(thermal, 1.0))
+    rate = (4 * 1.0 - 2 * (5.0 - 2.0)) / (4 * 2.0)  # volume 4, wall area 2
+    assert float(jnp.mean(end.temperature.data - 1.0)) == pytest.approx(flow.dt * rate, abs=1e-12)
+
+
 def test_the_thermal_step_keeps_its_structure_and_compute_dtype():
     """Six array leaves in, the pressure's among them, the same out, whole-output jit; a foreign dtype is refused,
     true float32 runs."""

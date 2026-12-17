@@ -93,19 +93,6 @@ def test_pressure_drop_and_power_follow_the_drive():
         pressure_drop(drive, 0.0)
 
 
-def _uniform_duct(hartmann: float, cells: int) -> ChannelProblem:
-    """A square insulating duct on the ``[-1, 1]^2`` grid."""
-    faces = uniform_faces(cells, -1.0, 1.0)
-    return ChannelProblem(
-        grid=Grid(uniform_faces(1, 0.0, 1.0), faces, faces),
-        conditions=(BoundaryCondition(PERIODIC), BoundaryCondition(NEUMANN), BoundaryCondition(NEUMANN)),
-        conductivity=1.0,
-        magnetic_field=(0.0, hartmann, 0.0),
-        forcing=(1.0, 0.0, 0.0),
-        dt=1.0,
-    )
-
-
 def test_channel_drive_round_trips_to_its_target_flow_rate():
     problem = duct_problem(hartmann=5.0, cells=16)
     target = 0.02
