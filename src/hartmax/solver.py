@@ -640,10 +640,24 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
 
 
-@functools.partial(jax.jit, static_argnums=1)
 def _synchronous(velocity, kernel, scale):
-    """The potential and face currents of ``velocity``: one compiled solve per kernel, not one dispatch per op."""
+    """The potential and face currents of ``velocity``, compiled once per kernel where the kernel can key a program.
+
+    As in :func:`hartmax.core3d.advance`, a kernel with wall factors, which its hash leaves out, or one that does not
+    hash is solved in the caller's trace instead.
+    """
+    try:
+        kept = kernel.potential_walls is None and hash(kernel) is not None
+    except TypeError:
+        kept = False
+    return (_compiled_currents if kept else _currents)(velocity, kernel, scale)
+
+
+def _currents(velocity, kernel, scale):
     return face_currents(velocity, kernel, None, scale)[:2]
+
+
+_compiled_currents = jax.jit(_currents, static_argnums=1)
 
 
 def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
