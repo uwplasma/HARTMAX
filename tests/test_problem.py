@@ -380,8 +380,7 @@ def test_the_unsteady_duct_is_the_kernel_projection_run_bit_for_bit(tmp_path):
 def test_a_run_in_time_returns_the_potential_and_currents_of_the_velocity_it_returns(tmp_path):
     """The step's own potential is its last stage's start, a step behind; the Solution's closes the charge balance.
 
-    The lag is first order in dt: 8.9 % of the potential from rest at dt 2e-3 after 10 Euler steps (review of
-    2026-12-09, A02).
+    The lag is first order in dt: 8.9 % of the potential from rest at dt 2e-3 after 10 Euler steps.
     """
     problem = duct(5, 12, cells_in_layer=3)
     for method in ("euler", "rk3"):
@@ -394,6 +393,11 @@ def test_a_run_in_time_returns_the_potential_and_currents_of_the_velocity_it_ret
         assert not _near(stage, potential, 1e-3)
         source = float(jnp.max(jnp.abs(divergence(_motional(run.velocity, kernel)[3]).data)))
         assert float(jnp.max(jnp.abs(divergence(run.currents).data))) < 1e-10 * source
+    # A thin conducting wall solves for the potential with its own factorization.
+    walled = duct(5, 12, cells_in_layer=3, wall_conductance=0.05)
+    run = hartmax.solve(walled, Solver(dt=0.01, steps=4))
+    potential, currents, _ = face_currents(run.velocity, channel_kernel(walled, 0.01)[0])
+    assert _near(run.potential, potential, 1e-12) and _near(run.currents, currents, 1e-12)
     # A written run writes the same fields, and its record still restarts it bit for bit.
     out = hartmax.solve(problem, Solver(dt=0.01, steps=4), output=hartmax.Output(str(tmp_path), every=2))
     resumed = hartmax.solve(problem, Solver(dt=0.01, steps=2), start=tmp_path / "run_000002.npz")

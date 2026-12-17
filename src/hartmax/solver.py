@@ -611,8 +611,8 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     drive = None if problem.flow_rate is None else zero + known
 
     def fields(state):
-        # The step's potential is its last stage's start, first order in dt behind the velocity (review of
-        # 2026-12-09, A02); a run returns and writes the potential and currents of the velocity it returns.
+        # The step's potential is its last stage's start, first order in dt behind the velocity, so a run
+        # returns and writes the potential and currents of the velocity it returns.
         potential, currents = _synchronous(state.velocity, kernel, scale)
         flow = state._replace(
             potential=potential,
