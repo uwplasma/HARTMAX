@@ -68,8 +68,10 @@ fluid at rest at every stage (peak speed under $10^{-13}$). `Euler` is the one-s
 **Stability.** For a shear mode carried by a uniform stream at $kh=\pi/2$ the RK3 amplification per step is
 $|g|^2=1-C^4/12+C^6/36$, below one up to $C=\sqrt3$. Forward Euler with the same central flux has $|g|^2=1+C^2$ and
 grows at every $C$. A mechanical run with Euler and central transport (`Solver("euler")` with
-`advection="central"`) is therefore unstable at every time step, and `hartmax.solve` does not refuse it. A heated run
-refuses that pair. Use RK3 or a limited scheme. Limited transport stays bounded under both.
+`advection="central"`) is therefore unstable at every time step. `hartmax.solve` refuses Euler with any transport when
+`cfl` is set, since Euler has no stable step to hold, and runs it otherwise. A heated run under Euler refuses central
+heat transport, `Thermal(advection="central")`, for the same reason. Use RK3 or a limited scheme. Limited transport
+stays bounded under both.
 
 **Accuracy.** Against the same scheme at 64 steps:
 
@@ -129,9 +131,9 @@ core, or in a convection roll whose axis lies along the field, since the roll's 
 drives no current. There the step reads
 $(1+\Delta t\,\lambda)(\mathbf u^{n+1}-\mathbf u^n)=\Delta t\,\mathbf F(\mathbf u^n)$, so the motion evolves
 $1+\Delta t\,\lambda$ times too slowly in the one-stage Euler step. The RK3 stages use the implicit weights
-$(4/15, 1/15, 1/6)$, and the factor is not derived for them. The slowdowns measured below stay under the Euler
-factor (17 % at $\Delta t\,\lambda=0.27$, against 21 %). The shift does not affect a steady state, but it does affect
-a transient.
+$(4/15, 1/15, 1/6)$, and the factor is not derived for them. The slowdowns measured below are Euler runs, the
+default of `build_thermal_step`, and stay under the Euler factor (17 % at $\Delta t\,\lambda=0.27$, against 21 %).
+The shift does not affect a steady state, but it does affect a transient.
 
 - Against the Chebyshev growth rate of `validation.thermal.convection_growth_rate`, a roll along the field at
   $Pr=0.02$, $Ra=2\times10^4$ grows 5, 9 and 17 % too slowly at $\Delta t\,\lambda=0.066$, 0.13 and 0.27, and 34, 50
