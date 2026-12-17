@@ -38,6 +38,9 @@ python -c "import jax; print(jax.devices())"
 
 A run uses JAX's default device. That is one GPU when a CUDA `jaxlib` is
 installed, and otherwise the CPU with XLA's own threads. One run stays on one device.
+The exception is a uniform periodic duct in float64, whose axial cells
+`hartmax.core3d.ChannelProblem(x_mesh=...)` spreads over a one-axis mesh. It is
+checked for correctness, and its scaling is not measured yet.
 `hartmax.ensemble` spreads independent members over every local device.
 
 | Setting | Default | Change it when |
