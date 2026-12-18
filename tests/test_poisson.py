@@ -797,11 +797,13 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
     assert build(2.0).corner_fix is not None
 
 
-def test_packed_slab_component_shifts():
+def test_packed_slab_component_shifts(monkeypatch):
     from dataclasses import replace
 
+    import solvax
+
     from hartmax import core3d as c
-    from hartmax.poisson import _slab_velocity
+    from hartmax.poisson import _slab_solve, _slab_velocity
 
     mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
     p = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1)
@@ -810,6 +812,33 @@ def test_packed_slab_component_shifts():
     factors = p.viscous_factorizations(c.RK3)[0]
     rng = np.random.default_rng(42)
     faces = tuple(v.replace_data(jnp.asarray(rng.normal(size=v.data.shape))) for v in c.zero_velocity(p))
+
+    data = tuple(v.data[f.slices] for v, f in zip(faces, factors, strict=True))
+    with pytest.raises(ValueError, match="only Helmholtz"):
+        _slab_solve((*factors[:2], p.factorization()), data)
+    with pytest.raises(ValueError, match="axial length"):
+        _slab_solve(factors, (*data[:2], data[2][:-1]))
+
+    # Trace the pressure solve itself so falling back to three separate solves fails.
+    columns = []
+    exchange = solvax.map_slab_lines
+
+    def record(transform, slab, mesh):
+        columns.append(slab.shape[1])
+        return exchange(transform, slab, mesh)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solvax, "map_slab_lines", record)
+        stage = c._stage(
+            grid,
+            p.conditions,
+            p.pressure_conditions,
+            tuple(f.shift for f in factors),
+            factors[0].coefficient,
+            factors,
+        )
+        stage[-1].lower(jnp.zeros(grid.shape))
+    assert set(columns) == {sum(np.prod(v.shape[1:]) for v in data)}
 
     def solve(shifts, packed):
         fs = tuple(replace(f, shift=s) for f, s in zip(factors, shifts, strict=True))

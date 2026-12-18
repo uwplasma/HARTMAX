@@ -1867,13 +1867,17 @@ def _slab_solve(factors, fields):
     from jax.sharding import PartitionSpec as P
     from solvax import map_slab_lines
 
+    if len(factors) > 1 and not all(isinstance(t, FastDiagonalHelmholtz) for t in factors):
+        raise ValueError("only Helmholtz factors can share a slab exchange")
     f, nx = factors[0], fields[0].shape[0]
     mesh = f.x_mesh
     if mesh.axis_names != ("x",):
         raise ValueError("expected a one-dimensional mesh named x")
     dx = f.grid.widths[0][0]
     for factor, data in zip(factors, fields, strict=True):
-        if nx % mesh.size or not factor.conditions[0].is_periodic or factor.x_mesh != mesh:
+        if factor.x_mesh != mesh or data.shape[0] != nx:
+            raise ValueError("packed fields must share the x mesh and axial length")
+        if nx % mesh.size or not factor.conditions[0].is_periodic:
             raise ValueError("need uniform periodic x split evenly")
         if factor.precision != "state":
             raise ValueError("slab solves require state precision")
