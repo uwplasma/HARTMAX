@@ -561,13 +561,15 @@ def _material_run(problem, solver, start, output, record, scheme):
     fields["velocity"] = tuple(v.replace_data(speed * v.data) for v in result.velocity)
     fields["potential"] = result.potential.replace_data(speed * result.potential.data / b)
     fields["pressure"] = result.pressure.replace_data(jnp.where(valid, result.pressure.data, jnp.nan))
+    # J = sigma (-grad phi + u x B) is b times the unit-material run's, its field scaled by b.
+    fields["currents"] = tuple(j.replace_data(jnp.where(valid, b, jnp.nan) * j.data) for j in result.currents)
     history = dict(result.history, kinetic_energy=result.history["kinetic_energy"] * speed / nu)
     history["divergence"] *= speed
     history["dt"] /= nu
     flow = result.flow_rate * speed
     for key in ("kinetic_energy", "divergence", "dt"):
         history["finite"] &= jnp.isfinite(history[key]) & valid
-    outputs = (*fields["velocity"], fields["potential"], fields["pressure"])
+    outputs = (*fields["velocity"], fields["potential"], fields["pressure"], *fields["currents"])
     final = jnp.isfinite(flow) & jnp.all(jnp.stack([jnp.all(jnp.isfinite(v.data)) for v in outputs]))
     history["finite"] = history["finite"].at[-1].set(history["finite"][-1] & final)
     return result._replace(fields=fields, flow_rate=flow, history=history)

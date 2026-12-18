@@ -1601,6 +1601,7 @@ def test_transient_material_response():
                 r.history["kinetic_energy"][-1],
                 jnp.sum(r.pressure.data**2),
                 jnp.sum(r.potential.data**2),
+                sum(jnp.sum(j.data**2) for j in r.currents),
             )
         )
 
