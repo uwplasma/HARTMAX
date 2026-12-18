@@ -48,6 +48,7 @@ from .core3d import (
     ChannelProblem,
     _flux,
     advance,
+    face_currents,
     plane_averages,
     turbulence_statistics,
     zero_velocity,
@@ -561,13 +562,15 @@ def _material_run(problem, solver, start, output, record, scheme):
     fields["velocity"] = tuple(v.replace_data(speed * v.data) for v in result.velocity)
     fields["potential"] = result.potential.replace_data(speed * result.potential.data / b)
     fields["pressure"] = result.pressure.replace_data(jnp.where(valid, result.pressure.data, jnp.nan))
+    # J = sigma (-grad phi + u x B) is b times the unit-material run's, its field scaled by b.
+    fields["currents"] = tuple(j.replace_data(jnp.where(valid, b, jnp.nan) * j.data) for j in result.currents)
     history = dict(result.history, kinetic_energy=result.history["kinetic_energy"] * speed / nu)
     history["divergence"] *= speed
     history["dt"] /= nu
     flow = result.flow_rate * speed
     for key in ("kinetic_energy", "divergence", "dt"):
         history["finite"] &= jnp.isfinite(history[key]) & valid
-    outputs = (*fields["velocity"], fields["potential"], fields["pressure"])
+    outputs = (*fields["velocity"], fields["potential"], fields["pressure"], *fields["currents"])
     final = jnp.isfinite(flow) & jnp.all(jnp.stack([jnp.all(jnp.isfinite(v.data)) for v in outputs]))
     history["finite"] = history["finite"].at[-1].set(history["finite"][-1] & final)
     return result._replace(fields=fields, flow_rate=flow, history=history)
@@ -628,12 +631,23 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
     sums = sums if solver.statistics else None
     known = jnp.nan if solution.pressure_gradient is None else solution.pressure_gradient
     drive = None if problem.flow_rate is None else zero + known
+
+    def fields(state):
+        # The step's potential is its last stage's start, first order in dt behind the velocity, so a run
+        # returns and writes the potential and currents of the velocity it returns.
+        potential, currents = _synchronous(state.velocity, kernel, scale)
+        flow = state._replace(
+            potential=potential,
+            time=None,
+            drive=None,
+            statistics=state.statistics and turbulence_statistics(state.statistics),
+        )
+        return flow._asdict() | {"currents": currents}
+
     run = _Run(
         _Flow(velocity, solution.fields.get("pressure") or cell, cell, zero, sums, drive),
         step,
-        lambda s: s._replace(
-            time=None, drive=None, statistics=s.statistics and turbulence_statistics(s.statistics)
-        )._asdict(),
+        fields,
         kernel.grid,
         _header(problem, "euler" if scheme is EULER else "rk3"),
         {"cfl": solver.cfl},
@@ -646,6 +660,26 @@ def _transient(problem: Problem, solver: Solver, start, output, record, scheme=E
 
 
 _viscous = functools.lru_cache(maxsize=8)(lambda kernel, scheme: kernel.viscous_factorizations(scheme))
+
+
+def _synchronous(velocity, kernel, scale):
+    """The potential and face currents of ``velocity``, compiled once per kernel where the kernel can key a program.
+
+    As in :func:`hartmax.core3d.advance`, a kernel with wall factors, which its hash leaves out, or one that does not
+    hash is solved in the caller's trace instead.
+    """
+    try:
+        kept = kernel.potential_walls is None and hash(kernel) is not None
+    except TypeError:
+        kept = False
+    return (_compiled_currents if kept else _currents)(velocity, kernel, scale)
+
+
+def _currents(velocity, kernel, scale):
+    return face_currents(velocity, kernel, None, scale)[:2]
+
+
+_compiled_currents = jax.jit(_currents, static_argnums=1)
 
 
 def _timed_kernel(problem: Problem, solver: Solver, dt: float | None = None):
