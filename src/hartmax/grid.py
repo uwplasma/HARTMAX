@@ -545,7 +545,7 @@ def pad(
     if axis not in (0, 1, 2):
         raise ValueError(f"axis index {axis} is out of range")
     if condition.is_periodic:
-        return jnp.concatenate((_slice(data, axis, -1), data, _slice(data, axis, 0)), axis=axis)
+        return _periodic_ends(_slice(data, axis, -1), data, _slice(data, axis, 0), axis)
     first, last = _slice(data, axis, 0), _slice(data, axis, -1)
     kinds = condition.kinds
     lower_value, upper_value = (_end(value, axis) for value in (condition.lower, condition.upper))
@@ -574,3 +574,12 @@ def _slice(data: jnp.ndarray, axis: int, index: int) -> jnp.ndarray:
     """Return one entry along ``axis``, keeping the axis so concatenation works."""
     start = index % data.shape[axis]
     return jax.lax.slice_in_dim(data, start, start + 1, axis=axis)
+
+
+def _periodic_ends(low, data, high, axis):
+    """Place single axial end planes without repartitioning the interior for concatenation."""
+    if axis != 0 or low.shape[axis] != 1:
+        return jnp.concatenate((low, data, high), axis=axis)
+    index = jnp.arange(data.shape[0] + 2)[:, None, None]
+    center = jnp.pad(data, ((1, 1), (0, 0), (0, 0)))
+    return jnp.where(index == 0, low, jnp.where(index == data.shape[0] + 1, high, center))

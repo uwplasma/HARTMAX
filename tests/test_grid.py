@@ -276,3 +276,19 @@ def test_a_polar_grid_checks_what_its_coordinates_mean():
     )
     assert cartesian != polar
     assert hash(cartesian) != hash(polar)
+
+
+def test_periodic_axial_halos_transpose_to_distinct_end_cells():
+    from hartmax.grid import PERIODIC, BoundaryCondition, pad
+
+    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("x"))
+    a = jax.device_put(jnp.arange(mesh.size * 24.0).reshape(-1, 2, 3), sharding)
+    halo = jax.jit(lambda x: pad(x, 0, BoundaryCondition(PERIODIC)))
+    out, pullback = jax.vjp(halo, a)
+    np.testing.assert_array_equal(out, np.pad(np.asarray(a), ((1, 1), (0, 0), (0, 0)), mode="wrap"))
+    weights = np.arange(out.size, dtype=float).reshape(out.shape)
+    expected = weights[1:-1].copy()
+    expected[0] += weights[-1]
+    expected[-1] += weights[0]
+    np.testing.assert_array_equal(pullback(jnp.asarray(weights))[0], expected)
