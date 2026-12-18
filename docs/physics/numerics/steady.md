@@ -27,11 +27,18 @@ thermal effects, so it is not a blanket pumping budget.
 In the Stokes limit the steady problem is linear and its operator is symmetric in the face-volume inner product, so
 `hartmax.steady` solves it by CG, preconditioned by one projection step ([Solvers](solvers.md)). The residual projects
 twice, so the certificate reads the same field that CG converged
-({ref}`Defect correction <numerics-defect-correction>`). The default tolerance is $10^{-9}$.
+({ref}`Defect correction <numerics-defect-correction>`). The default tolerance is $10^{-9}$, and a root is
+accepted when its residual is at most ten times the tolerance times the residual at rest, at any size of the drive.
+A warm start's own residual replaces the one at rest where it is larger, since the solvers stop relative to their
+start.
 
 With inertia the steady state of an open duct is the fixed point of one time step, found by marching or by Newton's
 method ({ref}`March or Newton <open-ducts-march-newton>`). Either way, `solvax.root_solve` rebuilds the root and
-differentiates it.
+differentiates it. A solve that ends `stagnated` or `unsteady` has no root. `solve_open_duct` returns its last state
+with that status and NaN derivatives. `hartmax.solve` of a `Problem` raises `NumericalFailure` on it, and so does a
+heated run that starts from it. Under `jax.jit` the status has no value on the host. The steady `solve` then
+returns NaN fields, and a heated run starts from the finite last state with NaN derivatives. `hartmax.solve` of a
+kernel `ChannelProblem` returns what `solve_open_duct` returns.
 
 A converged steady state differentiates by the implicit function theorem, not through the iterations. The reverse
 pass costs one more transposed solve, whatever the number of primal iterations ([Derivatives](derivatives.md)).

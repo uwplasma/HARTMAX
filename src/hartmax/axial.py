@@ -271,7 +271,8 @@ def _solve(
     ``"newton"`` or ``"auto"``, which is :func:`method_for`; ``iterations`` counts the steps of the
     march and the Krylov iterations of Newton, and ``status`` is one of
     :data:`CONVERGED`, :data:`STAGNATED` and :data:`UNSTEADY`; only ``CONVERGED`` is a steady
-    state, and its derivatives are the only ones to trust.
+    state. The other two return the last state, finite, as a diagnostic, and every derivative of it is
+    NaN: the implicit derivative of a root does not hold where there is none.
 
     Central transport needs the axial cells to keep the cell Reynolds number
     ``U dx / nu`` small: with :func:`fringe_duct`'s default buffer growth the
@@ -441,7 +442,7 @@ def _steady_root(
 
         w = inside(jax.lax.stop_gradient(flat) - flat_lift)
         w, _, work, norm = jax.lax.while_loop(going, update, (w, 0, 0, jnp.linalg.norm(function(w))))
-        root, converged = flat_lift + inside(w), norm <= 10.0 * tolerance * reference
+        root, converged = flat_lift + inside(w), norm <= tolerance * reference  # the march's test
 
     status = jax.lax.cond(
         converged, lambda _: jnp.asarray(CONVERGED), lambda x: _watch(chunk, residual, x), root
@@ -453,7 +454,20 @@ def _steady_root(
         lambda function, x: x,
         tangent_solve=_tangent_solve,
     )
-    return unravel(root), work, status
+    factor = jnp.where(status == CONVERGED, 1.0, jnp.nan).astype(root.dtype)  # no derivative of a non-root
+    return unravel(_trusted(root, factor)), work, status
+
+
+@jax.custom_jvp
+def _trusted(x, factor):
+    """``x`` itself, its tangent times ``factor``: NaN derivatives for a state that is not a root, finite values."""
+    return x
+
+
+@_trusted.defjvp
+def _trusted_jvp(primals, tangents):
+    x, factor = primals
+    return x, tangents[0] * factor
 
 
 def _watch(chunk, residual, x):

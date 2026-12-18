@@ -101,6 +101,9 @@ Three things to know about a `Solver`:
 - `tol` is relative to the drive and `Solution.residual` is the absolute norm, so compare the residual with
   `tol` times the drive. A duct's steady residual is measured in the face volumes (its discrete L2 norm, scaled to
   the plain norm on a uniform mesh), so cells thinner than the rest do not dominate it. A steady solve that misses `tol` raises.
+  The certificates are relative at every drive size. A periodic duct accepts a residual of 10 `tol` of the drive's
+  (its solvers stop at `tol`, and the certificate reads the residual after a second projection), an open duct `tol`
+  of its inlet's, and a pipe 1e5 `tol` of the largest drive, cell by cell.
 - `solve` applies `Solver.dtype`, which defaults to `"float64"`. For a float32 run pass
   `Solver(dtype="float32")`; `hartmax.configure(dtype="float32")` alone does not give one.
 - To refine `duct`, raise `cells`. Left at `None`, `cells_in_layer` is `max(6, cells // 8)`, so above 55 cells each
