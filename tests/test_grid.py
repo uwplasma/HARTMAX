@@ -284,8 +284,14 @@ def test_periodic_axial_halos_transpose_to_distinct_end_cells():
     mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
     sharding = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("x"))
     a = jax.device_put(jnp.arange(mesh.size * 24.0).reshape(-1, 2, 3), sharding)
-    halo = jax.jit(lambda x: pad(x, 0, BoundaryCondition(PERIODIC)))
-    out, pullback = jax.vjp(halo, a)
+
+    def halo(x):
+        return pad(x, 0, BoundaryCondition(PERIODIC))
+
+    # Compilers can elide the standalone exchange. Check the operation before fusion.
+    ops = {eq.primitive.name for eq in jax.make_jaxpr(halo)(a).jaxpr.eqns}
+    assert ("concatenate" in ops) == (mesh.size == 1)
+    out, pullback = jax.vjp(jax.jit(halo), a)
     np.testing.assert_array_equal(out, np.pad(np.asarray(a), ((1, 1), (0, 0), (0, 0)), mode="wrap"))
     weights = np.arange(out.size, dtype=float).reshape(out.shape)
     expected = weights[1:-1].copy()

@@ -578,7 +578,7 @@ def _slice(data: jnp.ndarray, axis: int, index: int) -> jnp.ndarray:
 
 def _periodic_ends(low, data, high, axis):
     """Place single axial end planes without repartitioning the interior for concatenation."""
-    if axis != 0 or low.shape[axis] != 1:
+    if axis != 0 or low.shape[axis] != 1 or jax.device_count() == 1:
         return jnp.concatenate((low, data, high), axis=axis)
     index = jnp.arange(data.shape[0] + 2)[:, None, None]
     center = jnp.pad(data, ((1, 1), (0, 0), (0, 0)))
