@@ -86,6 +86,41 @@ def test_velocity_positions_and_conditions_follow_the_layout():
     assert velocity_condition(conditions, 1).kind == "dirichlet"
 
 
+@pytest.mark.parametrize("kind", ["periodic", "inlet", "wall"])
+def test_padded_face_constraint_tangent(kind):
+    from types import SimpleNamespace
+
+    from hartmax.grid import DIRICHLET
+
+    mesh = jax.sharding.Mesh(np.asarray(jax.devices()), ("x",))
+    layout = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("x"))
+    grid = _duct(nx=8 * mesh.size, ny=5, nz=6)
+    condition = {
+        "periodic": PERIODIC_X,
+        "inlet": BoundaryCondition(NEUMANN, upper_kind=DIRICHLET),
+        "wall": WALL,
+    }[kind]
+    problem = SimpleNamespace(conditions=(condition, WALL, WALL))
+    velocity = zero_velocity(_problem(grid))
+
+    def constrain(x):
+        data = jnp.pad(2 * x, ((0, 1), (0, 0), (0, 0)), constant_values=1.0)
+        fields = (velocity[0].replace_data(data), *velocity[1:])
+        return enforce_face_constraints(fields, problem)[0].data
+
+    x, t = (jax.device_put(np.random.default_rng(i).normal(size=grid.shape), layout) for i in range(2))
+    value, tangent = jax.jit(lambda a, b: jax.jvp(constrain, (a,), (b,)))(x, t)
+    for actual, source in ((value, x), (tangent, t)):
+        expected = np.pad(2 * np.asarray(source), ((0, 1), (0, 0), (0, 0)))
+        if kind == "periodic":
+            expected[-1] = expected[0]
+        else:
+            expected[0] = 0
+        if kind == "inlet" and source is x:
+            expected[-1] = 1.0
+        np.testing.assert_array_equal(actual, expected)
+
+
 def test_face_constraints_close_the_boundary_flux():
     grid = _duct(ny=6, nz=6)
     problem = _problem(grid)
