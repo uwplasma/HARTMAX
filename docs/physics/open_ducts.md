@@ -79,7 +79,8 @@ damping and viscosity, central transport, and the lift carrying the inlet.
   agree only when one field component is zero. For a field along $(1,1,1)$ the cap of 4 allows
   $\Delta t\,\sigma|B|^2/\rho$ of 6, past 4.83. The march does not run the check that `advance` applies.
 - Fifty steps make a chunk, and `solvax.fixed_point_iteration` repeats chunks until the residual falls to `tolerance`
-  of the lift's. A march that does not get there is reported as `stagnated` or `unsteady`.
+  of the lift's. A march that does not get there is reported as `stagnated` or `unsteady`. `solve_open_duct` then
+  returns the last state, whose derivatives are NaN, and `hartmax.solve` of a `Problem` raises `NumericalFailure`.
 
 **Newton** takes the same residual and start. The unknown is the correction to the lift. Each update is a flexible
 GMRES solve (`solvax.gcrot`, 120 per cycle, tolerance 1e-3) preconditioned by the Stokes-limit operator's inverse, a CG
