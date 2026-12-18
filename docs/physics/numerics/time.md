@@ -47,12 +47,10 @@ starts each solve from the last step's pressure, so a steady flow takes 0 to 1 i
   cells over a length of 2), the metric weights of the Lorentz force leave a few $\epsilon$ times that sum (at most
   3.2 measured), under the floor. Transformed whole, a uniform field came back varying by 7 to 20 $\epsilon$ of its
   largest value along the axis, a divergence of 13 to 44 $\epsilon$ times that sum in a channel and 80 to 870 in a
-  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). Under this split a
-  $z$-periodic duct with stretched walls (Ha 100) grows past the damping limit, 1.02 times a step at
-  $\Delta t\,\sigma B^2/\rho = 7$, 1.38 at 10 and 2.21 at 20 ($16^3$ and $32^3$, float64 and float32), and decays
-  below it (0.94 to 0.99 up to 6.7); RK3's damping limit, 6.74976 for a field along an axis, refuses those steps.
-  Euler has no such limit, and the duct decays under it (0.988 to 0.993 a step up to 20). The thin-wall potential
-  solve does not split its periodic axis, so the
+  duct, on which the stages iterated (36 to 37 a step in RK3 at $256^3$ and $384^3$ in float64). For the even
+  Crank-Nicolson split of RK3, the axis-aligned limit is 6.74976. Beyond it, a $z$-periodic duct with stretched
+  walls ($Ha=100$) has a measured amplification per step of 1.02 at $\beta=7$, 1.38 at 10 and 2.21 at 20
+  ($16^3$ and $32^3$, float64 and float32). The thin-wall potential solve does not split its periodic axis, so the
   zero-iteration claim is for insulating walls; a Hunt duct's thin Hartmann walls were measured at zero iterations
   with 4 cells along the axis, in float64 and float32 (Ha 20, $c=0.1$).
 - **Boundary constraints.** Before it takes any divergence, the step sets the wall-normal velocity to zero on its wall
@@ -121,9 +119,8 @@ the only axis with more than one cell, where no current returns. A field at 17°
 axis's own limit and is held at the oblique one. A duct at $Ha=5$ ran to $10^{12}$ at $\beta=25$; a periodic $8^3$ box
 with $\mathbf B=3(0,\sin45°,\cos45°)$ grew from round-off to $2\times10^{9}$ in 100 steps at $\beta=6$, holds a
 $10^{-12}$ disturbance for 1000 steps at 4.83 and grows at 4.9. Euler under the shift has no such limit on a
-periodic mode, but a duct whose side walls are stretched grows under it: 1.14 times a step at $\beta=2$ and 3.7 at $\beta=5$ on
-$16^3$ at $Ha=100$
-([issue #389](https://github.com/uwplasma/HARTMAX/issues/389)).
+periodic mode. A $z$-periodic duct at $Ha=100$ with stretched walls decays under both schemes: on $16^3$ and $32^3$ its
+largest growth per step is 0.988 to 0.993 for Euler at $\beta$ from 2 to 20, and 0.93 to 0.99 for RK3 up to 6.7.
 The open-duct march takes the smaller of a Courant step and a
 damping step ({ref}`March or Newton <open-ducts-march-newton>`). The heat transport has its own Courant limits on
 [Heat transport](../thermal.md).
