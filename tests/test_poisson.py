@@ -797,6 +797,38 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
     assert build(2.0).corner_fix is not None
 
 
+def test_packed_slab_component_shifts():
+    from dataclasses import replace
+
+    from hartmax import core3d as c
+    from hartmax.poisson import _slab_velocity
+
+    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    p = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1)
+    grid = Grid(*(uniform_faces(n, 0.0, 1.0) for n in (4 * mesh.size, 5, 7)))
+    p = replace(p, grid=grid, dt=0.0025, x_mesh=mesh)
+    factors = p.viscous_factorizations(c.RK3)[0]
+    rng = np.random.default_rng(42)
+    faces = tuple(v.replace_data(jnp.asarray(rng.normal(size=v.data.shape))) for v in c.zero_velocity(p))
+
+    def solve(shifts, packed):
+        fs = tuple(replace(f, shift=s) for f, s in zip(factors, shifts, strict=True))
+        if packed:
+            return _slab_velocity(fs, tuple(v.data for v in faces))
+        return tuple(f.solve(v).data for f, v in zip(fs, faces, strict=True))
+
+    shifts = jnp.array([1.1, 1.7, 2.3])
+
+    def loss(s, packed):
+        return sum(jnp.sum(x**2) for x in solve(s, packed))
+
+    for a, b in zip(jax.jit(solve, static_argnums=1)(shifts, True), solve(shifts, False), strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-12, rtol=1e-12, equal_nan=False)
+    np.testing.assert_allclose(
+        jax.grad(loss)(shifts, True), jax.grad(loss)(shifts, False), rtol=1e-11, equal_nan=False
+    )
+
+
 def test_periodic_slab_factors():
     from dataclasses import replace
 

@@ -644,7 +644,7 @@ class FastDiagonalPoisson:
 
     def _direct(self, data: jnp.ndarray, single: bool = False) -> jnp.ndarray:
         if self.x_mesh is not None:
-            return _slab_solve(self, data)
+            return _slab_solve((self,), (data,))[0]
         dtype = data.dtype
         if self.singular:
             weights = _normalized_measure(self, dtype)
@@ -1595,7 +1595,7 @@ class FastDiagonalHelmholtz:
 
     def _direct(self, interior: jnp.ndarray, single: bool = False) -> jnp.ndarray:
         if self.x_mesh is not None:
-            return _slab_solve(self, interior)
+            return _slab_solve((self,), (interior,))[0]
         scaled = _scaled(self, interior, single, inverse=False)
         transformed = _contracted(self, scaled, single, transpose=True)
         restored = _contracted(
@@ -1852,51 +1852,74 @@ def variable_helmholtz(
     return VariableHelmholtz(grid, homogeneous, s.copy(), preconditioner=preconditioner, **settings)
 
 
-def _slab_solve(f, data):
-    """Exchange only free indices."""
+def _slab_velocity(factors, fields):
+    """Exchange the three staggered interiors together, restoring prescribed faces locally."""
+    free = tuple(v[f.slices] for f, v in zip(factors, fields, strict=True))
+    out = _slab_solve(factors, free)
+    return tuple(
+        jnp.pad(x, [(s.start or 0, n - (s.start or 0) - k) for s, n, k in zip(f.slices, v.shape, x.shape)])
+        for f, v, x in zip(factors, fields, out, strict=True)
+    )
+
+
+def _slab_solve(factors, fields):
+    """Group transverse modes before exchanging slabs. Each mode retains its own shift and basis."""
     from jax.sharding import PartitionSpec as P
     from solvax import map_slab_lines
 
+    f, nx = factors[0], fields[0].shape[0]
     mesh = f.x_mesh
     if mesh.axis_names != ("x",):
         raise ValueError("expected a one-dimensional mesh named x")
-    nx, ny, nz = data.shape
-    ranks = mesh.size
-    if nx % ranks or not f.conditions[0].is_periodic:
-        raise ValueError("need uniform periodic x split evenly")
-    if f.precision != "state":
-        raise ValueError("slab solves require state precision")
     dx = f.grid.widths[0][0]
-    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], dx, rtol=1e-13, atol=0):
-        raise ValueError("require uniform axial mesh and float64")
-    if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
-        raise ValueError("multiple conducting axes require additional corrections")
+    for factor, data in zip(factors, fields, strict=True):
+        if nx % mesh.size or not factor.conditions[0].is_periodic or factor.x_mesh != mesh:
+            raise ValueError("need uniform periodic x split evenly")
+        if factor.precision != "state":
+            raise ValueError("slab solves require state precision")
+        if data.dtype != jnp.float64 or not np.allclose(factor.grid.widths[0], dx, rtol=1e-13, atol=0):
+            raise ValueError("require uniform axial mesh and float64")
+        if (
+            getattr(factor, "corner_fix", None) is not None
+            or getattr(factor, "corner_gain", None) is not None
+        ):
+            raise ValueError("multiple conducting axes require additional corrections")
     helm = isinstance(f, FastDiagonalHelmholtz)
-    singular = (not helm) and f.singular
-    # Periodic x scales equal sqrt(dx).
+    singular = not helm and f.singular
     symbol = -4 * (np.sin(np.pi * np.arange(nx // 2 + 1) / nx) / dx) ** 2
+    ends = np.cumsum([np.prod(v.shape[1:]) for v in fields])
 
-    def local(x):
-        def yz(x, transpose):
+    def local(*xs):
+        def yz(factor, x, transpose):
             for axis in (1, 2):
-                a = jnp.asarray(f.vectors[axis])
+                a = jnp.asarray(factor.vectors[axis])
                 x = jnp.moveaxis(jnp.tensordot(a.T if transpose else a, x, axes=([1], [axis])), 0, axis)
             return x
 
-        root = jnp.asarray(f.scales[1])[:, None] * jnp.asarray(f.scales[2])[None, :] * f.scales[0][0]
-
-        def center(v):
+        def center(v, root):
+            if not singular:
+                return v
             w = root**2
             total = jax.lax.psum(jnp.sum(v * w), "x")
             return v - total / (nx * jnp.sum(w))
 
-        if singular:
-            x = center(x)
+        roots = [
+            jnp.asarray(t.scales[1])[:, None] * jnp.asarray(t.scales[2])[None, :] * t.scales[0][0]
+            for t in factors
+        ]
+        columns = [yz(t, center(x, r) * r, True).reshape(len(x), -1) for t, x, r in zip(factors, xs, roots)]
 
         def transform(pencil, mode, valid):
-            iy, iz = mode // nz, mode % nz
-            eig = jnp.asarray(symbol)[:, None] + jnp.asarray(f.values[1])[iy] + jnp.asarray(f.values[2])[iz]
-            denom = f._denominator(eig) if helm else eig
+            # Select the denominator by global column, even when a rank straddles two components.
+            denom = None
+            for i, (t, x) in enumerate(zip(factors, xs, strict=True)):
+                index = mode if not i else mode - ends[i - 1]
+                iy, iz = jnp.clip(index // x.shape[2], 0, x.shape[1] - 1), index % x.shape[2]
+                eig = (
+                    jnp.asarray(symbol)[:, None] + jnp.asarray(t.values[1])[iy] + jnp.asarray(t.values[2])[iz]
+                )
+                value = t._denominator(eig) if helm else eig
+                denom = value if denom is None else jnp.where(index >= 0, value, denom)
             keep = valid[None, :]
             if singular:
                 keep = keep & ~((jnp.arange(len(symbol))[:, None] == 0) & (mode[None, :] == 0))
@@ -1904,8 +1927,10 @@ def _slab_solve(f, data):
             sol = jnp.where(keep, spectral, 0.0) / jnp.where(keep, denom, 1.0)
             return jnp.fft.irfft(sol, n=nx, axis=0)
 
-        slab = map_slab_lines(transform, yz(x * root, True), mesh)
-        out = yz(slab, False) / root
-        return center(out) if singular else out
+        slab = map_slab_lines(transform, jnp.concatenate(columns, axis=1), mesh)
+        parts = jnp.split(slab, ends[:-1].tolist(), axis=1)
+        return tuple(
+            center(yz(t, a.reshape(x.shape), False) / r, r) for a, t, x, r in zip(parts, factors, xs, roots)
+        )
 
-    return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(data)
+    return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(*fields)
