@@ -1,4 +1,4 @@
-# 0014 — One device per run, an inductionless model, the size target, releases and CI
+# 0014. One device per run, an inductionless model, the size target, releases and CI
 
 Status: accepted 2026-12-05. It amends goals G3 and G5 of `plan.md` Section 1,
 steps 2.4a′, 2.4b, 4.6 and H4.6, D13 (releases) and Section 9 (tests), and
@@ -38,6 +38,11 @@ compute and 0.31 to 0.35 in wall-clock time, because each process spends 9 to
 11 s on tracing, host factorisation and compilation; weak scaling is flat
 within 8 %. The defaults, the API and the scaling tables are the subject of the
 `feat/parallel-ensembles` pull request, which closes G5a (step 2.4a′).
+
+Amended by #426 (2026-12-17). For a float64 duct with uniform, periodic
+x spacing, `ChannelProblem.x_mesh` may split one run across devices along x.
+Correctness checks used CPU devices only. Scaling of this implementation
+has not been measured.
 
 **DR2. The model stays inductionless.** The induced magnetic field (finite
 magnetic Reynolds number) stays out of scope, as the non-goals of Section 1
@@ -91,6 +96,9 @@ Consequences:
 
 - Step 2.4b and the G5b half of G5 are closed as dropped; their rows stay,
   with notes. Multi-device code in `src/` serves ensembles only.
+  Amended by #426 (2026-12-17). The single-run exception is `x_mesh` for
+  float64 ducts with a uniform periodic x axis. Only CPU correctness has
+  been checked. Scaling remains unmeasured.
 - The size rule of H.10.8 is unchanged: each budget equals its measured value
   and a raise is a loan with its repayment step.
 - A test that is exact on one platform only now fails on the pull request
