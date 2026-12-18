@@ -70,14 +70,11 @@ a stretched mesh; ``"limited"`` adds the van Leer blend that keeps the thin side
 layers bounded. Transport is explicit, so switching it on bounds the step by
 :func:`hartmax.ops.advective_step_limit`.
 
-*Time stepping.* ``scheme`` is :data:`EULER`, one stage, or :data:`RK3`, a low-storage IMEX
-scheme: the explicit and implicit weights of Spalart, Moser and Rogers, whose uneven split of
-each stage for the viscous and damping terms damps the stiff modes a Crank-Nicolson split leaves ringing:
-each stage is the constrained stage above with the weights of its :class:`Tableau`, so
-the rest state and the divergence constraint hold at every stage. Forward Euler with
-central transport is unstable at every Courant number; the RK3 stage map is stable to
-``sqrt 3`` (:func:`courant_step`). RK3 is third order for transport and second order
-for the implicit terms, which is what the manufactured and linear-growth tests measure.
+*Time stepping.* :data:`EULER` takes one stage. The low-storage IMEX :data:`RK3` of Spalart,
+Moser and Rogers uses uneven implicit weights to damp stiff modes. Each :class:`Tableau`
+stage preserves rest and the divergence constraint. Central transport is unstable for Euler
+at every nonzero Courant number and stable for RK3 up to ``sqrt 3`` (:func:`courant_step`).
+RK3 is third order for transport and second order for the implicit terms.
 The pressure and potential a step returns are its last stage's, first order in time.
 
 Run the projection step as one compiled trajectory.

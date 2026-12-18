@@ -229,10 +229,8 @@ def _shatrov_run(cells: int, steps: int, scheme):
 def test_the_stepper_converges_in_time_on_the_shatrov_manufactured_flow(scheme, steps, low, high):
     """Plan T28: the 3-D no-slip flow on tanh-stretched 12^3 cells, ``Re`` 100, ``t = 0.1``, forcing from the flow.
 
-    The spatial error is common to the three runs, so the differences between them are the time error: RK3 with
-    Crank-Nicolson viscous terms is second order, 2.32 (transport alone would be third), Euler first, 0.97
-    (coarser steps approach it from below: 0.86, 0.94). The RK3 solution at 16 steps stays within the spatial
-    error of the analytic flow, 0.06.
+    At fixed spatial resolution, successive differences isolate the time error. The implicit
+    viscous terms limit RK3 to second order. Euler is first order.
     """
     runs = [_shatrov_run(12, count, scheme) for count in steps]
     differences = [
@@ -250,9 +248,8 @@ def test_the_stepper_converges_in_time_on_the_shatrov_manufactured_flow(scheme, 
 def test_rk3_from_a_moving_start_is_second_order_in_velocity_and_first_in_pressure_and_potential():
     """A 3-D solenoidal start between walls, central transport and an oblique field under the implicit shift, 8^3.
 
-    Self-convergence over 4 to 32 steps to ``t = 0.2``: the velocity falls at order 2.06, 2.03 (the Crank-Nicolson
-    limit; 3 with explicit viscosity); the returned pressure, the last stage's, and potential, of that stage's start,
-    at 0.98, 0.99 and 1.01, 1.00. A start that is not solenoidal costs the velocity one order.
+    Over 4 to 32 steps to ``t = 0.2``, velocity converges at second order. The last stage's
+    pressure and the potential at its start converge at first order.
     """
     grid = Grid(*(uniform_faces(8, -1.0, 1.0),) * 3)
     problem = ChannelProblem(
@@ -407,7 +404,7 @@ def test_rk3_under_the_implicit_shift_holds_an_oblique_field_at_the_least_limit_
 def test_a_damped_shear_mode_decays_at_the_discrete_rate_to_the_schemes_order(scheme, low, high):
     """``u_x = cos(2 y)`` across a field along ``y``: ``exp(-(nu k_h^2 + sigma B^2/rho) t)``, ``k_h`` the grid's.
 
-    Crank-Nicolson viscous terms and the implicit damping give RK3 second order here (the stage weights
+    The implicit viscous and damping terms give RK3 second order here (the stage weights
     reproduce ``e^z`` to ``z^2`` for a linear operator); Euler is first order.
     """
     cells, wavenumber, viscosity, field = 16, 2, 0.05, 2.0

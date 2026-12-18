@@ -850,14 +850,14 @@ def test_the_hartmann_channel_carries_no_net_current_and_meets_the_exact_profile
     result = grid_convergence(g1, g2, g3, 2.0)
     assert 1.9 < result.order < 2.1 and result.extrapolated == pytest.approx(exact, rel=1e-4)
     assert e3 < 1e-3 and 3.5 < e2 / e3 < 4.5 and e1 > e2
-    # The undamped mean is implicit too: RK3 at dt sigma B^2 = 40, where it grew as 1e8 before, settles on the same
-    # flow; at 1000 Crank-Nicolson barely damps the layers, so atol=1 only checks that the run stays bounded.
+    # The uneven RK3 split should damp the wall layers enough to recover the steady profile
+    # even at dt sigma B^2 / rho = 1000, where the even split still rings after 60 steps.
     problem = channel(re=re, ha=ha, cells=(1, 1, 64), lengths=(1.0, 1.0), stretch=dict(ratio=1.0))
     steady = hartmax.solve(problem)
     driven = problem.replace(flow_rate=None, forcing=(float(steady.pressure_gradient), 0.0, 0.0))
-    for product, steps, tolerance in ((40.0, 200, 1e-5), (1000.0, 60, 1.0)):
+    for product, steps in ((40.0, 200), (1000.0, 60)):
         run = hartmax.solve(driven, Solver(method="rk3", dt=product * re / ha**2, steps=steps))
-        assert np.allclose(run.velocity[0].data, steady.velocity[0].data, rtol=0, atol=tolerance)
+        assert np.allclose(run.velocity[0].data, steady.velocity[0].data, rtol=0, atol=1e-8)
 
 
 def test_a_field_across_a_periodic_axis_of_an_open_duct_is_refused():
