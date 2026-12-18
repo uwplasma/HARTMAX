@@ -72,7 +72,8 @@ not compare this transient run with a reference (`--only convection` redraws it)
 (thermal-open-duct)=
 ## Heat on an open duct
 
-An inflow-outflow duct carries its heat on a held or an evolving flow.
+An inflow-outflow duct carries its heat on a held or an evolving flow at the kernel level (`ThermalProblem`,
+`build_thermal_step`). `Problem` and TOML runs do not take it.
 - **Held.** Pass the steady velocity of `axial.solve_open_duct` in the state and build the step with
   `hold_flow=True`. A held flow takes no buoyancy.
 - **Evolving** (ADR 0009 D37). Build the step without `hold_flow=True`. The flow advances through the

@@ -130,8 +130,9 @@ class Solver:
     Only an unsteady projection run takes ``cfl``, a heated one under ``rk3`` (its Euler step refuses it), and it is
     held at the smaller of ``cfl`` times the RK3 limit and the heat transport's ``advective_cfl_limit``. Under ``cfl`` the
     log's ``end`` is the latest the run can reach, ``start + steps * dt``. ``magnetic_damping`` is an ``euler`` or
-    ``rk3`` run's Lorentz force (:class:`hartmax.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient
-    by ``1 + dt sigma B^2/rho``; ``"explicit"`` is time-accurate, that product under 2 at ``dt``, so a mechanical
+    ``rk3`` run's Lorentz force (:class:`hartmax.core3d.ChannelProblem`): ``"implicit"`` slows a balanced transient,
+    by ``1 + dt sigma B^2/rho`` under ``euler`` (the factor is not derived for ``rk3``'s stages); ``"explicit"`` is
+    time-accurate, that product under 2 at ``dt``, so a mechanical
     run under ``cfl`` compiles again for a new ``dt``. Viscosity is implicit in either case.
 
     Each kind of run reads only some options (``_READS``, tabled in ``docs/getting_started/problem.md``); :func:`solve`

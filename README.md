@@ -55,8 +55,8 @@ Hartmann flow between two plates against its exact profile.
 
 ## What it does
 
-- **Fully developed ducts and pipes,** with thin or resolved conducting walls and wall stacks, and meshes chosen from
-  the layer thicknesses `a/Ha` and `a/√Ha` rather than from a cell count.
+- **Fully developed ducts and pipes,** with thin or resolved conducting walls and wall stacks in ducts and one thin wall
+  in pipes, and meshes chosen from the layer thicknesses `a/Ha` and `a/√Ha` rather than from a cell count.
 - **Steady states as roots.** The steady solve is a differentiable root found by conjugate gradients or
   Newton-Krylov, not a march in time.
 - **Three-dimensional and open ducts,** with an inlet and an outlet through a field that varies along them, with or
@@ -68,7 +68,8 @@ Hartmann flow between two plates against its exact profile.
   [a second charge solve](docs/physics/numerics/solvers.md#thin-sheet-current-refinement) with
   `hartmax.core3d.face_currents(velocity, problem, refine_wall_current=True)`. This corrects the returned
   potential and currents for that call only. Time stepping is unchanged.
-- **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy.
+- **Heat transfer,** with conduction through solid walls, Joule heat and Boussinesq buoyancy. The Joule heat of a
+  conducting wall is not deposited, and the heat ledger closes without it.
 - **A flat free surface** with thermocapillary (Marangoni) stress, a current driven through the boundary into
   grounded electrodes, and a carried scalar to measure mixing.
 - **Quasi-two-dimensional flow** with Hartmann-layer friction, by a spectral time step.
