@@ -1482,8 +1482,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
-            # The duplicate x face belongs at the field boundary only. Inside
-            # PCG it would force a redistribution on every operator action.
+            # Keep the duplicate x face outside PCG to avoid redistributing every operator action.
             periodic_x = tuple(c.is_periodic for c in scalar) == (True, False, False)
             packed = periodic_x and viscous is not None and viscous[0].x_mesh is not None
             if packed:
@@ -1511,6 +1510,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
                 gradient=packed_gradient if packed else gradient,
                 divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
                 helmholtz=(lambda batch: _slab_velocity(viscous, batch),) if packed else inverse,
+                slab_mesh=viscous[0].x_mesh if packed else None,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
