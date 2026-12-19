@@ -858,7 +858,7 @@ def test_packed_slab_component_shifts(monkeypatch):
     )
 
 
-def test_periodic_slab_factors():
+def test_periodic_slab_factors(monkeypatch):
     from dataclasses import replace
 
     from hartmax import core3d as c
@@ -902,7 +902,18 @@ def test_periodic_slab_factors():
     def advance(p):
         return c.advance(p, 1, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3)
 
+    import solvax
+
+    meshes = []
+    original = solvax.FastDiagonalSchur.solve_exact
+
+    def record_mesh(self, *args, **kwargs):
+        meshes.append(kwargs.get("slab_mesh"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(solvax.FastDiagonalSchur, "solve_exact", record_mesh)
     stock, slabs = advance(base), advance(split)
+    assert any(m is mesh for m in meshes)
     for left, right in zip(stock.velocity, slabs.velocity, strict=True):
         np.testing.assert_allclose(left.data, right.data, rtol=0, atol=1e-11, equal_nan=False)
     np.testing.assert_array_equal(slabs.velocity[0].data[0], slabs.velocity[0].data[-1])
