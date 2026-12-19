@@ -2,7 +2,7 @@
 # Run cases in parallel
 
 A parameter study runs in parallel as an ensemble: many independent cases, each on one device, as one compiled
-program. A single run stays on one device. This page shows the options and what each measured.
+program. A single run uses one device by default. For a periodic duct, see [axial slabs](#axial-slabs).
 
 | How | When | Measured on A100-40GB cards (Stokes-limit channel, 64³, float64) |
 |---|---|---|
@@ -137,15 +137,47 @@ compute efficiency needs about 55 s of compute per card on four cards and 70 s o
 
 ## A single run
 
-A run is not split over devices. Its arrays fit one card up to 512³ in float64 (the channel's Euler step, 3.9 s per
+On one device, the channel arrays fit up to 512³ in float64 (the channel's Euler step, 3.9 s per
 step and 21 GB) and 768³ in float32 (3.0 s per step and 34 GB) on a 40 GB A100; RK3 reaches 512³ in float64 and 640³
 in float32. Above 128³ the cost per cell grows as the number of cells to the power 1.2, because the fast-diagonal
 transforms are dense along each axis.
 
-Placing one run's arrays over several cards with a `NamedSharding` along one axis gives the same answer but runs slower
+In the channel benchmark, placing the arrays over several cards with a `NamedSharding` along one axis gives the same answer but runs slower
 per card: efficiency 0.18–0.36 at 128³ and 256³ on two and four cards, the best a 1.15× speed-up at 256³ on four.
 The quasi-two-dimensional run gives the same bits sharded and is slower than one card in every case (0.10–0.28). The
 transforms along the sharded axis gather the whole array every step.
+
+### Axial slabs
+
+For one three-dimensional duct, set `x_mesh` on the low-level problem **before** building
+the pressure and viscous factors. Use float64 with state precision, uniform periodic x cells
+and a one-dimensional mesh named `x`. The number of x cells must divide evenly across the
+devices. The transverse grids can retain their wall refinement.
+
+```python
+from dataclasses import replace
+
+import jax
+import numpy as np
+from hartmax import core3d
+from hartmax.grid import Grid, uniform_faces
+
+mesh = jax.sharding.Mesh(np.asarray(jax.devices()), ("x",))
+duct = core3d.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1)
+grid = Grid(uniform_faces(24, 0.0, 1.0), duct.grid.y_faces, duct.grid.z_faces)
+problem = replace(duct, grid=grid, x_mesh=mesh, dt=0.00025)
+result = core3d.advance(
+    problem, 1, scheme=core3d.RK3,
+    factorization=problem.factorization(),
+    viscous=problem.viscous_factorizations(core3d.RK3),
+)
+```
+
+This example fits one, two or four devices. The direct solvers exchange slabs to build
+complete x lines. The pressure solve also distributes the Schur preconditioner.
+Grids requiring corner corrections for multiple conducting axes are unsupported.
+The channel measurements above do not measure this duct algorithm. For a timing comparison,
+keep the grid fixed and rebuild the factors with `x_mesh=None` for the single-device reference.
 
 ## Measurements
 
