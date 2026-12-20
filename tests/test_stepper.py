@@ -301,6 +301,8 @@ def test_rk3_under_the_implicit_shift_refuses_a_step_past_its_damping_limit():
     )
     with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 25"):
         advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
+    with pytest.raises(ValueError, match="under 6.74976 for a field along an axis, got 25"):
+        step(zero_velocity(duct), duct, viscous=duct.viscous_factorizations(RK3), scheme=RK3)
     scaled = advance(duct, 1, viscous=duct.viscous_factorizations(RK3), scheme=RK3, field_scale=0.5)
     assert np.all(scaled.finite)
     hartmann = dataclasses.replace(duct, magnetic_field=(0.0, 100.0, 0.0), dt=2e-3)
