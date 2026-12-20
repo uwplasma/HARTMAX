@@ -1371,8 +1371,7 @@ def step(
     magnetic_field: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
     boundary_current: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
 ) -> tuple[tuple[Field, Field, Field], Field, Field]:
-    """Advance one step of ``scheme`` and return velocity, pressure and potential.
-
+    """Return velocity, pressure and potential after one step with the RK3 shift limit of :func:`advance`.
     Passing ``viscous`` takes diffusion implicitly (Crank-Nicolson in :data:`RK3`) and lifts the step
     off :attr:`ChannelProblem.diffusive_step_limit`; a multi-stage ``scheme`` takes the per-stage
     tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
@@ -1380,6 +1379,7 @@ def step(
     ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
     The pressure returned is the last stage's and the potential that of the last stage's start: first order in time.
     """
+    _check_shifted_damping(problem, scheme, float(problem.dt), 1.0)
     return _step(
         velocity,
         problem,
