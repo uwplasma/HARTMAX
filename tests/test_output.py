@@ -52,8 +52,11 @@ def test_the_log_prints_only_what_the_run_measured(tmp_path):
     assert "dt=" not in lines[2] and lines[4].endswith("flow_rate=2.000000e+00")
     logged = dict(item.split("=") for item in lines[-1].split()[1:])
     assert set(logged) == {"case", "pressure_gradient", "flow_rate", "residual", "elapsed"}
+    (line,) = [json.loads(text) for text in (tmp_path / "s.jsonl").read_text().splitlines()]
+    assert set(line) == {"step", "pressure_gradient", "flow_rate", "residual"} and line["step"] == 0
     for name in ("pressure_gradient", "flow_rate", "residual"):
         assert float(logged[name]) == pytest.approx(float(getattr(steady, name)), rel=1e-6)
+        assert line[name] == float(getattr(steady, name))
 
 
 # Output (plan H4.4): restart, ParaView files, summary and log for every run type.

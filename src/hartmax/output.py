@@ -6,8 +6,9 @@ writes the record ``{name}_{step:06d}.npz`` (the state, exactly) and the ParaVie
 ``{name}_{step:06d}_rejected.npz``, which imports but does not resume. ``{name}_summary.json`` holds ``accepted``,
 the rejection and the finite flag, last and largest of each diagnostic, folded chunk by chunk so that it does not
 grow with the run; the log (to stderr and ``{name}.log``) states the run and, per chunk, the values it measured,
-which ``{name}.jsonl`` holds as a JSON line. A record resumes the run that wrote it bit for bit, because a
-step boundary is the whole state; ``Start(path=, mode="import")`` takes only its fields.
+which ``{name}.jsonl`` holds as a JSON line (a steady solve: one line, its drive, flux and residual). A record
+resumes the run that wrote it bit for bit, because a step boundary is the whole state; ``Start(path=,
+mode="import")`` takes only its fields.
 """
 
 from __future__ import annotations
@@ -406,9 +407,10 @@ class Session:
         if o.summary:
             (self.dir / f"{o.name}_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         if self.log:
-            found = [
-                f"{n}={info[n]:.6e}" for n in ("pressure_gradient", "flow_rate", "residual") if n in info
-            ]
+            measured = {n: info[n] for n in ("pressure_gradient", "flow_rate", "residual") if n in info}
+            found = [f"{n}={v:.6e}" for n, v in measured.items()]
+            if not self.steps:  # a steady solve: its one line
+                self.handles[1].write(json.dumps({"step": self.done, **measured}) + "\n")
             elapsed = _time.perf_counter() - self.started
             self._say(
                 " ".join(
