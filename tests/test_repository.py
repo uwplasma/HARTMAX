@@ -220,7 +220,7 @@ def test_every_test_file_reaches_the_combined_coverage():
     assert sharded - present == set(), "these shard entries no longer exist"
 
     workflow = Path(".github/workflows/ci.yml").read_text()
-    matrix = workflow.split("\n  compatibility:\n", 1)[1].split("\n  coverage:\n", 1)[0]
+    matrix = workflow.split("\n  compatibility:\n", 1)[1].split("\n  newest-jax:\n", 1)[0]
     shards = " ".join(re.findall(r'\n\s+shard: "([\w ]+)"', matrix)).split()
     labels = re.findall(r"\n\s+- label: (\w+)", matrix)
     coverage = workflow.split("\n  coverage:\n", 1)[1].split("\n  pr-tests:\n", 1)[0]
