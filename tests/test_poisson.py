@@ -1,10 +1,15 @@
 """Direct Poisson solves against dense factorizations and the assembled operator."""
 
+import functools
+import re
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from hartmax import core3d as c
 from hartmax.grid import (
     CENTER,
     DIRICHLET,
@@ -19,6 +24,7 @@ from hartmax.grid import (
 )
 from hartmax.ops import laplacian
 from hartmax.poisson import assemble_axis_laplacian, fast_diagonal_poisson
+from validation.shercliff import flow_rate
 
 pytestmark = pytest.mark.unit
 
@@ -798,11 +804,7 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
 
 
 def test_periodic_slab_factors():
-    from dataclasses import replace
-
-    from hartmax import core3d as c
-
-    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    mesh = _x_mesh()
     base = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1, advection="central")
     grid = Grid(uniform_faces(10 * mesh.size, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
     base = replace(base, grid=grid, dt=0.0025)
@@ -825,10 +827,7 @@ def test_periodic_slab_factors():
     with pytest.raises(ValueError, match="mesh named x"):
         replace(solver, x_mesh=jax.sharding.Mesh(mesh.devices, ("z",)))._direct(rhs)
 
-    velocity = c.zero_velocity(base)
-    data = rng.standard_normal(velocity[0].data.shape) * 1e-3
-    data[-1] = data[0]
-    initial = c.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
+    initial = c.project(_axial_noise(base, 1e-3), base)[0]
 
     def energy(wall):
         _, current, _ = c.face_currents(initial, split.with_walls((0.0, wall, 0.0)))
@@ -847,177 +846,121 @@ def test_periodic_slab_factors():
     np.testing.assert_array_equal(slabs.velocity[0].data[0], slabs.velocity[0].data[-1])
     np.testing.assert_allclose(stock.pressure.data, slabs.pressure.data, rtol=0, atol=1e-10, equal_nan=False)
 
-    def loss(p, scale):
-        return jnp.sum(c.advance(p, 1, initial, scheme=c.RK3, field_scale=scale).velocity[0].data[:-1] ** 2)
+    for implicit in (False, True):
 
-    fd = (loss(base, 1 + h) - loss(base, 1 - h)) / (2 * h)
-    assert abs(fd) > 1e-12
-    np.testing.assert_allclose(jax.grad(lambda s: loss(split, s))(1.0), fd, rtol=1e-6, equal_nan=False)
+        def loss(scale, p=split):
+            viscous = p.viscous_factorizations(c.RK3) if implicit else None
+            run = c.advance(p, 1, initial, viscous=viscous, scheme=c.RK3, field_scale=scale)
+            return jnp.sum(run.velocity[0].data[:-1] ** 2)
+
+        fd = (loss(1 + h, base) - loss(1 - h, base)) / (2 * h)
+        assert abs(fd) > 1e-12
+        slope = jax.grad(loss)(1.0)
+        np.testing.assert_allclose(slope, fd, rtol=1e-6, equal_nan=False)
+        np.testing.assert_allclose(jax.jvp(loss, (1.0,), (1.0,))[1], slope, rtol=1e-9)
 
 
-def _fourier_schur_setup(nx: int, cells: int = 24, mesh=None):
-    from dataclasses import replace
+def _axial_stage(sharded: bool = True, separate: bool = True):
+    """A Hartmann 20 duct, 8 cells per device along x, and its first pressure solve, by modes or in 3-D."""
+    base = c.duct_problem(hartmann=20.0, cells=25, wall_conductance=0.1, advection="central")
+    grid = replace(base.grid, x=uniform_faces(8 * len(jax.devices()), 0.0, 1.0))
+    problem = replace(base, grid=grid, dt=2.5e-4, x_mesh=_x_mesh() if sharded else None)
+    weight = c.RK3.implicit[0] * problem.dt
+    shifts = tuple(1.0 + weight * rate for rate in problem.implicit_damping_rates)
+    coefficient, viscous = weight * problem.viscosity, problem.viscous_factorizations(c.RK3)[0]
+    with pytest.MonkeyPatch.context() as patch:
+        if not separate:
+            patch.setattr(c, "axial_modes_separate", lambda *_: False)
+        stage = c._stage(grid, problem.conditions, problem.pressure_conditions, shifts, coefficient, viscous)
+    return problem, stage[3]
 
-    from hartmax import core3d as c
 
-    base = c.duct_problem(hartmann=20.0, cells=cells, wall_conductance=0.1, advection="central")
-    grid = Grid(uniform_faces(nx, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
-    base = replace(base, grid=grid, dt=2.5e-4)
-    rng = np.random.default_rng(402)
-    velocity = c.zero_velocity(base)
-    data = rng.standard_normal(velocity[0].data.shape) * 1e-3
+def _x_mesh():
+    return jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+
+
+def _axial_noise(problem, size):
+    velocity = c.zero_velocity(problem)
+    data = np.random.default_rng(402).standard_normal(velocity[0].shape) * size
     data[-1] = data[0]
-    initial = c.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
-    fourier = replace(base, x_mesh=mesh, fourier_schur=True)
-    return base, fourier, initial
+    return (velocity[0].replace_data(jnp.asarray(data)), *velocity[1:])
 
 
-def test_fourier_schur_parity_x0_and_padding():
-    """Opt-in x-Fourier Schur matches 3-D PCG with x0=None, explicit x0, and non-divisible yz padding."""
-    from dataclasses import replace
+def _axial_sources(grid):
+    """Compatible: in one axial mode, uniform along x to round-off, and in every mode."""
+    noise = np.random.default_rng(7).standard_normal(grid.shape)
+    volumes = np.asarray(grid.cell_volumes())
+    section = noise[:1] - np.sum(noise[:1] * volumes[:1]) / np.sum(volumes[:1])
+    wave = np.cos(2 * np.pi * (np.arange(len(noise)) + 0.5) / len(noise))[:, None, None]
+    white = noise - np.sum(noise * volumes) / np.sum(volumes)
+    return [jnp.asarray(s) for s in (wave * section, section + 1e-16 * noise, white)]
 
-    from hartmax import core3d as c
 
-    devs = jax.devices()
-    mesh = jax.sharding.Mesh(np.array(devs), ("x",))
-    # cells=25 -> ny*nz = 625 is not divisible by 2 or 3, exercising the all_to_all padding path.
-    base, fourier_n, initial = _fourier_schur_setup(8 * mesh.size, cells=25, mesh=mesh)
-    fourier_1 = replace(base, fourier_schur=True)
+@pytest.mark.parametrize("sharded", [False, True])
+def test_axial_modes_meet_the_3d_solve_from_any_start(sharded):
+    """The start fills the empty modes of the source too."""
+    (problem, solve), (_, reference) = _axial_stage(sharded), _axial_stage(False, separate=False)
+    sources = _axial_sources(problem.grid)
+    for source in sources:
+        for x0 in (None, 1e-2 * sources[-1]):
+            expected, stock = reference(source, x0=x0, rtol=1e-13)
+            found, info = solve(source, x0=x0, rtol=1e-13)
+            assert bool(info.converged) and int(info.iterations) <= int(stock.iterations) + 1
+            assert float(info.residual) <= 1e-13
+            assert float(jnp.max(jnp.abs(found - expected))) <= 1e-11 * float(jnp.max(jnp.abs(expected)))
 
-    def run(p):
-        return c.advance(p, 2, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3)
 
-    ref, f1, fn = run(base), run(fourier_1), run(fourier_n)
-    for out in (f1, fn):
-        assert bool(jnp.all(out.finite))
-        for left, right in zip(ref.velocity, out.velocity, strict=True):
-            np.testing.assert_allclose(left.data, right.data, rtol=1e-11, atol=1e-12, equal_nan=False)
-        np.testing.assert_allclose(
-            ref.pressure.data, out.pressure.data, rtol=1e-10, atol=1e-11, equal_nan=False
-        )
+@pytest.mark.parametrize("sharded", [False, True])
+def test_a_failed_axial_solve_is_nan_with_a_nan_gradient(sharded, monkeypatch):
+    """Also when only the forward solve fails: from zero the adjoint converges in 12 steps."""
+    whole = c.solve_axial_modes
+    for steps, start in ((1, 0.0), (12, 1e6)):
+        monkeypatch.setattr(c, "solve_axial_modes", functools.partial(whole, max_steps=steps))
+        problem, solve = _axial_stage(sharded)
+        source, *_, weight = _axial_sources(problem.grid)
 
-    # Direct stage solve with explicit nonzero x0 warm start.
-    visc_b = base.viscous_factorizations(c.RK3)[0]
-    visc_n = fourier_n.viscous_factorizations(c.RK3)[0]
-    dt, imp = float(base.dt), c.RK3.implicit[0]
-    shifts = tuple(1.0 + imp * dt * r for r in base.implicit_damping_rates)
-    coeff = imp * dt * float(base.viscosity)
-    _, _, _, solve_ref = c._stage(base.grid, base.conditions, base.pressure_conditions, shifts, coeff, visc_b)
-    _, _, _, solve_fn = c._stage(
-        fourier_n.grid, fourier_n.conditions, fourier_n.pressure_conditions, shifts, coeff, visc_n, True
+        def loss(source):  # linear: a finite cotangent
+            return jnp.sum(weight * solve(source, x0=start * weight, rtol=1e-10)[0])
+
+        value, slope = jax.value_and_grad(loss)(source)
+        assert bool(jnp.isnan(value)) and bool(jnp.all(jnp.isnan(slope)))
+
+
+def test_the_axial_mode_iteration_holds_no_collective():
+    sharded = len(jax.devices()) > 1
+    for separate in (True, False):  # the 3-D iteration holds some
+        problem, solve = _axial_stage(separate=separate)
+        text = solve.lower(jnp.zeros(problem.grid.shape), rtol=1e-13).compile().as_text()
+        found = re.findall(r"^.* (?:all-|reduce-scatter|collective-permute)[\w-]*\(.*$", text, re.M)
+        assert any("/while/" in line for line in found) == (sharded and not separate)
+        assert not (sharded and separate) or sum(" all-to-all" in line for line in found) == 4
+
+
+def test_axial_modes_need_uniform_periodic_x_and_closed_walls():
+    problem, _ = _axial_stage(False)
+
+    def separate(p):
+        return c.axial_modes_separate(p.grid, p.pressure_conditions, p.viscous_factorizations(c.RK3)[0])
+
+    odd, stretched = (
+        replace(problem, grid=replace(problem.grid, x=x))
+        for x in (uniform_faces(5, 0.0, 1.0), geometric_faces(8, 0.0, 1.0, 1.2))
     )
-    rng = np.random.default_rng(7)
-    rhs = jnp.asarray(rng.standard_normal(base.grid.shape), dtype=jnp.float64)
-    rhs = rhs - jnp.mean(rhs)
-    x0 = jnp.asarray(rng.standard_normal(base.grid.shape), dtype=jnp.float64) * 1e-2
-    q_ref, info_ref = solve_ref(rhs, x0=x0, rtol=1e-12)
-    q_fn, info_fn = solve_fn(rhs, x0=x0, rtol=1e-12)
-    assert bool(info_fn.converged) and int(info_fn.status) == int(info_ref.status)
-    np.testing.assert_allclose(q_fn, q_ref, rtol=1e-10, atol=1e-11, equal_nan=False)
+    spanwise = replace(problem, conditions=(*problem.conditions[:2], WRAPPED), wall_conductance=(0.0,) * 3)
+    assert all(map(separate, (problem, replace(problem, x_mesh=_x_mesh()), odd)))
+    assert not any(map(separate, (stretched, spanwise, replace(problem, precision="mixed"))))
+    assert not c.axial_modes_separate(problem.grid, problem.pressure_conditions, None)
 
 
-def test_fourier_schur_grad():
-    """Implicit reverse-mode derivative through x-Fourier Schur matches finite differences."""
-    from hartmax import core3d as c
-
-    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
-    base, fourier_n, initial = _fourier_schur_setup(8 * mesh.size, cells=24, mesh=mesh)
-
-    def loss(p, scale):
-        return jnp.sum(
-            c.advance(p, 1, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3, field_scale=scale)
-            .velocity[0]
-            .data[:-1]
-            ** 2
-        )
-
-    h = 1e-5
-    fd = (loss(base, 1.0 + h) - loss(base, 1.0 - h)) / (2 * h)
-    np.testing.assert_allclose(jax.jit(jax.grad(lambda s: loss(fourier_n, s)))(1.0), fd, rtol=1e-6)
-
-
-def test_fourier_schur_validation_and_failure_contract():
-    """Invalid grids/configurations raise ValueError, and non-convergence returns NaN + failure status."""
-    from dataclasses import replace
-
-    import solvax
-
-    from hartmax import core3d as c
-
-    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
-    base, fourier_n, initial = _fourier_schur_setup(8 * mesh.size, cells=24, mesh=mesh)
-    fourier_1 = replace(base, fourier_schur=True)
-    grid = base.grid
-
-    nonuniform = np.cumsum(np.array([0.0, 0.1, 0.2, 0.3, 0.4]))
-    with pytest.raises(ValueError, match="uniform x"):
-        replace(base, grid=Grid(nonuniform, grid.y_faces, grid.z_faces), fourier_schur=True)
-    with pytest.raises(ValueError, match="even"):
-        replace(base, grid=Grid(uniform_faces(5, 0.0, 1.0), grid.y_faces, grid.z_faces), fourier_schur=True)
-    with pytest.raises(ValueError, match="viscous"):
-        c.advance(fourier_1, 1, initial, viscous=None, scheme=c.RK3)
-
-    # Non-converged solve must match the default failure contract: NaN output, converged=False, MAX_ITERATIONS.
-    visc_n = fourier_n.viscous_factorizations(c.RK3)[0]
-    dt, imp = float(base.dt), c.RK3.implicit[0]
-    shifts = tuple(1.0 + imp * dt * r for r in base.implicit_damping_rates)
-    coeff = imp * dt * float(base.viscosity)
-    kinds = [sc.kind for sc in base.pressure_conditions]
-    schur = solvax.fast_diagonal_schur(grid.widths, kinds, shifts, coeff)
-    rhs = jnp.asarray(np.random.default_rng(13).standard_normal(grid.shape), dtype=jnp.float64)
-    q_fail, info_fail = c._fourier_schur_solve(
-        grid, base.pressure_conditions, schur, visc_n, shifts, coeff, rhs, 1e-12, None, max_steps=1
-    )
-    from solvax.pcg import MAX_ITERATIONS
-
-    assert not bool(info_fail.converged)
-    assert int(info_fail.status) == int(MAX_ITERATIONS)
-    assert bool(jnp.all(jnp.isnan(q_fail)))
-
-
-def test_fourier_schur_uniform_x_rhs():
-    """A right-hand side uniform in x (k>=1 zero or round-off) converges with CONVERGED and no NaN."""
-    from dataclasses import replace
-
-    from solvax.pcg import CONVERGED
-
-    from hartmax import core3d as c
-
-    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
-    base, _, _ = _fourier_schur_setup(8 * mesh.size, cells=24, mesh=mesh)
-    nx, ny, nz = base.grid.shape
-    rng = np.random.default_rng(99)
-    rhs_unif = jnp.broadcast_to(jnp.asarray(rng.standard_normal((ny, nz)))[None], (nx, ny, nz))
-    rhs_roundoff = rhs_unif + jnp.asarray(rng.standard_normal((nx, ny, nz)) * 1e-16)
-    x0 = jnp.asarray(rng.standard_normal((nx, ny, nz)) * 1e-2)
-
-    dt, imp = float(base.dt), c.RK3.implicit[0]
-    shifts = tuple(1.0 + imp * dt * r for r in base.implicit_damping_rates)
-    coeff = imp * dt * float(base.viscosity)
-    _, _, _, solve_ref = c._stage(
-        base.grid,
-        base.conditions,
-        base.pressure_conditions,
-        shifts,
-        coeff,
-        base.viscous_factorizations(c.RK3)[0],
-    )
-
-    for m in (None, mesh):
-        p = replace(base, x_mesh=m, fourier_schur=True)
-        _, _, _, solve_r2 = c._stage(
-            p.grid,
-            p.conditions,
-            p.pressure_conditions,
-            shifts,
-            coeff,
-            p.viscous_factorizations(c.RK3)[0],
-            True,
-        )
-        for rhs_in in (rhs_unif, rhs_roundoff):
-            for x0_in in (None, x0):
-                q_ref, _ = solve_ref(rhs_in, x0=x0_in, rtol=1e-12)
-                q_r2, info = solve_r2(rhs_in, x0=x0_in, rtol=1e-12)
-                assert bool(info.converged) and int(info.status) == int(CONVERGED)
-                assert bool(jnp.all(jnp.isfinite(q_r2)))
-                np.testing.assert_allclose(q_r2, q_ref, rtol=1e-10, atol=1e-11, equal_nan=False)
+def test_the_developed_duct_meets_shercliffs_flow_rate():
+    """Hartmann 20 between insulating walls, from noise: 0.9 % high at 32 cells."""
+    base = c.duct_problem(hartmann=20.0, cells=32)
+    grid = replace(base.grid, x=uniform_faces(4 * len(jax.devices()), 0.0, 1.0))
+    problem = replace(base, grid=grid, dt=0.005, x_mesh=_x_mesh())
+    viscous = problem.viscous_factorizations()
+    run = c.advance(problem, 300, _axial_noise(problem, 1e-2), viscous=viscous)
+    assert int(jnp.max(run.stage_iterations)) > 1
+    areas = grid.face_areas(0)[0]
+    means = np.sum(np.asarray(run.velocity[0].data) * areas, axis=(1, 2)) / np.sum(areas)
+    np.testing.assert_allclose(means, flow_rate(20.0, 64), rtol=0.01)
+    np.testing.assert_allclose(means, means[0], rtol=1e-12)

@@ -105,7 +105,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -149,9 +148,11 @@ from .poisson import (
     FastDiagonalThinWallPoisson,
     _nearer_first_wall,
     _wall_cells,
+    axial_modes_separate,
     fast_diagonal_helmholtz,
     fast_diagonal_poisson,
     fast_diagonal_thin_wall_poisson,
+    solve_axial_modes,
     variable_helmholtz,
 )
 
@@ -562,11 +563,6 @@ class ChannelProblem:
     own conditions, with at least one end grounded (``DIRICHLET``, the potential zero): an electrode, for
     the driven currents of :func:`face_currents`. It takes no conducting wall beside it.
 
-    ``fourier_schur`` switches the pressure Schur complement from the 3-D PCG to an x-Fourier
-    decoupled per-mode 2-D ``(y, z)`` PCG (device-local loops under ``x_mesh``). Valid only for
-    uniform periodic ``x`` with even ``nx >= 2``, wall-bounded ``y`` and ``z``, viscous
-    factorizations, and no ``open_circuit_axes``; odd ``nx`` is refused.
-
     The wall fields are the static pattern and the values the host factorization is built from. A
     wall parameter under a derivative rides as an argument instead: :meth:`with_walls` attaches the
     factorization built from it in the trace as ``potential_walls``, which is neither hashed nor
@@ -590,7 +586,6 @@ class ChannelProblem:
     slip: tuple = ((False, False), (False, False), (False, False))
     electric_conditions: tuple[BoundaryCondition, BoundaryCondition, BoundaryCondition] | None = None
     x_mesh: jax.sharding.Mesh | None = dataclasses.field(default=None, kw_only=True)
-    fourier_schur: bool = dataclasses.field(default=False, kw_only=True)
     potential_walls: object = dataclasses.field(default=None, compare=False, hash=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -634,21 +629,6 @@ class ChannelProblem:
             raise NotImplementedError(
                 "a Hartmann channel takes insulating walls: a wall would carry current along it"
             )
-        if self.fourier_schur:
-            if not self.conditions[0].is_periodic or any(
-                c.is_periodic or c.is_mixed for c in self.conditions[1:]
-            ):
-                raise ValueError("fourier_schur requires periodic x and wall-bounded y and z")
-            if self.open_circuit_axes:
-                raise ValueError("fourier_schur does not support open_circuit_axes")
-            nx = self.grid.shape[0]
-            if nx < 2 or nx % 2 != 0:
-                raise ValueError("fourier_schur requires an even number of x cells")
-            dx = self.grid.widths[0][0]
-            if not np.allclose(self.grid.widths[0], dx, rtol=1e-13, atol=0):
-                raise ValueError("fourier_schur requires a uniform x grid")
-            if self.x_mesh is not None and (self.x_mesh.axis_names != ("x",) or nx % self.x_mesh.size != 0):
-                raise ValueError("fourier_schur requires a 1-D x_mesh dividing nx evenly")
         # True float32 contractions unless the user chose a precision; see hartmax.enable_x64.
         _pin_matmul_precision()
 
@@ -1466,194 +1446,7 @@ def _step(
     return velocity, pressure, potential, (jnp.sum(iterations), jnp.max(residual))
 
 
-def _pack_rfft(arr: jnp.ndarray) -> jnp.ndarray:
-    """Pack real ``rfft`` along axis 0 into ``nx`` real components ``[Re(0), Re(nx/2), Re(1..), Im(1..)]``."""
-    spec = jnp.fft.rfft(arr, axis=0)
-    return jnp.concatenate([spec[:1].real, spec[-1:].real, spec[1:-1].real, spec[1:-1].imag], axis=0)
-
-
-def _unpack_irfft(packed: jnp.ndarray, nx: int) -> jnp.ndarray:
-    """Inverse of :func:`_pack_rfft` along axis 0."""
-    half = nx // 2
-    mid = jax.lax.complex(packed[2 : half + 1], packed[half + 1 :])
-    c0, cn = packed[:1].astype(mid.dtype), packed[1:2].astype(mid.dtype)
-    return jnp.fft.irfft(jnp.concatenate([c0, mid, cn], axis=0), n=nx, axis=0)
-
-
-def _fourier_schur_solve(grid, scalar, schur, viscous, shifts, coefficient, rhs, rtol, x0, max_steps=200):
-    """Solve ``-D H^-1 G q = rhs`` by decoupling uniform periodic ``x`` into device-local 2-D ``(y, z)`` PCGs."""
-    from jax.sharding import PartitionSpec as P
-
-    from . import ops
-
-    nx, ny, nz = grid.shape
-    dx = float(grid.widths[0][0])
-    dtype = rhs.dtype
-    mesh = viscous[0].x_mesh
-    if (
-        viscous[0].values[1].size != ny
-        or viscous[1].values[1].size != ny - 1
-        or viscous[2].values[2].size != nz - 1
-    ):
-        raise ValueError("fourier_schur requires impermeable wall-normal velocity faces on y and z")
-
-    with jax.ensure_compile_time_eval():
-        half = nx // 2
-        ks = np.concatenate([[0, half], np.arange(1, half), np.arange(1, half)])
-        ws = np.concatenate([[1.0, 1.0], np.full(nx - 2, 2.0)])
-        k2_all = jnp.asarray(4.0 * (np.sin(np.pi * ks / nx) / dx) ** 2, dtype=dtype)
-        w_all = jnp.asarray(ws, dtype=dtype)
-        sing_all = jnp.asarray(ks == 0)
-
-        dy = jnp.asarray(grid.widths[1], dtype=dtype)[:, None]
-        dz = jnp.asarray(grid.widths[2], dtype=dtype)[None, :]
-        vol_yz = dx * dy * dz
-        vol_sum = jnp.sum(vol_yz)
-        inv_dy = jnp.asarray(ops.host_array(grid, ops._inverse_distances, 1, scalar[1], dtype=dtype))[
-            0, 1:ny, 0
-        ][:, None]
-        inv_dz = jnp.asarray(ops.host_array(grid, ops._inverse_distances, 2, scalar[2], dtype=dtype))[
-            0, 0, 1:nz
-        ][None, :]
-
-        h_vecs = tuple(
-            (jnp.asarray(v.vectors[1], dtype=dtype), jnp.asarray(v.vectors[2], dtype=dtype)) for v in viscous
-        )
-        h_roots = tuple(
-            jnp.asarray(v.scales[1], dtype=dtype)[:, None] * jnp.asarray(v.scales[2], dtype=dtype)[None, :]
-            for v in viscous
-        )
-        h_eigs = tuple(
-            jnp.asarray(v.values[1], dtype=dtype)[:, None] + jnp.asarray(v.values[2], dtype=dtype)[None, :]
-            for v in viscous
-        )
-
-        p_qy, p_qz = jnp.asarray(schur.basis[1], dtype=dtype), jnp.asarray(schur.basis[2], dtype=dtype)
-        p_iy, p_iz = jnp.asarray(schur.inverse[1], dtype=dtype), jnp.asarray(schur.inverse[2], dtype=dtype)
-        ev_y = jnp.asarray(schur.eigenvalues[1], dtype=dtype)[:, None]
-        ev_z = jnp.asarray(schur.eigenvalues[2], dtype=dtype)[None, :]
-        zero_yz = (jnp.arange(ny)[:, None] == 0) & (jnp.arange(nz)[None, :] == 0)
-
-    shifts_arr = jnp.asarray(shifts, dtype=dtype)
-    coeff_arr = jnp.asarray(coefficient, dtype=dtype)
-    tol_rel = (1.0e-11 if dtype == jnp.float64 else 1.0e-5) if rtol is None else float(rtol)
-
-    def local_solve(rhs_slab, x0_slab, sh_arr, co_arr):
-        def to_modes(slab):
-            if mesh is None:
-                return _pack_rfft(slab)
-            size = math.prod(slab.shape[1:])
-            flat = jnp.pad(slab.reshape(slab.shape[0], size), ((0, 0), (0, -size % mesh.size)))
-            lines = jax.lax.all_to_all(flat, "x", split_axis=1, concat_axis=0, tiled=True)
-            modes = jax.lax.all_to_all(_pack_rfft(lines), "x", split_axis=0, concat_axis=1, tiled=True)
-            return modes[:, :size].reshape(slab.shape)
-
-        def from_modes(modes):
-            if mesh is None:
-                return _unpack_irfft(modes, nx)
-            size = math.prod(modes.shape[1:])
-            flat = jnp.pad(modes.reshape(modes.shape[0], size), ((0, 0), (0, -size % mesh.size)))
-            packed = jax.lax.all_to_all(flat, "x", split_axis=1, concat_axis=0, tiled=True)
-            slab = jax.lax.all_to_all(_unpack_irfft(packed, nx), "x", split_axis=0, concat_axis=1, tiled=True)
-            return slab[:, :size].reshape(modes.shape)
-
-        if x0_slab is None:
-            rhs_k = to_modes(rhs_slab)
-            x0_k = jnp.zeros_like(rhs_k)
-        else:
-            both = to_modes(jnp.stack([rhs_slab, x0_slab], axis=-1))
-            rhs_k, x0_k = both[..., 0], both[..., 1]
-
-        local_m = rhs_k.shape[0]
-        start = 0 if mesh is None else jax.lax.axis_index("x") * local_m
-        k2 = jax.lax.dynamic_slice(k2_all, (start,), (local_m,))
-        w_m = jax.lax.dynamic_slice(w_all, (start,), (local_m,))
-        sing = jax.lax.dynamic_slice(sing_all, (start,), (local_m,))
-
-        mean_rhs = jnp.sum(rhs_k * vol_yz[None], axis=(1, 2), keepdims=True) / vol_sum
-        b_local = jnp.where(sing[:, None, None], rhs_k - mean_rhs, rhs_k) * vol_yz[None]
-        local_bn2 = jnp.sum(w_m * jnp.sum(b_local * b_local, axis=(1, 2))) / nx
-        sh_stop, co_stop = jax.lax.stop_gradient(sh_arr), jax.lax.stop_gradient(co_arr)
-
-        def solve_one(b_m, x0_m, k2_m, sing_m):
-            def proj(v):
-                return jnp.where(sing_m, v - jnp.sum(v * vol_yz) / vol_sum, v)
-
-            def schur_2d(q):
-                def hinv(axis, arr):
-                    vy, vz = h_vecs[axis]
-                    root = h_roots[axis]
-                    denom = sh_arr[axis] - co_arr * (h_eigs[axis] - k2_m)
-                    return (vy @ ((vy.T @ (arr * root) @ vz) / denom) @ vz.T) / root
-
-                tx = k2_m * hinv(0, q)
-                uy = jnp.pad(hinv(1, (q[1:, :] - q[:-1, :]) * inv_dy), ((1, 1), (0, 0)))
-                uz = jnp.pad(hinv(2, (q[:, 1:] - q[:, :-1]) * inv_dz), ((0, 0), (1, 1)))
-                return vol_yz * (tx - (uy[1:, :] - uy[:-1, :]) / dy - (uz[:, 1:] - uz[:, :-1]) / dz)
-
-            total_eig = k2_m + ev_y + ev_z
-            sym = (
-                k2_m / (sh_stop[0] + co_stop * total_eig)
-                + ev_y / (sh_stop[1] + co_stop * total_eig)
-                + ev_z / (sh_stop[2] + co_stop * total_eig)
-            )
-            keep = ~(sing_m & zero_yz)
-            safe_sym = jnp.where(keep, sym, 1.0)
-
-            def precond_2d(r):
-                t = p_iy @ proj(r / vol_yz) @ p_iz.T
-                return proj(p_qy @ jnp.where(keep, t / safe_sym, 0.0) @ p_qz.T)
-
-            # Per-mode rtol guarantees global ||r|| <= tol_rel ||b|| by Parseval's identity.
-            found = solvax.pcg_linear_solve(
-                schur_2d,
-                b_m,
-                x0=proj(x0_m),
-                precond=precond_2d,
-                rtol=tol_rel,
-                atol=0.0,
-                max_steps=max_steps,
-                symmetric=True,
-                nan_on_failure=True,
-            )
-            return (
-                proj(found.x),
-                found.converged & jnp.isfinite(found.residual_norm),
-                found.iterations,
-                found.residual_norm,
-                found.status,
-            )
-
-        q_k, ok_m, it_m, rn_m, st_m = jax.vmap(solve_one)(b_local, x0_k, k2, sing)
-        rn2_loc = jnp.sum(w_m * (rn_m * rn_m)) / nx
-        if mesh is None:
-            global_bn2, rn2_glob = local_bn2, rn2_loc
-            it_glob, ok_glob, st_glob = jnp.max(it_m), jnp.all(ok_m), jnp.max(st_m)
-        else:
-            sums = jax.lax.psum(jnp.stack([local_bn2, rn2_loc]), "x")
-            global_bn2, rn2_glob = sums[0], sums[1]
-            it_glob = jax.lax.pmax(jnp.max(it_m), "x")
-            ok_glob = jax.lax.pmin(jnp.all(ok_m).astype(jnp.int32), "x").astype(bool)
-            st_glob = jax.lax.pmax(jnp.max(st_m), "x")
-        rel_res = jnp.where(
-            global_bn2 > 0.0, jnp.sqrt(rn2_glob / jnp.where(global_bn2 > 0.0, global_bn2, 1.0)), 0.0
-        )
-        q_k = jnp.where(ok_glob, q_k, jnp.nan)
-        return from_modes(q_k), ok_glob, it_glob, rel_res, st_glob
-
-    if mesh is None:
-        q_out, ok, iters, rel_res, status = local_solve(rhs, x0, shifts_arr, coeff_arr)
-    else:
-        in_specs = (P("x"), None if x0 is None else P("x"), P(), P())
-        out_specs = (P("x"), P(), P(), P(), P())
-        q_out, ok, iters, rel_res, status = jax.shard_map(
-            local_solve, mesh=mesh, in_specs=in_specs, out_specs=out_specs, check_vma=False
-        )(rhs, x0, shifts_arr, coeff_arr)
-    info = solvax.SpdSolveInfo(ok, iters, rel_res, status, jnp.zeros((), dtype))
-    return q_out, info
-
-
-def _stage(grid, conditions, scalar, shifts, coefficient, viscous, fourier_schur: bool = False):
+def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
     """``H^-1`` per component, ``G``, the face constraints and a jitted pressure solve, built for one stage.
 
     On an inflow-outflow axis the pressure is Neumann at the inlet and Dirichlet at the outlet, and SOLVAX's
@@ -1685,47 +1478,20 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous, fourier_schur
         kinds = [c.kinds if c.is_mixed else c.kind for c in scalar]
         schur = solvax.fast_diagonal_schur(grid.widths, kinds, shifts, coefficient)
     widths = grid.volume_factors()
+    separate = axial_modes_separate(grid, scalar, viscous)
 
     def solve(rhs, rtol=None, x0=None):
-        if fourier_schur:
-            if viscous is None or open_axes:
-                raise ValueError("fourier_schur requires viscous factorizations and closed y, z walls")
-            return _fourier_schur_solve(grid, scalar, schur, viscous, shifts, coefficient, rhs, rtol, x0)
+        if separate:
+            return solve_axial_modes(grid, scalar, schur, viscous, shifts, coefficient, rhs, rtol, x0)
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
-            # The duplicate x face belongs at the field boundary only. Inside
-            # PCG it would force a redistribution on every operator action.
-            packed = (
-                viscous is not None
-                and viscous[0].x_mesh is not None
-                and scalar[0].is_periodic
-                and all(not c.is_periodic for c in scalar[1:])
-            )
-            if packed:
-                from . import ops
-
-                inv_dx = ops.host_array(grid, ops._inverse_distances, 0, scalar[0], dtype=rhs.dtype)[:-1]
-                area = ops._product(grid, ops._area_factors, (0,), rhs.dtype)
-                ivol = ops._product(grid, ops._inverse_volume_factors, (), rhs.dtype)
-
-                def packed_gradient(q):
-                    return ((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:])
-
-                def packed_div(fields):
-                    flux = area * fields[0]
-                    total = (jnp.roll(flux, -1, axis=0) - flux) * ivol
-                    for axis in (1, 2):
-                        face = Field(fields[axis], velocity_offset(axis), grid)
-                        total = total + ops.axis_divergence(face, axis).data
-                    return total
-
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
-                gradient=packed_gradient if packed else gradient,
-                divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
-                helmholtz=(viscous[0]._direct, *inverse[1:]) if packed else inverse,
+                gradient=gradient,
+                divergence=lambda fields: divergence(constrained(fields)).data,
+                helmholtz=inverse,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
@@ -1812,7 +1578,7 @@ def _advance_momentum(
         )
     build = _kept if dynamic is None else _stage
     inverse, gradient, constrained, solve = build(
-        grid, problem.conditions, scalar, shifts, coefficient, viscous, problem.fourier_schur
+        grid, problem.conditions, scalar, shifts, coefficient, viscous
     )
     per_component = tuple(component_conditions(problem, axis) for axis in range(3))
     transport = (

@@ -61,6 +61,7 @@ from .grid import (
     uniform_faces,
 )
 from .ops import (
+    axis_divergence,
     divergence,
     face_conductivity,
     face_gradient,
@@ -80,12 +81,14 @@ __all__ = [
     "assemble_staggered_axis_operator",
     "assemble_thick_wall_operator",
     "assemble_thin_wall_operator",
+    "axial_modes_separate",
     "azimuthal_eigenvalues",
     "fast_diagonal_helmholtz",
     "fast_diagonal_poisson",
     "fast_diagonal_polar_poisson",
     "fast_diagonal_thin_wall_poisson",
     "free_slice",
+    "solve_axial_modes",
     "variable_helmholtz",
 ]
 
@@ -1909,3 +1912,125 @@ def _slab_solve(f, data):
         return center(out) if singular else out
 
     return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(data)
+
+
+def axial_modes_separate(grid, scalar, viscous) -> bool:
+    """Whether the Schur complement splits by x mode: uniform periodic x between closed walls."""
+    return (
+        viscous is not None
+        and viscous[0].precision == "state"
+        and grid.shape[0] > 1
+        and scalar[0].is_periodic
+        and np.allclose(grid.widths[0], grid.widths[0][0], rtol=1e-13, atol=0)
+        and all(c.kinds == (NEUMANN, NEUMANN) for c in scalar[1:])
+        and all(viscous[a].slices[a] == slice(1, grid.shape[a]) for a in (1, 2))
+    )
+
+
+def solve_axial_modes(grid, scalar, schur, viscous, shifts, coefficient, rhs, rtol, x0, max_steps=200):
+    """Solve ``-D H^-1 G q = rhs`` by one conjugate-gradient solve in ``(y, z)`` per x mode.
+
+    A mode of eigenvalue ``k2`` adds ``coefficient k2`` to each shift of the same factors on a grid one cell long.
+    The x basis is orthonormal, so squared residuals add up over the modes: each stops at the larger of ``rtol /
+    sqrt(2)`` of its own source and ``rtol / sqrt(2 nx)`` of the whole one, which bounds the total by ``rtol`` and
+    asks nothing of an empty mode. The iterations hold no collective. A failure is NaN, derivatives included.
+    """
+    mesh, nx, dtype = viscous[0].x_mesh, grid.shape[0], rhs.dtype
+    basis, k2 = viscous[1].vectors[0], jnp.asarray(-viscous[1].values[0], dtype)
+    line, unit = Grid(grid.x_faces[:2], grid.y_faces, grid.z_faces), np.ones((1, 1))
+    volumes = functools.reduce(np.multiply, line.volume_factors()).astype(dtype)
+    total = np.sum(volumes)
+    rtol = ((1.0e-11 if dtype == jnp.float64 else 1.0e-5) if rtol is None else rtol) / np.sqrt(2)
+
+    def along_x(matrix, slab):
+        def lines(values, *_):
+            return jnp.tensordot(jnp.asarray(matrix, dtype), values, axes=1)
+
+        return lines(slab) if mesh is None else solvax.map_slab_lines(lines, slab, mesh)
+
+    def reduced(reduction, value):
+        return value if mesh is None else reduction(value, "x")
+
+    def local(fields, shifts, coefficient):
+        modes = along_x(basis.T, fields)[:, None]
+        rank = 0 if mesh is None else jax.lax.axis_index("x")
+        kept = jax.lax.dynamic_slice_in_dim(k2, rank * len(modes), len(modes))
+
+        def mode(k2, shifts, coefficient):
+            """One mode's operator and preconditioner; ``gauge`` fixes the constant of the mean mode."""
+            helmholtz = [
+                replace(
+                    v,
+                    grid=line,
+                    vectors=(unit, *v.vectors[1:]),
+                    values=(np.zeros(1), *v.values[1:]),
+                    scales=(v.scales[0][:1], *v.scales[1:]),
+                    slices=(slice(0, 1), *v.slices[1:]),
+                    x_mesh=None,
+                    shift=shift + coefficient * k2,
+                    coefficient=coefficient,
+                )
+                for v, shift in zip(viscous, shifts)
+            ]
+            spectral = jax.lax.stop_gradient(
+                replace(
+                    schur,
+                    basis=(unit, *schur.basis[1:]),
+                    inverse=(unit, *schur.inverse[1:]),
+                    eigenvalues=(k2[None], *schur.eigenvalues[1:]),
+                    volumes=volumes,
+                    component_shifts=shifts,
+                    viscous_coefficient=coefficient,
+                )
+            )
+            constant = jnp.where(k2 == 0, spectral.scale, spectral.symbol()[0, 0, 0])
+            gauge = jnp.where(k2 == 0, constant, 0.0)
+
+            def operator(q):
+                out = k2 * helmholtz[0]._direct(q) + gauge * jnp.sum(volumes * q) / total
+                for axis in (1, 2):
+                    slope = face_gradient(Field(q, (CENTER,) * 3, line), axis, scalar[axis])
+                    out = out - axis_divergence(helmholtz[axis].solve(slope), axis).data
+                return volumes * out
+
+            return operator, lambda r: spectral.solve(r / volumes) + jnp.sum(r) / (constant * total)
+
+        def solve(_, b, x0=None):
+            norm = jnp.sqrt(reduced(jax.lax.psum, jnp.sum(b * b)))
+            norm = jnp.where(norm == 0, 1.0, norm)
+            controls = dict(rtol=rtol, atol=rtol / np.sqrt(nx), max_steps=max_steps)
+
+            def one(b, x0, k2):
+                operator, precond = mode(k2, *jax.lax.stop_gradient((shifts, coefficient)))
+                return solvax.pcg(operator, b, x0=x0, precond=precond, **controls)
+
+            found = jax.vmap(one)(b / norm, None if x0 is None else x0 / norm, kept)
+            residual = jnp.sqrt(reduced(jax.lax.psum, jnp.sum(found.residual_norm**2)))
+            worst = jnp.stack([~found.converged, found.iterations, found.status])
+            failed, iterations, status = reduced(jax.lax.pmax, jnp.max(worst, axis=1))
+            info = (failed == 0, iterations, residual, status)
+            return found.x * norm * jnp.where(failed == 0, 1.0, jnp.nan), info
+
+        guess = jax.lax.stop_gradient(modes[..., 1]) if fields.shape[-1] == 2 else None
+        q, info = jax.lax.custom_linear_solve(
+            lambda q: jax.vmap(lambda q, k2: mode(k2, shifts, coefficient)[0](q))(q, kept),
+            modes[..., 0] * volumes,
+            solve=functools.partial(solve, x0=guess),
+            transpose_solve=solve,
+            symmetric=True,
+            has_aux=True,
+        )
+        mean = jnp.sum(volumes * q, axis=(1, 2, 3), keepdims=True) / total
+        q = q - jnp.where(kept[:, None, None, None] == 0, mean, 0.0)
+        # The adjoint of a failed solve may converge: this makes its cotangent NaN.
+        q = q * jax.lax.stop_gradient(jnp.where(jnp.isfinite(q), 1.0, jnp.nan))
+        return along_x(basis, q[:, 0]), info
+
+    if mesh is not None:
+        P = jax.sharding.PartitionSpec
+        local = jax.shard_map(
+            local, mesh=mesh, in_specs=(P("x"), P(), P()), out_specs=(P("x"), P()), check_vma=False
+        )
+    fields = jnp.stack([rhs] if x0 is None else [rhs, x0], axis=-1)
+    q, info = local(fields, jnp.asarray(shifts, dtype), jnp.asarray(coefficient, dtype))
+    return q, solvax.SpdSolveInfo(*info, jnp.zeros((), dtype))
