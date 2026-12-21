@@ -139,6 +139,7 @@ _TEST_SHARDS = {
     "api_gradients": tuple(
         f"tests/test_problem.py::{name}"
         for name in (
+            "test_transient_wall_conductance_gradient",
             "test_resolved_layers_differentiate_in_conductivity_and_thickness_as_the_thin_wall_does_to_a_percent",
             "test_the_wall_conductance_derivative_meets_the_derivative_standard",
             "test_two_conducting_axes_differentiate_through_the_corner_correction",
