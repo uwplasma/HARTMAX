@@ -1870,7 +1870,7 @@ def _slab_solve(f, data):
     if f.precision != "state":
         raise ValueError("slab solves require state precision")
     dx = f.grid.widths[0][0]
-    if data.dtype != jnp.float64 or not np.allclose(f.grid.widths[0], dx, rtol=1e-13, atol=0):
+    if data.dtype != jnp.float64 or not _uniform_x(f.grid):
         raise ValueError("require uniform axial mesh and float64")
     if getattr(f, "corner_fix", None) is not None or getattr(f, "corner_gain", None) is not None:
         raise ValueError("multiple conducting axes require additional corrections")
@@ -1914,6 +1914,11 @@ def _slab_solve(f, data):
     return jax.shard_map(local, mesh=mesh, in_specs=P("x"), out_specs=P("x"), check_vma=False)(data)
 
 
+def _uniform_x(grid) -> bool:
+    """Whether the x widths agree to the rounding of the faces."""
+    return np.ptp(grid.widths[0]) <= 1e-15 * np.max(np.abs(grid.x))
+
+
 def axial_modes_separate(grid, scalar, viscous) -> bool:
     """Whether the Schur complement splits by x mode: uniform periodic x between closed walls."""
     return (
@@ -1921,7 +1926,7 @@ def axial_modes_separate(grid, scalar, viscous) -> bool:
         and viscous[0].precision == "state"
         and grid.shape[0] > 1
         and scalar[0].is_periodic
-        and np.allclose(grid.widths[0], grid.widths[0][0], rtol=1e-13, atol=0)
+        and _uniform_x(grid)
         and all(c.kinds == (NEUMANN, NEUMANN) for c in scalar[1:])
         and all(viscous[a].slices[a] == slice(1, grid.shape[a]) for a in (1, 2))
     )

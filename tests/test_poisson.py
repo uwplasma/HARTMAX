@@ -939,16 +939,17 @@ def test_the_axial_mode_iteration_holds_no_collective():
 def test_axial_modes_need_uniform_periodic_x_and_closed_walls():
     problem, _ = _axial_stage(False)
 
-    def separate(p):
-        return c.axial_modes_separate(p.grid, p.pressure_conditions, p.viscous_factorizations(c.RK3)[0])
+    def separate(p, x=problem.grid.x):
+        viscous = p.viscous_factorizations(c.RK3)[0]
+        return c.axial_modes_separate(replace(p.grid, x=x), p.pressure_conditions, viscous)
 
-    odd, stretched = (
-        replace(problem, grid=replace(problem.grid, x=x))
-        for x in (uniform_faces(5, 0.0, 1.0), geometric_faces(8, 0.0, 1.0, 1.2))
-    )
     spanwise = replace(problem, conditions=(*problem.conditions[:2], WRAPPED), wall_conductance=(0.0,) * 3)
-    assert all(map(separate, (problem, replace(problem, x_mesh=_x_mesh()), odd)))
-    assert not any(map(separate, (stretched, spanwise, replace(problem, precision="mixed"))))
+    assert separate(problem) and separate(replace(problem, x_mesh=_x_mesh()))
+    for x in (uniform_faces(5, 0.0, 1.0), uniform_faces(1024, 0.0, 2 * np.pi)):
+        assert separate(problem, x)
+    for ratio in (1.2, 1.0001):
+        assert not separate(problem, geometric_faces(8, 0.0, 1.0, ratio))
+    assert not separate(spanwise) and not separate(replace(problem, precision="mixed"))
     assert not c.axial_modes_separate(problem.grid, problem.pressure_conditions, None)
 
 
