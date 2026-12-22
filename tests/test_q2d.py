@@ -446,3 +446,52 @@ def test_q2d_model_contract_refinement_and_failures():
     for action, message in invalid:
         with pytest.raises(ValueError, match=message):
             action()
+
+
+@pytest.mark.physics
+def test_a_plane_split_over_devices_is_the_one_device_plane():
+    """Several modes and an odd ``ny`` exercise the nonlinear term and the padded columns."""
+    code = """
+import re, jax, jax.numpy as jnp, numpy as np
+from dataclasses import replace
+from hartmax.q2d import Q2DProblem, evolve_q2d, solve_q2d
+rng = np.random.default_rng(396)
+for ny in (14, 17):
+    field, forcing = rng.standard_normal((2, 12, ny))
+    problem = Q2DProblem(field, forcing, viscosity=0.02, dt=0.01, steps=5, history_stride=2)
+    whole = solve_q2d(problem)
+    resumed = solve_q2d(replace(problem, spectrum=whole.spectrum))
+    direction = rng.standard_normal(field.shape)
+    def energy(field, mesh):
+        return jnp.sum(evolve_q2d(field, forcing=forcing, steps=3, x_mesh=mesh)[1] ** 2)
+    for count in (2, 3, 4):
+        mesh = jax.sharding.Mesh(np.array(jax.devices()[:count]), ("x",))
+        split = solve_q2d(replace(problem, x_mesh=mesh))
+        assert split.vorticity.addressable_shards[0].data.shape == (12 // count, ny)
+        again = solve_q2d(replace(problem, x_mesh=mesh, spectrum=whole.spectrum))
+        for one, many in ((whole, split), (resumed, again)):
+            for name in ("vorticity", "spectrum", "velocity_x", "velocity_y", "vorticity_history"):
+                np.testing.assert_allclose(getattr(many, name), getattr(one, name), rtol=0, atol=1e-12)
+        gradient = jax.jit(jax.grad(energy), static_argnums=1)
+        np.testing.assert_allclose(gradient(field, mesh), gradient(field, None), rtol=0, atol=1e-11)
+        tangent = jax.jvp(lambda f: energy(f, mesh), (field,), (direction,))[1]
+        np.testing.assert_allclose(tangent, jnp.vdot(gradient(field, mesh), direction), rtol=1e-11)
+        program = jax.jit(lambda f: evolve_q2d(f, forcing=forcing, steps=1, x_mesh=mesh)).lower(field).compile()
+        exchanges = re.findall(r" (all-[a-z-]+|collective-permute)(?:-start)?\\(", program.as_text())
+        # The state, the forcing and the last fields, and one exchange each way in the four stages.
+        assert exchanges == ["all-to-all"] * 11, exchanges
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={
+            **os.environ,
+            "JAX_PLATFORMS": "cpu",
+            "JAX_ENABLE_X64": "true",
+            "XLA_FLAGS": "--xla_force_host_platform_device_count=4",
+            "JAX_NUM_CPU_DEVICES": "4",
+        },
+    )
+    assert done.returncode == 0, done.stderr
