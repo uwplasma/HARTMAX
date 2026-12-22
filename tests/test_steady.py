@@ -24,7 +24,7 @@ from hartmax.grid import (
     wall_resolving_faces,
 )
 from hartmax.ops import face_gradient
-from hartmax.steady import momentum_terms, solve_steady_state, steady_residual
+from hartmax.steady import endpoint_pressure, momentum_terms, solve_steady_state, steady_residual
 from validation.shercliff import flow_rate, hartmann_wall_current, quadrant_flow_rate
 from validation.thermal import h1_series, h2_series, plate_nusselt
 
@@ -81,6 +81,26 @@ def _duct(
         dt=dt,
         wall_conductance=(0.0, conductance, 0.0),
     )
+
+
+def test_endpoint_pressure_recovers_a_gradient_at_the_requested_time():
+    problem = dataclasses.replace(_duct(8, 0.0, dt=0.01), density=1.7)
+    velocity = zero_velocity(problem)
+    fac = problem.factorization()
+    y, z = problem.grid.centers[1:]
+    q = Field(jnp.asarray(y[:, None] * z[None, :])[None], (CENTER,) * 3, problem.grid)
+    grad = tuple(face_gradient(q, i, bc) for i, bc in enumerate(problem.pressure_conditions))
+
+    def recover(t):
+        force = tuple(a.replace_data((1 + t) * a.data) for a in grad)
+        return endpoint_pressure(velocity, problem, fac, force=force).data
+
+    value, tangent = jax.jvp(jax.jit(recover), (0.25,), (1.0,))
+    np.testing.assert_allclose(value, 1.25 * q.data, atol=1e-13, rtol=0)
+    np.testing.assert_allclose(tangent, q.data, atol=1e-13, rtol=0)
+    inlet = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
+    with pytest.raises(NotImplementedError, match="impermeable"):
+        endpoint_pressure(velocity, dataclasses.replace(problem, conditions=(inlet, WALL, WALL)))
 
 
 # Hunt's duct, keyed by (Ha, wall conductance ratio): Ha 20 on 64 points, Ha 300 on the
@@ -360,6 +380,8 @@ def test_a_varying_field_certifies_at_the_default_tolerance(hartmann, conductanc
     scale = float(_volume_norm(steady_residual(zero_velocity(problem), problem), problem))  # as `_finish`
     assert float(solution.initial_residual_norm) == pytest.approx(scale, rel=1e-12)
     assert float(solution.residual_norm) <= 10.0 * 1.0e-9 * scale and _mean(problem, solution.velocity) > 0.0
+    recovered = endpoint_pressure(solution.velocity, problem)
+    np.testing.assert_allclose(recovered.data, solution.pressure.data, rtol=1e-11, atol=1e-12)
     # The reported pressure is what the residual removes from the axial momentum terms (#227); it was ~1e-16.
     terms = momentum_terms(solution.velocity, problem, problem.factorization())[0].data
     gradient = face_gradient(solution.pressure, 0, problem.pressure_conditions[0]).data / problem.density

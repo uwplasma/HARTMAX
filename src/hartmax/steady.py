@@ -83,6 +83,7 @@ __all__ = [
     "channel_fixed_flow_hydraulic_power",
     "channel_flow_rate",
     "channel_flow_response",
+    "endpoint_pressure",
     "hydraulic_power",
     "pressure_drop",
     "solve_compiled",
@@ -147,6 +148,46 @@ def steady_residual(
     return corrected
 
 
+def endpoint_pressure(
+    velocity: tuple[Field, Field, Field],
+    problem: ChannelProblem,
+    factorization: FastDiagonalPoisson | None = None,
+    *,
+    force: tuple[Field, Field, Field] | None = None,
+    field_scale: float | jnp.ndarray = 1.0,
+    magnetic_field: tuple[Field, Field, Field] | None = None,
+    boundary_current: tuple[Field, Field, Field] | None = None,
+) -> Field:
+    """Recover pressure up to a constant from the final velocity of a closed or periodic channel.
+
+    Supply the extra face force density, magnetic field and boundary current at the
+    velocity's time. The normal acceleration vanishes at stationary walls. Taking
+    the divergence of momentum then gives a pressure Poisson solve. Keep the
+    stage pressure from :func:`hartmax.core3d.step` for restart.
+    """
+    if problem.open_axis is not None:
+        raise NotImplementedError("endpoint pressure requires periodic axes or impermeable walls")
+    fac = problem.factorization() if factorization is None else factorization
+    terms = momentum_terms(
+        velocity,
+        problem,
+        fac,
+        field_scale=field_scale,
+        magnetic_field=magnetic_field,
+        boundary_current=boundary_current,
+    )
+    if force is not None:
+        density = attribute(problem, "density")
+        terms = tuple(a.replace_data(a.data + f.data / density) for a, f in zip(terms, force, strict=True))
+    return _momentum_pressure(terms, problem, fac)
+
+
+def _momentum_pressure(terms, problem, factorization):
+    once, first = project(terms, problem, factorization)
+    second = project(once, problem, factorization)[1]
+    return first.replace_data(attribute(problem, "dt") * (first.data + second.data))
+
+
 def momentum_terms(
     velocity: tuple[Field, Field, Field],
     problem: ChannelProblem,
@@ -155,13 +196,22 @@ def momentum_terms(
     forcing: tuple[float, float, float] | None = None,
     field_scale: float | jnp.ndarray = 1.0,
     inflow: float | jnp.ndarray | None = None,
+    magnetic_field: tuple[Field, Field, Field] | None = None,
+    boundary_current: tuple[Field, Field, Field] | None = None,
 ) -> tuple[Field, Field, Field]:
     """Return the steady momentum terms before projection: what the pressure gradient balances."""
     velocity = enforce_face_constraints(velocity, problem)
     if inflow is not None:
         velocity = with_inflow(velocity, problem, inflow)
     drive = _drive(problem, forcing)
-    _, force = electric_state(velocity, problem, factorization, field_scale)
+    _, force = electric_state(
+        velocity,
+        problem,
+        factorization,
+        field_scale,
+        magnetic_field=magnetic_field,
+        boundary_current=boundary_current,
+    )
     body = face_lorentz_force(force, problem)
     per_component = tuple(component_conditions(problem, c) for c in range(3))
     transport = (
@@ -912,13 +962,11 @@ def _finish(
     corrected, _ = project(root, problem, factorization)
     # The root is divergence free, so projecting it returns no pressure. The physical pressure is the one
     # the momentum terms need, taken with the residual's two passes, as the open duct reports it (#227).
-    once, first = project(
+    pressure = _momentum_pressure(
         momentum_terms(corrected, problem, factorization, forcing=forcing, field_scale=field_scale),
         problem,
         factorization,
     )
-    second = project(once, problem, factorization)[1]
-    pressure = first.replace_data(attribute(problem, "dt") * (first.data + second.data))
     # The currents and the scaled field come with the potential, so callers need no second potential solve.
     potential, currents, field = face_currents(corrected, problem, factorization, field_scale)
     return SteadySolution(corrected, pressure, potential, final, scale, currents, field)
