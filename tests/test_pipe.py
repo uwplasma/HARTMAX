@@ -168,10 +168,10 @@ def test_a_pipe_through_solve_honours_or_refuses_every_input():
 def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_differences_do():
     """Implicit derivatives through ``hartmax.solve``, the wall's an implicit solve against the traced operator.
 
-    Measured against central differences at 1e-4 relative steps: 5.6e-9 (field), 3.6e-9 (conductance), the
+    Measured against four-point differences at 2e-3 relative steps: 1e-11 (field), 1.2e-9 (conductance), the
     forcing exact to round-off, the flow being linear in it; the second derivative in the conductance against
-    central differences of the gradient 8.0e-9 (one correction step, before, gave 10.5 for 3.29). A traced
-    zero conductance, the insulating wall, has no derivative and is refused.
+    the same differences of the gradient 7e-10. A traced zero conductance, the insulating wall, has no
+    derivative and is refused.
     """
     base = pipe(10.0, 16, 16, wall_conductance=0.1)
     walled = lambda c: hartmax.solve(base.replace(bc=(Wall(c), "periodic", "periodic"))).flow_rate  # noqa: E731
@@ -180,17 +180,22 @@ def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_difference
         0.1: walled,
         1.0: lambda f: hartmax.solve(base.replace(forcing=(0.0, 0.0, f))).flow_rate,
     }
+
+    def central(f, x):
+        """Four points: at the small step that two of them need, the round-off of the flow reaches the limits."""
+        near, far = ((float(f(x + h)) - float(f(x - h))) / (2.0 * h) for h in (2e-3 * x, 4e-3 * x))
+        return (4.0 * near - far) / 3.0
+
     for point, objective in objectives.items():
-        gradient, step = float(jax.grad(objective)(point)), 1e-4 * point
-        central = (float(objective(point + step)) - float(objective(point - step))) / (2.0 * step)
-        assert gradient == pytest.approx(central, rel=5e-8)
+        gradient = float(jax.grad(objective)(point))
+        assert gradient == pytest.approx(central(objective, point), rel=5e-8)
         assert float(jax.jvp(objective, (point,), (1.0,))[1]) == pytest.approx(gradient, rel=1e-12)
-    slope, step = jax.grad(walled), 1e-5
+    slope = jax.grad(walled)
     second = float(jax.grad(slope)(0.1))
-    assert second == pytest.approx(
-        (float(slope(0.1 + step)) - float(slope(0.1 - step))) / (2.0 * step), rel=3e-8
-    )
-    assert float(jax.jacfwd(slope)(0.1)) == pytest.approx(second, rel=1e-12)
+    assert second == pytest.approx(central(slope, 0.1), rel=3e-8)
+    # Two orders of differentiation differ by round-off, which can exceed 1e-12.
+    for conductance, reverse in ((0.1, second), (0.06, float(jax.grad(slope)(0.06)))):
+        assert float(jax.jacfwd(slope)(conductance)) == pytest.approx(reverse, rel=1e-11)
     with pytest.raises(ValueError, match="traced zero conductance"):
         jax.grad(walled)(0.0)
 
