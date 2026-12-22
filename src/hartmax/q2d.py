@@ -189,21 +189,21 @@ def _placed(values, mesh):
 def _transforms(shape, mesh):
     """The real transform of a plane and the inverse of several; ``shape`` fixes the parity a half plane cannot store.
 
-    On ``mesh`` a plane is x slabs, its half plane is ky slabs padded to a multiple of the devices, and each call
-    takes one all-to-all however many planes it inverts.
+    On ``mesh`` a plane is x slabs and its half plane is ky slabs: the columns the 2/3 rule keeps, padded to a multiple
+    of the devices. Each call takes one all-to-all however many planes it inverts.
     """
     if mesh is None:
         return jnp.fft.rfftn, lambda *hats: tuple(jnp.fft.irfftn(hat, s=shape) for hat in hats)
-    axis, half = mesh.axis_names[0], shape[1] // 2 + 1
+    axis, kept = mesh.axis_names[0], shape[1] // 3 + 1
     swap = partial(jax.lax.all_to_all, axis_name=axis, tiled=True)
 
     def forward(slab):
-        lines = jnp.pad(jnp.fft.rfft(slab), ((0, 0), (0, -half % mesh.size)))
+        lines = jnp.pad(jnp.fft.rfft(slab)[:, :kept], ((0, 0), (0, -kept % mesh.size)))
         return jnp.fft.fft(swap(lines, split_axis=1, concat_axis=0), axis=0)
 
     def inverse(*hats):
         lines = swap(jnp.fft.ifft(jnp.stack(hats), axis=1), split_axis=1, concat_axis=2)
-        return tuple(jnp.fft.irfft(lines[..., :half], n=shape[1]))
+        return tuple(jnp.fft.irfft(lines[..., :kept], n=shape[1]))
 
     x, ky = PartitionSpec(axis), PartitionSpec(None, axis)
     split = partial(jax.shard_map, mesh=mesh, check_vma=False)  # nothing is replicated
@@ -289,17 +289,19 @@ def _setup(initial_vorticity, forcing, length, viscosity, friction, dt, mesh=Non
     """Build the real-transform state: full ``x`` axis, non-negative ``y`` half plane."""
     shape, dtype = initial_vorticity.shape, initial_vorticity.dtype
     spacing = (length[0] / shape[0], length[1] / shape[1])
-    half = shape[1] // 2 + 1
+    # A split plane carries only the columns the 2/3 rule keeps.
+    half = shape[1] // (2 if mesh is None else 3) + 1
+    row = jnp.arange(half, dtype=float)
     across = periodic_poisson_eigenvalues(shape[:1], spacing[:1])
     kx = 2.0 * jnp.pi * jnp.fft.fftfreq(shape[0], d=spacing[0])
-    ky = 2.0 * jnp.pi * jnp.fft.rfftfreq(shape[1], d=spacing[1])
-    # From the half axis, Nyquist included: a slice of the full one would exchange between devices.
+    ky = 2.0 * jnp.pi * (row / (spacing[1] * shape[1]))
+    # From the row as it is: a slice of a longer one would exchange between devices.
     along = jnp.where(spacing[1] > 0.0, ky**2, jnp.nan)
     # An odd derivative of a real field has no real Nyquist component; ``ifftn(...).real`` dropped it.
     kx = jnp.where(jnp.arange(shape[0]) * 2 == shape[0], 0.0, kx).astype(dtype)[:, None]
     ky = jnp.where(jnp.arange(half) * 2 == shape[1], 0.0, ky).astype(dtype)[None, :]
-    ix, iy = jnp.fft.fftfreq(shape[0]) * shape[0], jnp.fft.rfftfreq(shape[1]) * shape[1]
-    if mesh is not None:  # empty columns fill the last slab: no eigenvalue, no wavenumber, and masked
+    ix, iy = jnp.fft.fftfreq(shape[0]) * shape[0], row / shape[1] * shape[1]
+    if mesh is not None:  # empty columns fill the last slabs: no eigenvalue, no wavenumber, and masked
         columns = lambda a, fill=0: _placed(jnp.pad(a, (0, -half % mesh.size), constant_values=fill), mesh)  # noqa: E731
         along, ky, iy = columns(along), columns(ky[0])[None, :], columns(iy, shape[1])
     eigenvalues = (across[:, None] + along).astype(dtype)
@@ -368,6 +370,7 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
 
     shape, dtype, mesh = problem.initial_vorticity.shape, problem.initial_vorticity.dtype, problem.x_mesh
     forcing, (forward, inverse) = _placed(problem.forcing, mesh), _transforms(shape, mesh)
+    kept = shape[1] // 3 + 1  # the columns the 2/3 rule keeps
     omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, decay, spacing = _setup(
         _placed(problem.initial_vorticity, mesh),
         forcing,
@@ -378,8 +381,8 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
         mesh,
     )
     if problem.spectrum is not None:
-        padding = ((0, 0), (0, omega_hat.shape[1] - problem.spectrum.shape[1]))
-        omega_hat = jax.device_put(jnp.pad(problem.spectrum, padding), omega_hat.sharding)
+        padding = ((0, 0), (0, omega_hat.shape[1] - kept))
+        omega_hat = jax.device_put(jnp.pad(problem.spectrum[:, :kept], padding), omega_hat.sharding)
     initial = _measures(
         omega_hat,
         forcing,
@@ -459,7 +462,7 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
         x=jnp.arange(shape[0]) * spacing[0],
         y=jnp.arange(shape[1]) * spacing[1],
         vorticity=vorticity,
-        spectrum=omega_hat[:, : shape[1] // 2 + 1],
+        spectrum=jnp.pad(omega_hat[:, :kept], ((0, 0), (0, shape[1] // 2 + 1 - kept))),
         velocity_x=ux,
         velocity_y=uy,
         frame_times=jnp.asarray(frame_steps) * problem.dt,

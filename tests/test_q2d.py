@@ -456,7 +456,7 @@ import re, jax, jax.numpy as jnp, numpy as np
 from dataclasses import replace
 from hartmax.q2d import Q2DProblem, evolve_q2d, solve_q2d
 rng = np.random.default_rng(396)
-for ny, counts in ((14, (2, 3)), (17, (4,))):  # 0, 1 and 3 padded columns
+for ny, counts in ((18, (2, 3)), (17, (4,))):  # 1, 2 and 2 padded columns; 18 has a mode at the 2/3 edge
     field, forcing = rng.standard_normal((2, 12, ny))
     problem = Q2DProblem(field, forcing, viscosity=0.02, dt=0.01, steps=5, history_stride=2)
     whole = solve_q2d(problem)

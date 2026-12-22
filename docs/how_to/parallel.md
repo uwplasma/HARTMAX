@@ -150,8 +150,8 @@ The quasi-two-dimensional run sharded this way gives the same bits and is slower
 
 `x_mesh`, a one-axis `jax.sharding.Mesh`, splits a quasi-2-D plane (`Q2DProblem`, `evolve_q2d`) or a float64 3-D
 duct that is uniform and periodic in x into x slabs. The duct needs the mesh axis named `x`.
-For a plane use one card or four: against one A100-80GB, two run at 0.78, 0.85 and 0.90 of its speed and four at 1.5,
-1.9 and 2.2 times it on 2048², 4096² and 16384² points (JAX 0.12.1, SOLVAX 0.44.0, float64).
+A split plane exchanges only the columns the 2/3 rule keeps. Four A100-80GB run it 2.8 times as fast as one on 16384²
+points (JAX 0.12.1, SOLVAX 0.44.0, float64). Two cards and smaller planes are not timed.
 
 ## Measurements
 
