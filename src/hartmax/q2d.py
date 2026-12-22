@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import dataclass, field
+from functools import cache, partial
 from math import isfinite
 
 import jax
 import jax.numpy as jnp
+from jax.sharding import Mesh, NamedSharding, PartitionSpec
 from solvax import (
     checkpointed_fori_loop,
     periodic_poisson_eigenvalues,
@@ -51,6 +52,7 @@ class Q2DProblem:
     defect for host acceptance; it does not change the numerical trajectory.
     ``spectrum``, a result's, continues that run exactly (the physical field would lose a round-off
     to the transform); ``initial_vorticity`` then only gives the shape.
+    ``x_mesh``, a one-axis mesh whose size divides ``nx``, splits the plane into x slabs over its devices.
     """
 
     initial_vorticity: jax.Array
@@ -64,6 +66,7 @@ class Q2DProblem:
     adjoint_checkpoint_size: int | None = None
     energy_budget_tolerance: float = 1.0e-3
     spectrum: jax.Array | None = None
+    x_mesh: Mesh | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         vorticity, forcing = _state_arrays(
@@ -175,44 +178,69 @@ def make_q2d_case(
     )
 
 
-def _physical(field_hat, shape):
-    """Invert a real transform; ``shape`` fixes the parity the half plane cannot store."""
-    return jnp.fft.irfftn(field_hat, s=shape)
+def _placed(values, mesh):
+    """``values`` split over ``mesh`` along their first axis; a constraint under a trace."""
+    if mesh is None:
+        return values
+    return jax.device_put(values, NamedSharding(mesh, PartitionSpec(mesh.axis_names[0])))
 
 
-def _flow(omega_hat, eigenvalues, kx, ky, shape):
+@cache
+def _transforms(shape, mesh):
+    """The real transform of a plane and the inverse of several; ``shape`` fixes the parity a half plane cannot store.
+
+    On ``mesh`` a plane is x slabs and its half plane is ky slabs: the columns the 2/3 rule keeps, padded to a multiple
+    of the devices. Each call takes one all-to-all however many planes it inverts.
+    """
+    if mesh is None:
+        return jnp.fft.rfftn, lambda *hats: tuple(jnp.fft.irfftn(hat, s=shape) for hat in hats)
+    axis, kept = mesh.axis_names[0], shape[1] // 3 + 1
+    swap = partial(jax.lax.all_to_all, axis_name=axis, tiled=True)
+
+    def forward(slab):
+        lines = jnp.pad(jnp.fft.rfft(slab)[:, :kept], ((0, 0), (0, -kept % mesh.size)))
+        return jnp.fft.fft(swap(lines, split_axis=1, concat_axis=0), axis=0)
+
+    def inverse(*hats):
+        lines = swap(jnp.fft.ifft(jnp.stack(hats), axis=1), split_axis=1, concat_axis=2)
+        return tuple(jnp.fft.irfft(lines[..., :kept], n=shape[1]))
+
+    x, ky = PartitionSpec(axis), PartitionSpec(None, axis)
+    split = partial(jax.shard_map, mesh=mesh, check_vma=False)  # nothing is replicated
+    forward, inverse = split(forward, in_specs=x, out_specs=ky), split(inverse, in_specs=ky, out_specs=x)
+    return jax.jit(forward), jax.jit(inverse)
+
+
+def _flow(omega_hat, eigenvalues, kx, ky):
+    """The transforms of the streamfunction and the two velocities."""
     psi_hat = solve_periodic_poisson_spectral(omega_hat, eigenvalues=eigenvalues)
-    ux = _physical(1j * ky * psi_hat, shape)
-    uy = _physical(-1j * kx * psi_hat, shape)
-    return psi_hat, ux, uy
+    return psi_hat, 1j * ky * psi_hat, -1j * kx * psi_hat
 
 
-def _nonlinear(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, shape):
-    _, ux, uy = _flow(omega_hat, eigenvalues, kx, ky, shape)
-    omega_x = _physical(1j * kx * omega_hat, shape)
-    omega_y = _physical(1j * ky * omega_hat, shape)
-    return (forcing_hat - jnp.fft.rfftn(ux * omega_x + uy * omega_y)) * dealias
+def _nonlinear(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, transforms):
+    forward, inverse = transforms
+    _, *flow = _flow(omega_hat, eigenvalues, kx, ky)
+    ux, uy, omega_x, omega_y = inverse(*flow, 1j * kx * omega_hat, 1j * ky * omega_hat)
+    return (forcing_hat - forward(ux * omega_x + uy * omega_y)) * dealias
 
 
-def _step(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, half_decay, shape):
-    first = _nonlinear(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, shape)
+def _step(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, half_decay, transforms):
+    first = _nonlinear(omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, transforms)
     a = half_decay * (omega_hat + 0.5 * dt * first)
-    second = _nonlinear(a, forcing_hat, eigenvalues, kx, ky, dealias, shape)
+    second = _nonlinear(a, forcing_hat, eigenvalues, kx, ky, dealias, transforms)
     b = half_decay * omega_hat + 0.5 * dt * second
-    third = _nonlinear(b, forcing_hat, eigenvalues, kx, ky, dealias, shape)
+    third = _nonlinear(b, forcing_hat, eigenvalues, kx, ky, dealias, transforms)
     c = decay * omega_hat + dt * half_decay * third
-    fourth = _nonlinear(c, forcing_hat, eigenvalues, kx, ky, dealias, shape)
+    fourth = _nonlinear(c, forcing_hat, eigenvalues, kx, ky, dealias, transforms)
     updated = decay * omega_hat + (dt / 6.0) * (decay * first + 2.0 * half_decay * (second + third) + fourth)
     return (updated * dealias).at[0, 0].set(0.0)
 
 
-@jax.jit
-def _measures(omega_hat, forcing, eigenvalues, kx, ky, dt, spacing, viscosity, friction):
+@partial(jax.jit, static_argnames="mesh")
+def _measures(omega_hat, forcing, eigenvalues, kx, ky, dt, spacing, viscosity, friction, mesh):
     # Physical-space means are Parseval-exact, so the half plane needs no mode weights.
-    shape = forcing.shape
-    psi_hat, ux, uy = _flow(omega_hat, eigenvalues, kx, ky, shape)
-    omega = _physical(omega_hat, shape)
-    psi = _physical(psi_hat, shape)
+    hats = _flow(omega_hat, eigenvalues, kx, ky)
+    psi, ux, uy, omega = _transforms(forcing.shape, mesh)[1](*hats, omega_hat)
     energy = 0.5 * jnp.mean(ux**2 + uy**2)
     enstrophy = 0.5 * jnp.mean(omega**2)
     courant = dt * jnp.max(jnp.abs(ux) / spacing[0] + jnp.abs(uy) / spacing[1])
@@ -220,7 +248,7 @@ def _measures(omega_hat, forcing, eigenvalues, kx, ky, dt, spacing, viscosity, f
     return energy, enstrophy, courant, energy_rate
 
 
-@partial(jax.jit, static_argnames=("steps", "checkpoint_size"))
+@partial(jax.jit, static_argnames=("steps", "checkpoint_size", "mesh"))
 def _integrate(
     omega_hat,
     forcing,
@@ -241,13 +269,14 @@ def _integrate(
     *,
     steps,
     checkpoint_size,
+    mesh,
 ):
-    shape = forcing.shape
+    transforms = _transforms(forcing.shape, mesh)
 
     def advance(_index, carry):
         omega, before, budget, max_courant = carry
-        updated = _step(omega, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, half_decay, shape)
-        after = _measures(updated, forcing, eigenvalues, kx, ky, dt, spacing, viscosity, friction)
+        updated = _step(omega, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, half_decay, transforms)
+        after = _measures(updated, forcing, eigenvalues, kx, ky, dt, spacing, viscosity, friction, mesh)
         budget += 0.5 * dt * (before[-1] + after[-1])
         return updated, after, budget, jnp.maximum(max_courant, after[-2])
 
@@ -255,39 +284,48 @@ def _integrate(
     return checkpointed_fori_loop(0, steps, advance, initial, checkpoint_size=checkpoint_size)
 
 
-@jax.jit
-def _setup(initial_vorticity, forcing, length, viscosity, friction, dt):
+@partial(jax.jit, static_argnames="mesh")
+def _setup(initial_vorticity, forcing, length, viscosity, friction, dt, mesh=None):
     """Build the real-transform state: full ``x`` axis, non-negative ``y`` half plane."""
     shape, dtype = initial_vorticity.shape, initial_vorticity.dtype
     spacing = (length[0] / shape[0], length[1] / shape[1])
-    half = shape[1] // 2 + 1
-    # The first ``half`` full-plane columns carry |ky| of the rfft columns, Nyquist included.
-    eigenvalues = periodic_poisson_eigenvalues(shape, spacing).astype(dtype)[:, :half]
+    # A split plane carries only the columns the 2/3 rule keeps.
+    half = shape[1] // (2 if mesh is None else 3) + 1
+    row = jnp.arange(half, dtype=float)
+    across = periodic_poisson_eigenvalues(shape[:1], spacing[:1])
     kx = 2.0 * jnp.pi * jnp.fft.fftfreq(shape[0], d=spacing[0])
-    ky = 2.0 * jnp.pi * jnp.fft.rfftfreq(shape[1], d=spacing[1])
+    ky = 2.0 * jnp.pi * (row / (spacing[1] * shape[1]))
+    # From the row as it is: a slice of a longer one would exchange between devices.
+    along = jnp.where(spacing[1] > 0.0, ky**2, jnp.nan)
     # An odd derivative of a real field has no real Nyquist component; ``ifftn(...).real`` dropped it.
     kx = jnp.where(jnp.arange(shape[0]) * 2 == shape[0], 0.0, kx).astype(dtype)[:, None]
     ky = jnp.where(jnp.arange(half) * 2 == shape[1], 0.0, ky).astype(dtype)[None, :]
-    ix, iy = jnp.fft.fftfreq(shape[0]) * shape[0], jnp.fft.rfftfreq(shape[1]) * shape[1]
+    ix, iy = jnp.fft.fftfreq(shape[0]) * shape[0], row / shape[1] * shape[1]
+    if mesh is not None:  # empty columns fill the last slabs: no eigenvalue, no wavenumber, and masked
+        columns = lambda a, fill=0: _placed(jnp.pad(a, (0, -half % mesh.size), constant_values=fill), mesh)  # noqa: E731
+        along, ky, iy = columns(along), columns(ky[0])[None, :], columns(iy, shape[1])
+    eigenvalues = (across[:, None] + along).astype(dtype)
+    forward = _transforms(shape, mesh)[0]
     dealias = (jnp.abs(ix[:, None]) <= shape[0] / 3.0) & (iy[None, :] <= shape[1] / 3.0)
-    omega_hat = (jnp.fft.rfftn(initial_vorticity) * dealias).at[0, 0].set(0.0)
-    forcing_hat = (jnp.fft.rfftn(forcing) * dealias).at[0, 0].set(0.0)
+    omega_hat = (forward(initial_vorticity) * dealias).at[0, 0].set(0.0)
+    forcing_hat = (forward(forcing) * dealias).at[0, 0].set(0.0)
     decay = jnp.exp(-dt * (viscosity * eigenvalues + friction))
     return omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, decay, spacing
 
 
-def _evolve(initial_vorticity, forcing, length, viscosity, friction, dt, steps, checkpoint_size):
-    shape = initial_vorticity.shape
+def _evolve(initial_vorticity, forcing, length, viscosity, friction, dt, steps, checkpoint_size, mesh):
+    transforms = _transforms(initial_vorticity.shape, mesh)
     omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, decay, _ = _setup(
-        initial_vorticity, forcing, length, viscosity, friction, dt
+        _placed(initial_vorticity, mesh), _placed(forcing, mesh), length, viscosity, friction, dt, mesh
     )
 
     def advance(_index, current):
-        return _step(current, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, jnp.sqrt(decay), shape)
+        return _step(
+            current, forcing_hat, eigenvalues, kx, ky, dealias, dt, decay, jnp.sqrt(decay), transforms
+        )
 
     omega_hat = checkpointed_fori_loop(0, steps, advance, omega_hat, checkpoint_size=checkpoint_size)
-    _, ux, uy = _flow(omega_hat, eigenvalues, kx, ky, shape)
-    return _physical(omega_hat, shape), ux, uy
+    return transforms[1](omega_hat, *_flow(omega_hat, eigenvalues, kx, ky)[1:])
 
 
 def evolve_q2d(
@@ -300,6 +338,7 @@ def evolve_q2d(
     dt: float | jax.Array = 1.0e-2,
     steps: int = 100,
     adjoint_checkpoint_size: int | None = None,
+    x_mesh: Mesh | None = None,
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Return final Q2D fields through a JIT- and autodiff-safe numerical core.
 
@@ -308,7 +347,7 @@ def evolve_q2d(
     static controls; the default checkpoint schedule retains
     ``O(sqrt(steps))`` trajectory states in reverse mode. State, forcing and
     coefficients use JAX's common real dtype, with at least float32 precision;
-    float64 requires enabling JAX x64 before constructing inputs.
+    float64 requires enabling JAX x64 before constructing inputs. ``x_mesh`` is :class:`Q2DProblem`'s.
     """
     initial_vorticity, forcing = _state_arrays(
         initial_vorticity, forcing, *length, viscosity, hartmann_friction, dt
@@ -322,25 +361,31 @@ def evolve_q2d(
         dt,
         steps,
         adjoint_checkpoint_size,
+        x_mesh,
     )
 
 
 def solve_q2d(problem: Q2DProblem) -> Q2DResult:
     """Evolve IFRK4 fields and enforce Courant and normalized energy-budget gates."""
 
-    shape, dtype = problem.initial_vorticity.shape, problem.initial_vorticity.dtype
+    shape, dtype, mesh = problem.initial_vorticity.shape, problem.initial_vorticity.dtype, problem.x_mesh
+    forcing, (forward, inverse) = _placed(problem.forcing, mesh), _transforms(shape, mesh)
+    kept = shape[1] // 3 + 1  # the columns the 2/3 rule keeps
     omega_hat, forcing_hat, eigenvalues, kx, ky, dealias, decay, spacing = _setup(
-        problem.initial_vorticity,
-        problem.forcing,
+        _placed(problem.initial_vorticity, mesh),
+        forcing,
         problem.length,
         problem.viscosity,
         problem.hartmann_friction,
         problem.dt,
+        mesh,
     )
-    omega_hat = omega_hat if problem.spectrum is None else problem.spectrum
+    if problem.spectrum is not None:
+        padding = ((0, 0), (0, omega_hat.shape[1] - kept))
+        omega_hat = jax.device_put(jnp.pad(problem.spectrum[:, :kept], padding), omega_hat.sharding)
     initial = _measures(
         omega_hat,
-        problem.forcing,
+        forcing,
         eigenvalues,
         kx,
         ky,
@@ -348,19 +393,20 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
         spacing,
         problem.viscosity,
         problem.hartmann_friction,
+        mesh,
     )
     stride = problem.history_stride or problem.steps
     frames, frame_steps = [], []
     budget, max_courant, completed = jnp.asarray(0.0, dtype=dtype), initial[-2], 0
     final = initial
     if problem.history_stride:
-        frames.append(_physical(omega_hat, shape))
+        frames.append(*inverse(omega_hat))
         frame_steps.append(0)
     while completed < problem.steps:
         segment = min(stride, problem.steps - completed)
         omega_hat, final, budget, max_courant = _integrate(
             omega_hat,
-            problem.forcing,
+            forcing,
             forcing_hat,
             eigenvalues,
             kx,
@@ -377,15 +423,16 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
             max_courant,
             steps=segment,
             checkpoint_size=problem.adjoint_checkpoint_size,
+            mesh=mesh,
         )
         completed += segment
         if problem.history_stride:
-            frames.append(_physical(omega_hat, shape))
+            frames.append(*inverse(omega_hat))
             frame_steps.append(completed)
-    psi_hat, ux, uy = _flow(omega_hat, eigenvalues, kx, ky, shape)
-    vorticity = frames[-1] if frames else _physical(omega_hat, shape)
+    psi_hat, *flow = _flow(omega_hat, eigenvalues, kx, ky)
+    vorticity, ux, uy = inverse(omega_hat, *flow)
     # Divergence is a final-field diagnostic; energy and Courant remain checked at every step.
-    divergence = jnp.max(jnp.abs(_physical(1j * kx * jnp.fft.rfftn(ux) + 1j * ky * jnp.fft.rfftn(uy), shape)))
+    divergence = jnp.max(jnp.abs(*inverse(1j * kx * forward(ux) + 1j * ky * forward(uy))))
     budget_residual = jnp.abs(final[0] - initial[0] - budget) / jnp.maximum(
         jnp.maximum(initial[0], jnp.abs(budget)), jnp.finfo(vorticity.dtype).tiny
     )
@@ -415,7 +462,7 @@ def solve_q2d(problem: Q2DProblem) -> Q2DResult:
         x=jnp.arange(shape[0]) * spacing[0],
         y=jnp.arange(shape[1]) * spacing[1],
         vorticity=vorticity,
-        spectrum=omega_hat,
+        spectrum=jnp.pad(omega_hat[:, :kept], ((0, 0), (0, shape[1] // 2 + 1 - kept))),
         velocity_x=ux,
         velocity_y=uy,
         frame_times=jnp.asarray(frame_steps) * problem.dt,
