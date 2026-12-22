@@ -89,3 +89,21 @@ starts from rest, from the `"steady"` flow or from a `ThermalState`.
 Without an `Output`, a run does no I/O. `write_vtk(path, grid, **cells)` writes
 named cell arrays with x varying fastest, and `write_pvd` gathers frames into a
 time series.
+
+## Pressure at the final time
+
+Keep the pressure returned by `hartmax.core3d.step` for restart. It belongs to the last
+stage. To report pressure at the velocity's time in a periodic channel or one with
+stationary impermeable walls, use the same `ChannelProblem` and the final velocity.
+
+```python
+from hartmax.steady import endpoint_pressure
+
+reported = endpoint_pressure(velocity, problem, force=force(t_final))
+```
+
+Omit `force` if there is no extra force density. For time-dependent magnetic fields
+or boundary currents, also pass `magnetic_field=B(t_final)` or
+`boundary_current=current(t_final)`. Recovery evaluates the electric state and
+solves the pressure Poisson equation twice, including one residual correction.
+Pressure is defined up to a constant.
