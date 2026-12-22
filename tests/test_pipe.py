@@ -190,7 +190,9 @@ def test_the_pipe_differentiates_in_field_wall_and_forcing_as_central_difference
     assert second == pytest.approx(
         (float(slope(0.1 + step)) - float(slope(0.1 - step))) / (2.0 * step), rel=3e-8
     )
-    assert float(jax.jacfwd(slope)(0.1)) == pytest.approx(second, rel=1e-12)
+    # Two orders of differentiation differ by round-off, which can exceed 1e-12.
+    for conductance, reverse in ((0.1, second), (0.06, float(jax.grad(slope)(0.06)))):
+        assert float(jax.jacfwd(slope)(conductance)) == pytest.approx(reverse, rel=1e-11)
     with pytest.raises(ValueError, match="traced zero conductance"):
         jax.grad(walled)(0.0)
 

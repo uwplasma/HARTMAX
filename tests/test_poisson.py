@@ -355,13 +355,14 @@ def _polar_grid(radial: int, azimuthal: int, axial: int = 1) -> Grid:
     )
 
 
+@pytest.mark.parametrize("azimuthal", [15, 16])
 @pytest.mark.parametrize("radial_condition", [FIXED, WALL], ids=["dirichlet", "neumann"])
-def test_the_polar_factorization_inverts_its_own_operator(radial_condition):
+def test_the_polar_factorization_inverts_its_own_operator(radial_condition, azimuthal):
     """One radial eigendecomposition per azimuthal mode, and the mode zero null space removed."""
     from hartmax.ops import laplacian
     from hartmax.poisson import fast_diagonal_polar_poisson
 
-    grid = _polar_grid(12, 16, 3)
+    grid = _polar_grid(12, azimuthal, 3)
     conditions = (radial_condition, WRAPPED, WRAPPED)
     factorization = fast_diagonal_polar_poisson(grid, conditions)
     volumes = np.asarray(grid.cell_volumes())
