@@ -944,11 +944,12 @@ def assemble_thick_wall_operator(
 
 
 def _wall_cells(layer) -> tuple[np.ndarray, np.ndarray]:
-    """Return a resolved wall's per-cell conductivity ratios and widths, checked unless traced."""
+    """Return a resolved wall's per-cell conductivity ratios and widths, checked where they have values."""
     xp = jnp if is_traced(layer) else np
     widths = xp.asarray(layer[1], dtype=float)
     ratios = xp.broadcast_to(xp.asarray(layer[0], dtype=float), widths.shape)
-    if xp is np and (widths.ndim != 1 or widths.size == 0 or np.any(widths <= 0.0) or np.any(ratios <= 0.0)):
+    known = (ratios, widths) if xp is np else host_values((ratios, widths))
+    if widths.ndim != 1 or widths.size == 0 or known and any(np.any(part <= 0.0) for part in known):
         raise ValueError("a resolved wall needs positive conductivity ratios and positive widths")
     return ratios.copy() if xp is np else ratios, widths
 

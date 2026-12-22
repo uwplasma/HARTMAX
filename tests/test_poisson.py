@@ -727,6 +727,8 @@ def test_a_wall_operator_assembled_in_the_trace_is_the_host_operator():
     for wall in (-0.05, 0.0):
         with pytest.raises(ValueError, match="positive"):
             jax.grad(lambda c: assemble_thin_wall_operator(grid, 1, (c, 0.05))[0].sum())(wall)
+        with pytest.raises(ValueError, match="positive conductivity"):
+            jax.grad(lambda c: assemble_thick_wall_operator(grid, 1, ((c, (0.1,)), None))[0].sum())(wall)
 
 
 @pytest.mark.parametrize("precision", ["state", "mixed"])
