@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import hartmax
-from hartmax.core3d import ChannelProblem, duct_problem, step, zero_velocity
+from hartmax.core3d import ChannelProblem, boundary_current_faces, duct_problem, step, zero_velocity
 from hartmax.grid import (
     CENTER,
     DIRICHLET,
@@ -83,8 +83,9 @@ def _duct(
     )
 
 
-def test_endpoint_pressure_recovers_a_gradient_at_the_requested_time():
-    problem = dataclasses.replace(_duct(8, 0.0, dt=0.01), density=1.7)
+@pytest.mark.parametrize("precision", ["state", "mixed"])
+def test_endpoint_pressure_recovers_a_gradient_at_the_requested_time(precision):
+    problem = dataclasses.replace(_duct(8, 0.0, dt=0.01), density=1.7, precision=precision)
     velocity = zero_velocity(problem)
     fac = problem.factorization()
     y, z = problem.grid.centers[1:]
@@ -101,6 +102,11 @@ def test_endpoint_pressure_recovers_a_gradient_at_the_requested_time():
     inlet = BoundaryCondition(DIRICHLET, upper_kind=NEUMANN)
     with pytest.raises(NotImplementedError, match="impermeable"):
         endpoint_pressure(velocity, dataclasses.replace(problem, conditions=(inlet, WALL, WALL)))
+    # At rest a uniform current J_z through the walls, across B_x, is balanced by p = J_z B_x y alone.
+    problem = dataclasses.replace(problem, conductivity=2.0, magnetic_field=(3.0, 0.0, 0.0))
+    through = boundary_current_faces(problem.grid, "z", lower=-2.5, upper=-2.5)
+    pressure = endpoint_pressure(velocity, problem, boundary_current=through).data
+    np.testing.assert_allclose(pressure, np.broadcast_to(-7.5 * y[:, None], (1, 8, 8)), atol=1e-12, rtol=0)
 
 
 # Hunt's duct, keyed by (Ha, wall conductance ratio): Ha 20 on 64 points, Ha 300 on the

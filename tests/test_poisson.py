@@ -837,6 +837,10 @@ def test_periodic_slab_factors():
     h = 1e-5
     fd = (energy(0.1 + h) - energy(0.1 - h)) / (2 * h)
     np.testing.assert_allclose(jax.jit(jax.grad(energy))(0.1), fd, rtol=1e-6, equal_nan=False)
+    from hartmax.steady import endpoint_pressure
+
+    whole, slabs = (endpoint_pressure(initial, p).data for p in (base, split))
+    np.testing.assert_allclose(slabs, whole, rtol=0, atol=1e-11 * float(jnp.max(jnp.abs(whole))))
 
     def advance(p):
         return c.advance(p, 1, initial, viscous=p.viscous_factorizations(c.RK3), scheme=c.RK3)
