@@ -498,7 +498,9 @@ class FastDiagonalPolarPoisson:
             data = data - jnp.sum(volumes * data) / jnp.sum(volumes)
         data = data * jnp.asarray(self.radial_scale[:, None, None], dtype=dtype)
         data = data * jnp.asarray(self.axial_scale[None, None, :], dtype=dtype)
-        modes = jnp.einsum("mji,jmz->imz", radial_vectors, jnp.fft.rfft(data, axis=1)) @ axial_vectors
+        hat = jnp.fft.rfft(data, axis=1)
+        # Axis ``p`` holds the real and imaginary parts. On a CPU real products take fewer cycles.
+        parts = jnp.einsum("mji,pjmz->pimz", radial_vectors, jnp.stack((hat.real, hat.imag))) @ axial_vectors
         if low is None:
             total = (
                 jnp.asarray(self.radial_values)[:, :, None] + jnp.asarray(self.axial_values)[None, None, :]
@@ -509,9 +511,9 @@ class FastDiagonalPolarPoisson:
         else:
             denominator = jnp.asarray(low["denominator"])
         if self.singular:
-            modes = modes.at[0, 0, 0].set(0.0)
-        modes = jnp.einsum("mji,imz->jmz", radial_vectors, (modes / denominator) @ axial_vectors.T)
-        solution = jnp.fft.irfft(modes, n=data.shape[1], axis=1)
+            parts = parts.at[:, 0, 0, 0].set(0.0)
+        parts = jnp.einsum("mji,pimz->pjmz", radial_vectors, (parts / denominator) @ axial_vectors.T)
+        solution = jnp.fft.irfft(jax.lax.complex(*parts), n=data.shape[1], axis=1)
         solution = solution / jnp.asarray(self.radial_scale[:, None, None], dtype=dtype)
         solution = solution / jnp.asarray(self.axial_scale[None, None, :], dtype=dtype)
         if self.singular:
