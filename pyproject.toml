@@ -38,6 +38,7 @@ dev = [
   "pytest-timeout",
   "pytest-xdist",
   "ruff>=0.16,<1",
+  "scipy",
 ]
 docs = [
   "sphinx",
@@ -86,7 +87,7 @@ markers = [
   "numerical: discretization, solver, conservation, and convergence checks",
   "regression: deterministic golden-profile and serialized-output checks",
   "physics: physics-level invariants for the current solver implementation",
-  "validation: validation and parity harness checks",
+  "validation: parity harness checks",
   "external: requires an external solver, dataset, service, or accelerator",
 ]
 
