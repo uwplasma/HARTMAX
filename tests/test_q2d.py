@@ -468,7 +468,7 @@ for ny in (14, 17):
         mesh = jax.sharding.Mesh(np.array(jax.devices()[:count]), ("x",))
         split = solve_q2d(replace(problem, x_mesh=mesh))
         assert split.vorticity.addressable_shards[0].data.shape == (12 // count, ny)
-        again = solve_q2d(replace(problem, x_mesh=mesh, spectrum=whole.spectrum))
+        again = solve_q2d(replace(problem, x_mesh=mesh, spectrum=split.spectrum))
         for one, many in ((whole, split), (resumed, again)):
             for name in ("vorticity", "spectrum", "velocity_x", "velocity_y", "vorticity_history"):
                 np.testing.assert_allclose(getattr(many, name), getattr(one, name), rtol=0, atol=1e-12)
