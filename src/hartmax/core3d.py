@@ -796,8 +796,7 @@ class ChannelProblem:
             squares = [np.square(component) for component in field.components]
             total = sum(squares)
             return tuple(
-                self.conductivity * float(np.max(total - square)) / self.density
-                for square in squares
+                self.conductivity * float(np.max(total - square)) / self.density for square in squares
             )
         squared = float(np.dot(field, field))
         return tuple(
@@ -823,10 +822,9 @@ class ChannelProblem:
 
     def _check_explicit_damping(self, dt, scale=1.0) -> None:
         """Refuse an explicit Lorentz force at a step ``dt`` whose :meth:`explicit_damping_product` is 2 or more."""
-        if (
-            not is_traced(dt, scale, self.conductivity, self.density)
-            and (product := float(self.explicit_damping_product(dt, scale))) >= 2
-        ):
+        if is_traced(dt, scale, self.conductivity, self.density):
+            return
+        if (product := float(self.explicit_damping_product(dt, scale))) >= 2:
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -1248,10 +1246,9 @@ def _solve_potential(
 
 
 def _resistivity(problem: ChannelProblem):
-    sigma = problem.conductivity
-    if is_traced(sigma):
-        return jnp.where(sigma != 0, 1.0 / jnp.where(sigma != 0, sigma, 1.0), 0.0)
-    return 1.0 / float(sigma) if float(sigma) else 0.0
+    if not is_traced(s := problem.conductivity):
+        return 1.0 / float(s) if float(s) else 0.0
+    return jnp.where(s != 0, 1.0 / jnp.where(s != 0, s, 1.0), 0.0)
 
 
 def _factorization(problem: ChannelProblem) -> FastDiagonalPoisson:
@@ -1817,10 +1814,10 @@ def _constant(problem: ChannelProblem, build, *static) -> Field:
     written as a literal, so programs that differ only in the value share one executable (2b.1).
     """
     dtype = jnp.result_type(float)
-    value = build(problem, *static)
+    v = build(problem, *static)
     scalar = (
-        jnp.asarray(value, dtype=dtype)
-        if is_traced(value)
+        jnp.asarray(v, dtype)
+        if is_traced(v)
         else host_array(problem, _one_element, build, static, dtype=dtype)[0]
     )
     return Field(jnp.broadcast_to(scalar, problem.grid.shape), (CENTER,) * 3, problem.grid)
@@ -2056,17 +2053,10 @@ def energy_budget(
             for axis, component in enumerate(velocity)
         )
     )
-    conductivity = jnp.asarray(problem.conductivity, dtype)
+    sigma = jnp.asarray(problem.conductivity, dtype)
     half_cells, wall = _wall_power(potential, currents, problem, velocity)
-    raw_joule = (
-        sum(
-            face_inner_product(current, current, axis, scalar[axis])
-            for axis, current in enumerate(currents)
-        )
-        - half_cells
-    )
-    safe_sigma = jnp.where(conductivity != 0, conductivity, 1.0)
-    joule = jnp.where(conductivity != 0, raw_joule / safe_sigma, jnp.zeros((), dtype))
+    raw = sum(face_inner_product(c, c, a, scalar[a]) for a, c in enumerate(currents)) - half_cells
+    joule = jnp.where(sigma != 0, raw / jnp.where(sigma != 0, sigma, 1.0), jnp.zeros((), dtype))
     return EnergyBudget(
         jnp.asarray(drive),
         jnp.asarray(lorentz),
@@ -2088,15 +2078,12 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     dissipates what it receives. An electrode or a driven face takes it at the
     surface potential of Ohm's law, the half cell's electromotive force included.
     """
-    grid = problem.grid
-    scalar = problem.scalar_conditions
+    grid, scalar = problem.grid, problem.scalar_conditions
     conductivity = jnp.asarray(problem.conductivity, potential.dtype)
-    half_cells = jnp.zeros((), dtype=potential.dtype)
-    total = jnp.zeros((), dtype=potential.dtype)
+    zero = half_cells = total = jnp.zeros((), dtype=potential.dtype)
     if not is_traced(problem.conductivity) and not float(problem.conductivity):
         return half_cells, total
-    has_sigma = conductivity != 0
-    sigma_safe = jnp.where(has_sigma, conductivity, jnp.ones((), dtype=potential.dtype))
+    sigma_safe = jnp.where(has_sigma := conductivity != 0, conductivity, jnp.ones((), dtype=potential.dtype))
     walled = problem.conducting_walls or problem.has_solid_walls  # their closure takes no emf at the wall
     emfs = None if walled else _motional(velocity, problem)[2]
     for axis in range(3):
@@ -2112,7 +2099,6 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
             sheet = potential.data[selection] + half * (sign * emf - outward / sigma_safe)
             half_cells = half_cells + jnp.sum(outward**2 * area[selection]) * half
             total = total + jnp.sum(sheet * outward * area[selection])
-    zero = jnp.zeros((), dtype=potential.dtype)
     return jnp.where(has_sigma, half_cells, zero), jnp.where(has_sigma, total, zero)
 
 
@@ -2148,11 +2134,9 @@ def _shifted_damping_product(problem: ChannelProblem, dt, scale):
 
 def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt: float, scale: float) -> None:
     limit = _shifted_damping_limit(problem, scheme)
-    if (
-        limit is not None
-        and not is_traced(dt, scale, problem.conductivity, problem.density)
-        and (product := _shifted_damping_product(problem, dt, scale)) >= limit
-    ):
+    if limit is None or is_traced(dt, scale, problem.conductivity, problem.density):
+        return
+    if (product := _shifted_damping_product(problem, dt, scale)) >= limit:
         kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
         raise ValueError(
             f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"

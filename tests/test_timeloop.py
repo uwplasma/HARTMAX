@@ -2264,11 +2264,22 @@ def test_traced_zero_conductivity_with_thin_wall_conductance_has_finite_zero_and
     (joule, wall), (djoule, dwall) = jax.jit(lambda s: jax.jvp(wall_and_joule, (s,), (1.0,)))(0.0)
     assert float(joule) == 0.0 and float(wall) == 0.0
     assert np.isfinite(float(djoule)) and np.isfinite(float(dwall))
-    g_half, g_total = jax.jit(
-        jax.grad(lambda s: _wall_power(potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity)[0])
-    )(0.0), jax.jit(
-        jax.grad(lambda s: _wall_power(potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity)[1])
-    )(0.0)
+    g_half, g_total = (
+        jax.jit(
+            jax.grad(
+                lambda s: _wall_power(
+                    potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity
+                )[0]
+            )
+        )(0.0),
+        jax.jit(
+            jax.grad(
+                lambda s: _wall_power(
+                    potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity
+                )[1]
+            )
+        )(0.0),
+    )
     assert np.isfinite(float(g_half)) and np.isfinite(float(g_total))
 
 
@@ -2276,8 +2287,12 @@ def test_solid_walls_traced_conductivity_does_not_concretize_and_eager_zero_stil
     """_check_solid_walls accepts traced conductivity while still refusing eager sigma=0."""
     from hartmax.core3d import SolidWall, duct_problem
 
-    wall = SolidWall(thickness=0.1, cells=2, thermal_conductivity=1.0, heat_capacity=1.0, electrical_conductivity=1.0)
-    base = dataclasses.replace(duct_problem(hartmann=1.0, cells=6), solid_walls=((None, None), (None, None), (wall, wall)))
+    wall = SolidWall(
+        thickness=0.1, cells=2, thermal_conductivity=1.0, heat_capacity=1.0, electrical_conductivity=1.0
+    )
+    base = dataclasses.replace(
+        duct_problem(hartmann=1.0, cells=6), solid_walls=((None, None), (None, None), (wall, wall))
+    )
     with pytest.raises(ValueError, match="conducting fluid"):
         dataclasses.replace(base, conductivity=0.0)
     result = jax.jit(lambda s: dataclasses.replace(base, conductivity=s).damping_rates[0])(1.0)
