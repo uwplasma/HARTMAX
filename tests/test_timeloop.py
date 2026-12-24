@@ -2224,3 +2224,61 @@ def test_a_driven_pool_conserves_its_scalar_and_differentiates_through_rk3():
         build_thermal_step(still, dtype=jnp.float64, marangoni=-1.0)
     with pytest.raises(ValueError, match="grounded wall"):
         Wall(conductance=0.05, grounded=True)
+
+
+def test_jit_and_grad_over_density_and_conductivity_do_not_concretize():
+    """Traced problem.density and problem.conductivity trace cleanly through advance and energy_budget."""
+    from hartmax.core3d import duct_problem, energy_budget
+
+    base = duct_problem(hartmann=1.0, cells=8)
+    fact = base.factorization()
+
+    def objective(rho, sigma):
+        problem = dataclasses.replace(base, density=rho, conductivity=sigma)
+        traj = advance(problem, 2, factorization=fact)
+        budget = energy_budget(traj.velocity, problem, factorization=fact)
+        return traj.kinetic_energy[-1] + budget.viscous + budget.joule
+
+    g_rho, g_sigma = jax.jit(jax.grad(objective, argnums=(0, 1)))(1.0, 1.0)
+    eps = 1.0e-5
+    fd_rho = (objective(1.0 + eps, 1.0) - objective(1.0 - eps, 1.0)) / (2.0 * eps)
+    fd_sigma = (objective(1.0, 1.0 + eps) - objective(1.0, 1.0 - eps)) / (2.0 * eps)
+    assert float(g_rho) == pytest.approx(float(fd_rho), rel=1e-7)
+    assert float(g_sigma) == pytest.approx(float(fd_sigma), rel=1e-7)
+
+
+def test_traced_zero_conductivity_with_thin_wall_conductance_has_finite_zero_and_tangents():
+    """Traced sigma=0 with nonzero thin-wall conductance gives exact zero and finite tangents."""
+    from hartmax.core3d import _wall_power, duct_problem, energy_budget, face_currents
+
+    base = dataclasses.replace(duct_problem(hartmann=1.0, cells=8), wall_conductance=(0.0, 0.0, 0.2))
+    fact = base.factorization()
+    traj0 = advance(base, 2, factorization=fact)
+    potential, currents, _ = face_currents(traj0.velocity, base, fact)
+
+    def wall_and_joule(sigma):
+        problem = dataclasses.replace(base, conductivity=sigma)
+        budget = energy_budget(traj0.velocity, problem, factorization=fact)
+        return budget.joule, budget.wall
+
+    (joule, wall), (djoule, dwall) = jax.jit(lambda s: jax.jvp(wall_and_joule, (s,), (1.0,)))(0.0)
+    assert float(joule) == 0.0 and float(wall) == 0.0
+    assert np.isfinite(float(djoule)) and np.isfinite(float(dwall))
+    g_half, g_total = jax.jit(
+        jax.grad(lambda s: _wall_power(potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity)[0])
+    )(0.0), jax.jit(
+        jax.grad(lambda s: _wall_power(potential, currents, dataclasses.replace(base, conductivity=s), traj0.velocity)[1])
+    )(0.0)
+    assert np.isfinite(float(g_half)) and np.isfinite(float(g_total))
+
+
+def test_solid_walls_traced_conductivity_does_not_concretize_and_eager_zero_still_refuses():
+    """_check_solid_walls accepts traced conductivity while still refusing eager sigma=0."""
+    from hartmax.core3d import SolidWall, duct_problem
+
+    wall = SolidWall(thickness=0.1, cells=2, thermal_conductivity=1.0, heat_capacity=1.0, electrical_conductivity=1.0)
+    base = dataclasses.replace(duct_problem(hartmann=1.0, cells=6), solid_walls=((None, None), (None, None), (wall, wall)))
+    with pytest.raises(ValueError, match="conducting fluid"):
+        dataclasses.replace(base, conductivity=0.0)
+    result = jax.jit(lambda s: dataclasses.replace(base, conductivity=s).damping_rates[0])(1.0)
+    assert float(result) == pytest.approx(base.damping_rates[0])

@@ -590,9 +590,9 @@ class ChannelProblem:
         if len(self.conditions) != 3:
             raise ValueError("a channel needs one boundary condition per axis")
         for name in ("density", "viscosity", "dt"):
-            if float(getattr(self, name)) <= 0.0:
+            if not is_traced(value := getattr(self, name)) and float(value) <= 0.0:
                 raise ValueError(f"{name} must be positive")
-        if float(self.conductivity) < 0.0:
+        if not is_traced(self.conductivity) and float(self.conductivity) < 0.0:
             raise ValueError("conductivity must not be negative")
         if self.advection not in _ADVECTION:
             raise ValueError(f"advection must be one of {sorted(_ADVECTION)}, got {self.advection!r}")
@@ -681,7 +681,7 @@ class ChannelProblem:
                 raise ValueError("a flow's solid wall needs its electrical_conductivity")
         if any(self.wall_layers) or any(float(value) for value in self.wall_conductance):
             raise ValueError("solid walls take no thin or resolved wall beside them")
-        if not float(self.conductivity):
+        if not is_traced(self.conductivity) and not float(self.conductivity):
             raise ValueError("solid walls carry current from a conducting fluid")
 
     def _check_slip_and_electric(self) -> None:
@@ -796,12 +796,12 @@ class ChannelProblem:
             squares = [np.square(component) for component in field.components]
             total = sum(squares)
             return tuple(
-                float(self.conductivity) * float(np.max(total - square)) / float(self.density)
+                self.conductivity * float(np.max(total - square)) / self.density
                 for square in squares
             )
         squared = float(np.dot(field, field))
         return tuple(
-            float(self.conductivity) * (squared - float(component) ** 2) / float(self.density)
+            self.conductivity * (squared - float(component) ** 2) / self.density
             for component in self.magnetic_field
         )
 
@@ -810,9 +810,7 @@ class ChannelProblem:
         """Return ``sigma * sum(max|B_i|^2) / rho``, which bounds every eigenvalue of the damping tensor for any field direction."""
         field = self.magnetic_field
         peaks = field.components if isinstance(field, ImposedField) else field
-        return (
-            float(self.conductivity) * sum(float(np.max(np.abs(c))) ** 2 for c in peaks) / float(self.density)
-        )
+        return self.conductivity * sum(float(np.max(np.abs(c))) ** 2 for c in peaks) / self.density
 
     @property
     def implicit_damping_rates(self) -> tuple[float, float, float]:
@@ -825,7 +823,10 @@ class ChannelProblem:
 
     def _check_explicit_damping(self, dt, scale=1.0) -> None:
         """Refuse an explicit Lorentz force at a step ``dt`` whose :meth:`explicit_damping_product` is 2 or more."""
-        if (product := float(self.explicit_damping_product(dt, scale))) >= 2:
+        if (
+            not is_traced(dt, scale, self.conductivity, self.density)
+            and (product := float(self.explicit_damping_product(dt, scale))) >= 2
+        ):
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -1246,8 +1247,11 @@ def _solve_potential(
     return bound(problem, _potential_factorization).solve_with_walls(scaled)
 
 
-def _resistivity(problem: ChannelProblem) -> float:
-    return 1.0 / float(problem.conductivity) if float(problem.conductivity) else 0.0
+def _resistivity(problem: ChannelProblem):
+    sigma = problem.conductivity
+    if is_traced(sigma):
+        return jnp.where(sigma != 0, 1.0 / jnp.where(sigma != 0, sigma, 1.0), 0.0)
+    return 1.0 / float(sigma) if float(sigma) else 0.0
 
 
 def _factorization(problem: ChannelProblem) -> FastDiagonalPoisson:
@@ -1589,15 +1593,15 @@ def _advance_momentum(
     grid, scalar = problem.grid, problem.pressure_conditions
     if outlet_pressure is not None and problem.open_axis is None:
         raise ValueError("an outlet pressure needs an inflow-outflow axis")
-    dt, scale, lift = (float(problem.dt), 1.0, None) if dynamic is None else dynamic
+    dt, scale, lift = (problem.dt, 1.0, None) if dynamic is None else dynamic
     rates = tuple(rate * scale**2 for rate in problem.implicit_damping_rates)
     shifts = tuple(1.0 + implicit * dt * rate for rate in rates)
-    coefficient = implicit * dt * float(problem.viscosity) * (viscous is not None)
+    coefficient = implicit * dt * problem.viscosity * (viscous is not None)
     if dynamic is not None and viscous is not None:
         viscous = tuple(
             dataclasses.replace(v, shift=shift, coefficient=coefficient) for v, shift in zip(viscous, shifts)
         )
-    build = _kept if dynamic is None else _stage
+    build = _stage if dynamic is not None or is_traced(dt, *shifts, coefficient) else _kept
     inverse, gradient, constrained, solve = build(
         grid, problem.conditions, scalar, shifts, coefficient, viscous
     )
@@ -1813,7 +1817,12 @@ def _constant(problem: ChannelProblem, build, *static) -> Field:
     written as a literal, so programs that differ only in the value share one executable (2b.1).
     """
     dtype = jnp.result_type(float)
-    scalar = host_array(problem, _one_element, build, static, dtype=dtype)[0]
+    value = build(problem, *static)
+    scalar = (
+        jnp.asarray(value, dtype=dtype)
+        if is_traced(value)
+        else host_array(problem, _one_element, build, static, dtype=dtype)[0]
+    )
     return Field(jnp.broadcast_to(scalar, problem.grid.shape), (CENTER,) * 3, problem.grid)
 
 
@@ -1860,7 +1869,7 @@ def kinetic_energy(velocity: tuple[Field, Field, Field], problem: ChannelProblem
     conditions = tuple(velocity_condition(problem.conditions, axis) for axis in range(3))
     return (
         0.5
-        * float(problem.density)
+        * jnp.asarray(problem.density, velocity[0].dtype)
         * sum(face_inner_product(field, field, axis, conditions[axis]) for axis, field in enumerate(velocity))
     )
 
@@ -1929,7 +1938,7 @@ def friction_coefficient(statistics: dict, problem: ChannelProblem, axis: int = 
     shear = sum(slope for _, slope in at_walls(mean, problem.grid.faces[axis], walled.index(axis))) / 2
     shear = jnp.sum(shear * _section_weights(problem, [a for a in walled if a != axis]))
     bulk = jnp.sum(mean * weights)
-    return 2.0 * float(problem.viscosity) * shear / bulk**2
+    return 2.0 * jnp.asarray(problem.viscosity, mean.dtype) * shear / bulk**2
 
 
 def nusselt_number(statistics: dict, problem: ChannelProblem, axis: int = 2, diameter: float | None = None):
@@ -2020,9 +2029,10 @@ def energy_budget(
         velocity, problem, factorization, boundary_current=boundary_current
     )
     force = _lorentz_from_currents(currents, field, problem)
-    density = float(problem.density)
+    dtype = velocity[0].dtype
+    density = jnp.asarray(problem.density, dtype)
     drive = sum(
-        float(problem.forcing[axis])
+        jnp.asarray(problem.forcing[axis], dtype)
         * face_inner_product(
             component, component.replace_data(jnp.ones_like(component.data)), axis, per_component[axis][axis]
         )
@@ -2035,7 +2045,7 @@ def energy_budget(
     )
     viscous = (
         -density
-        * float(problem.viscosity)
+        * jnp.asarray(problem.viscosity, dtype)
         * sum(
             face_inner_product(
                 component,
@@ -2046,20 +2056,17 @@ def energy_budget(
             for axis, component in enumerate(velocity)
         )
     )
-    conductivity = float(problem.conductivity)
+    conductivity = jnp.asarray(problem.conductivity, dtype)
     half_cells, wall = _wall_power(potential, currents, problem, velocity)
-    joule = (
-        (
-            sum(
-                face_inner_product(current, current, axis, scalar[axis])
-                for axis, current in enumerate(currents)
-            )
-            - half_cells
+    raw_joule = (
+        sum(
+            face_inner_product(current, current, axis, scalar[axis])
+            for axis, current in enumerate(currents)
         )
-        / conductivity
-        if conductivity
-        else jnp.zeros(())
+        - half_cells
     )
+    safe_sigma = jnp.where(conductivity != 0, conductivity, 1.0)
+    joule = jnp.where(conductivity != 0, raw_joule / safe_sigma, jnp.zeros((), dtype))
     return EnergyBudget(
         jnp.asarray(drive),
         jnp.asarray(lorentz),
@@ -2083,11 +2090,13 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
     """
     grid = problem.grid
     scalar = problem.scalar_conditions
-    conductivity = float(problem.conductivity)
+    conductivity = jnp.asarray(problem.conductivity, potential.dtype)
     half_cells = jnp.zeros((), dtype=potential.dtype)
     total = jnp.zeros((), dtype=potential.dtype)
-    if not conductivity:
+    if not is_traced(problem.conductivity) and not float(problem.conductivity):
         return half_cells, total
+    has_sigma = conductivity != 0
+    sigma_safe = jnp.where(has_sigma, conductivity, jnp.ones((), dtype=potential.dtype))
     walled = problem.conducting_walls or problem.has_solid_walls  # their closure takes no emf at the wall
     emfs = None if walled else _motional(velocity, problem)[2]
     for axis in range(3):
@@ -2100,10 +2109,11 @@ def _wall_power(potential: Field, currents: tuple[Field, Field, Field], problem:
             half = 0.5 * float(widths[position])
             outward = sign * currents[axis].data[selection]
             emf = 0.0 if walled else emfs[axis].data[selection]
-            sheet = potential.data[selection] + half * (sign * emf - outward / conductivity)
+            sheet = potential.data[selection] + half * (sign * emf - outward / sigma_safe)
             half_cells = half_cells + jnp.sum(outward**2 * area[selection]) * half
             total = total + jnp.sum(sheet * outward * area[selection])
-    return half_cells, total
+    zero = jnp.zeros((), dtype=potential.dtype)
+    return jnp.where(has_sigma, half_cells, zero), jnp.where(has_sigma, total, zero)
 
 
 # The dt sigma |B|^2 / rho at which RK3 under the implicit shift first grows: the stage map's least limit over every
@@ -2132,13 +2142,17 @@ def _shifted_damping_limit(problem: ChannelProblem, scheme: Tableau) -> float | 
 
 
 def _shifted_damping_product(problem: ChannelProblem, dt, scale):
-    rate = float(problem.conductivity) * problem.peak_field_squared / float(problem.density)
+    rate = problem.conductivity * problem.peak_field_squared / problem.density
     return dt * rate * scale * scale
 
 
 def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt: float, scale: float) -> None:
     limit = _shifted_damping_limit(problem, scheme)
-    if limit is not None and (product := _shifted_damping_product(problem, dt, scale)) >= limit:
+    if (
+        limit is not None
+        and not is_traced(dt, scale, problem.conductivity, problem.density)
+        and (product := _shifted_damping_product(problem, dt, scale)) >= limit
+    ):
         kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
         raise ValueError(
             f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
