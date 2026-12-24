@@ -323,3 +323,47 @@ jobs:
         with:
           path: ${{ runner.temp }}/hartmax-jax-cache
           key: ${{ steps.setup.outputs.cache-key }}
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    needs: [scope, quality, pr-impact, compatibility, newest-jax, coverage, pr-tests]
+    steps:
+      - name: Require every applicable CI job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_DRAFT: ${{ github.event.pull_request.draft == true }}
+        run: |
+          jq -e \
+            --arg event_name "$EVENT_NAME" \
+            --arg pr_draft "$PR_DRAFT" \
+            '
+            def valid_flag: . == "true" or . == "false";
+            def expect($job; $applicable):
+              (.[$job].result // "") as $res |
+              if $applicable then
+                $res == "success"
+              else
+                $res == "skipped"
+              end;
+
+            (.scope.result == "success") and
+            ((.scope.outputs.full // "") | valid_flag) and
+            ((.scope.outputs.targeted // "") | valid_flag) and
+            ($pr_draft | valid_flag) and
+            (
+              (.scope.outputs.full == "true") as $full |
+              (.scope.outputs.targeted == "true") as $targeted |
+              ($event_name == "pull_request") as $is_pr |
+              ($pr_draft == "true") as $is_draft |
+              expect("quality"; $full or $targeted) and
+              expect("pr-impact"; $is_pr and ($is_draft | not) and $targeted) and
+              expect("compatibility"; $full and (($is_pr | not) or ($is_draft | not))) and
+              expect("newest-jax"; $full and (($is_pr | not) or ($is_draft | not))) and
+              expect("coverage"; $full and ($is_pr | not)) and
+              expect("pr-tests"; $is_pr and ($is_draft | not) and $full)
+            )
+            ' <<< "$RESULTS"
