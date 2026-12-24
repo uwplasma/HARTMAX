@@ -1598,7 +1598,9 @@ def _advance_momentum(
         viscous = tuple(
             dataclasses.replace(v, shift=shift, coefficient=coefficient) for v, shift in zip(viscous, shifts)
         )
-    build = _stage if dynamic is not None or is_traced(dt, *shifts, coefficient) else _kept
+    build = _stage
+    if dynamic is None and not is_traced(shifts, coefficient):  # floats, since the kept build hashes them
+        build, shifts, coefficient = _kept, tuple(map(float, shifts)), float(coefficient)
     inverse, gradient, constrained, solve = build(
         grid, problem.conditions, scalar, shifts, coefficient, viscous
     )

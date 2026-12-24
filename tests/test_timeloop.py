@@ -2297,3 +2297,13 @@ def test_solid_walls_traced_conductivity_does_not_concretize_and_eager_zero_stil
         dataclasses.replace(base, conductivity=0.0)
     result = jax.jit(lambda s: dataclasses.replace(base, conductivity=s).damping_rates[0])(1.0)
     assert float(result) == pytest.approx(base.damping_rates[0])
+
+
+@pytest.mark.parametrize("name", ("dt", "viscosity", "density", "conductivity"))
+def test_a_step_takes_a_concrete_jax_scalar_as_a_float(name):
+    base = dataclasses.replace(core3d.duct_problem(hartmann=5.0, cells=16), dt=1e-4)
+    given = dataclasses.replace(base, **{name: jnp.asarray(getattr(base, name))})
+    one, other = (
+        core3d.step(core3d.zero_velocity(p), p, scheme=core3d.RK3)[0][0].data for p in (base, given)
+    )
+    np.testing.assert_array_equal(one, other)
