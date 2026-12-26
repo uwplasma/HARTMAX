@@ -93,6 +93,30 @@ print(drop(1.0))
 The example also checks this derivative against central differences and
 compares the upstream gradient with the fully developed one.
 
+To sweep the field strength at a fixed inlet profile, build the problem once and
+pass `field_scale`. With the same controls and scalars of one dtype and shape,
+every strength runs the same compiled program. This is a different physical
+sweep from a new `hartmann`: `fringe_duct` then also computes a new fully
+developed inlet profile.
+
+A new problem, such as another inlet flow, wall conductance, Hartmann number or
+mesh, gets its own program, and JAX keeps it in memory. In a sweep where every
+duct is new, clear JAX's compilation caches after each solve:
+
+```python
+for flow_rate in (20.0, 18.0, 16.0, 14.0, 12.0, 10.0):
+    problem = fringe_duct(hartmann=10.0, wall_conductance=0.02, upstream=2.0, downstream=2.0, spacing=1.0,
+                          cells=12, cells_in_layer=3, flow_rate=flow_rate, advection="central")
+    print(float(pressure_drop(solve_open_duct(problem, method="march").pressure, -4.0, 2.0)))
+    jax.clear_caches()
+```
+
+In one run each on a laptop CPU (JAX 0.12.2, HARTMAX's default disk cache on),
+the process held 1.13 GiB after these six ducts, against 1.93 GiB without the
+last line, in about the same time. `jax.clear_caches()` clears the compilation
+caches of the whole process, so leave it out of a loop that returns to an
+earlier duct. Programs still in use can stay in memory. The cache on disk stays.
+
 `open_duct` turns any `ChannelProblem` with a field that is uniform over the
 inlet cross-section, including an `ImposedField` of arrays, into an
 inflow-outflow duct. `axial_faces` grades the axial mesh from the fringe into
