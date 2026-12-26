@@ -219,6 +219,7 @@ def test_the_pressure_drop_adjoint_matches_central_differences():
     step = 1e-4
     central = (float(compiled(1.0 + step)) - float(compiled(1.0 - step))) / (2.0 * step)
     assert gradient == pytest.approx(central, rel=1e-6)
+    assert float(jax.grad(drop)(1.0)) == pytest.approx(gradient, rel=1e-9)  # outside jit
 
 
 def test_building_and_solving_an_open_duct_compiles_a_few_programs_and_a_repeat_none():
