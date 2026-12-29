@@ -386,7 +386,7 @@ def test_architecture_inventory_is_deterministic_without_timing() -> None:
 
 
 def test_change_gate_selects_affected_tests_and_fails_closed() -> None:
-    assert _tests_for_changes(("docs/index.md", "plan.md", "plan-log.md")) == ()
+    assert _tests_for_changes(("docs/index.md", "README.md", "LICENSE")) == ()
     assert _tests_for_changes(("src/hartmax/axial.py",)) == (
         "tests/test_axial.py",
         "tests/test_example_runner.py",
@@ -634,7 +634,7 @@ def test_workflow_actions_are_pinned_to_commit_shas():
 
 
 def test_no_tracked_file_names_a_removed_1x_entry_point():
-    """The 1.x names went in 2.0; only the plan, its log, the ADRs and the migration guide still say them."""
+    """The 1.x names went in 2.0; only the ADRs and the migration guide still say them."""
     removed = re.compile(
         r"make_(?:hartmann|shercliff|hunt)_case|solve_fully_developed|CaseSpec|RunConfig"
         r"|hartmax\.(?:cases|io|fully_developed|coreflow)\b|load_run_config|write_solution_outputs"
@@ -642,8 +642,6 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
         r"|StreamingSolverLogger|SolverStepRecord|LoggingSpec|RestartLogInfo"
     )
     allowed = (
-        "plan.md",
-        "plan-log.md",
         "docs/adr/",
         "docs/reference/migration.md",
         "tests/test_repository.py",
@@ -652,7 +650,7 @@ def test_no_tracked_file_names_a_removed_1x_entry_point():
     listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
     found = []
     for name in (item.decode() for item in listing.split(b"\0") if item):
-        if name.startswith(allowed[2:]) or name in allowed:
+        if name.startswith(allowed[0]) or name in allowed:
             continue
         try:
             text = (root / name).read_text(encoding="utf-8")

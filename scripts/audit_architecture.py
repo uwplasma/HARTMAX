@@ -123,7 +123,7 @@ def _checkout_size(root: Path) -> int:
 
 
 def _current_state_violations(root: Path) -> list[str]:
-    paths = [root / name for name in ("README.md", "CONTRIBUTING.md", "CITATION.cff")]
+    paths = [root / name for name in ("README.md", "CITATION.cff")]
     for directory, patterns in (
         ("src/hartmax", ("*.py",)),
         ("validation", ("*.py",)),

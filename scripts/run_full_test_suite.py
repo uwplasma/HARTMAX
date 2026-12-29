@@ -181,12 +181,8 @@ _NO_PYTHON_TEST_FILES = {
     ".gitignore",
     "CITATION.cff",
     "CODE_OF_CONDUCT.md",
-    "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
-    "ROADMAP.md",
-    "plan.md",
-    "plan-log.md",
 }
 
 

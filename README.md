@@ -318,7 +318,7 @@ If you use HARTMAX in published work, cite the release you used and the benchmar
 ## Contributing
 
 Install for development with `pip install -e ".[dev,docs]"`, then run the tests for your changes with
-`python scripts/run_full_test_suite.py --changed-from HEAD`. [CONTRIBUTING.md](CONTRIBUTING.md) describes the
-workflow, and the [plan](plan.md) shows what is in progress. Questions and bug reports go to the
+`python scripts/run_full_test_suite.py --changed-from HEAD`. [docs/develop/contributing.md](docs/develop/contributing.md)
+describes the workflow. Questions and bug reports go to the
 [issue tracker](https://github.com/uwplasma/HARTMAX/issues). The code was LMX before 1.5 and LMhdX from 1.5
 to 1.12; `import lmhdx` and `import lmx` are now `import hartmax`.
