@@ -1,10 +1,15 @@
 """Direct Poisson solves against dense factorizations and the assembled operator."""
 
+import functools
+import re
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from hartmax import core3d as c
 from hartmax.grid import (
     CENTER,
     DIRICHLET,
@@ -19,6 +24,7 @@ from hartmax.grid import (
 )
 from hartmax.ops import laplacian
 from hartmax.poisson import assemble_axis_laplacian, fast_diagonal_poisson
+from validation.shercliff import flow_rate
 
 pytestmark = pytest.mark.unit
 
@@ -798,11 +804,7 @@ def test_two_resolved_walls_refuse_traced_parameters_and_the_insulating_wall_tak
 
 
 def test_periodic_slab_factors():
-    from dataclasses import replace
-
-    from hartmax import core3d as c
-
-    mesh = jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+    mesh = _x_mesh()
     base = c.duct_problem(hartmann=20.0, cells=24, wall_conductance=0.1, advection="central")
     grid = Grid(uniform_faces(10 * mesh.size, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces)
     base = replace(base, grid=grid, dt=0.0025)
@@ -825,10 +827,7 @@ def test_periodic_slab_factors():
     with pytest.raises(ValueError, match="mesh named x"):
         replace(solver, x_mesh=jax.sharding.Mesh(mesh.devices, ("z",)))._direct(rhs)
 
-    velocity = c.zero_velocity(base)
-    data = rng.standard_normal(velocity[0].data.shape) * 1e-3
-    data[-1] = data[0]
-    initial = c.project((velocity[0].replace_data(jnp.asarray(data)), *velocity[1:]), base)[0]
+    initial = c.project(_axial_noise(base, 1e-3), base)[0]
 
     def energy(wall):
         _, current, _ = c.face_currents(initial, split.with_walls((0.0, wall, 0.0)))
@@ -847,9 +846,122 @@ def test_periodic_slab_factors():
     np.testing.assert_array_equal(slabs.velocity[0].data[0], slabs.velocity[0].data[-1])
     np.testing.assert_allclose(stock.pressure.data, slabs.pressure.data, rtol=0, atol=1e-10, equal_nan=False)
 
-    def loss(p, scale):
-        return jnp.sum(c.advance(p, 1, initial, scheme=c.RK3, field_scale=scale).velocity[0].data[:-1] ** 2)
+    for implicit in (False, True):
 
-    fd = (loss(base, 1 + h) - loss(base, 1 - h)) / (2 * h)
-    assert abs(fd) > 1e-12
-    np.testing.assert_allclose(jax.grad(lambda s: loss(split, s))(1.0), fd, rtol=1e-6, equal_nan=False)
+        def loss(scale, p=split):
+            viscous = p.viscous_factorizations(c.RK3) if implicit else None
+            run = c.advance(p, 1, initial, viscous=viscous, scheme=c.RK3, field_scale=scale)
+            return jnp.sum(run.velocity[0].data[:-1] ** 2)
+
+        fd = (loss(1 + h, base) - loss(1 - h, base)) / (2 * h)
+        assert abs(fd) > 1e-12
+        slope = jax.grad(loss)(1.0)
+        np.testing.assert_allclose(slope, fd, rtol=1e-6, equal_nan=False)
+        np.testing.assert_allclose(jax.jvp(loss, (1.0,), (1.0,))[1], slope, rtol=1e-9)
+
+
+def _axial_stage(sharded: bool = True, separate: bool = True):
+    """A Hartmann 20 duct, 8 cells per device along x, and its first pressure solve, by modes or in 3-D."""
+    base = c.duct_problem(hartmann=20.0, cells=25, wall_conductance=0.1, advection="central")
+    grid = replace(base.grid, x=uniform_faces(8 * len(jax.devices()), 0.0, 1.0))
+    problem = replace(base, grid=grid, dt=2.5e-4, x_mesh=_x_mesh() if sharded else None)
+    weight = c.RK3.implicit[0] * problem.dt
+    shifts = tuple(1.0 + weight * rate for rate in problem.implicit_damping_rates)
+    coefficient, viscous = weight * problem.viscosity, problem.viscous_factorizations(c.RK3)[0]
+    with pytest.MonkeyPatch.context() as patch:
+        if not separate:
+            patch.setattr(c, "axial_modes_separate", lambda *_: False)
+        stage = c._stage(grid, problem.conditions, problem.pressure_conditions, shifts, coefficient, viscous)
+    return problem, stage[3]
+
+
+def _x_mesh():
+    return jax.sharding.Mesh(np.array(jax.devices()), ("x",))
+
+
+def _axial_noise(problem, size):
+    velocity = c.zero_velocity(problem)
+    data = np.random.default_rng(402).standard_normal(velocity[0].shape) * size
+    data[-1] = data[0]
+    return (velocity[0].replace_data(jnp.asarray(data)), *velocity[1:])
+
+
+def _axial_sources(grid):
+    """Compatible: in one axial mode, uniform along x to round-off, and in every mode."""
+    noise = np.random.default_rng(7).standard_normal(grid.shape)
+    volumes = np.asarray(grid.cell_volumes())
+    section = noise[:1] - np.sum(noise[:1] * volumes[:1]) / np.sum(volumes[:1])
+    wave = np.cos(2 * np.pi * (np.arange(len(noise)) + 0.5) / len(noise))[:, None, None]
+    white = noise - np.sum(noise * volumes) / np.sum(volumes)
+    return [jnp.asarray(s) for s in (wave * section, section + 1e-16 * noise, white)]
+
+
+@pytest.mark.parametrize("sharded", [False, True])
+def test_axial_modes_meet_the_3d_solve_from_any_start(sharded):
+    """The start fills the empty modes of the source too."""
+    (problem, solve), (_, reference) = _axial_stage(sharded), _axial_stage(False, separate=False)
+    sources = _axial_sources(problem.grid)
+    for source in sources:
+        for x0 in (None, 1e-2 * sources[-1]):
+            expected, stock = reference(source, x0=x0, rtol=1e-13)
+            found, info = solve(source, x0=x0, rtol=1e-13)
+            assert bool(info.converged) and int(info.iterations) <= int(stock.iterations) + 1
+            assert float(info.residual) <= 1e-13
+            assert float(jnp.max(jnp.abs(found - expected))) <= 1e-11 * float(jnp.max(jnp.abs(expected)))
+
+
+@pytest.mark.parametrize("sharded", [False, True])
+def test_a_failed_axial_solve_is_nan_with_a_nan_gradient(sharded, monkeypatch):
+    """Also when only the forward solve fails: from zero the adjoint converges in 12 steps."""
+    whole = c.solve_axial_modes
+    for steps, start in ((1, 0.0), (12, 1e6)):
+        monkeypatch.setattr(c, "solve_axial_modes", functools.partial(whole, max_steps=steps))
+        problem, solve = _axial_stage(sharded)
+        source, *_, weight = _axial_sources(problem.grid)
+
+        def loss(source):  # linear: a finite cotangent
+            return jnp.sum(weight * solve(source, x0=start * weight, rtol=1e-10)[0])
+
+        value, slope = jax.value_and_grad(loss)(source)
+        assert bool(jnp.isnan(value)) and bool(jnp.all(jnp.isnan(slope)))
+
+
+def test_the_axial_mode_iteration_holds_no_collective():
+    sharded = len(jax.devices()) > 1
+    for separate in (True, False):  # the 3-D iteration holds some
+        problem, solve = _axial_stage(separate=separate)
+        text = solve.lower(jnp.zeros(problem.grid.shape), rtol=1e-13).compile().as_text()
+        found = re.findall(r"^.* (?:all-|reduce-scatter|collective-permute)[\w-]*\(.*$", text, re.M)
+        assert any("/while/" in line for line in found) == (sharded and not separate)
+        assert not (sharded and separate) or sum(" all-to-all" in line for line in found) == 4
+
+
+def test_axial_modes_need_uniform_periodic_x_and_closed_walls():
+    problem, _ = _axial_stage(False)
+
+    def separate(p, x=problem.grid.x):
+        viscous = p.viscous_factorizations(c.RK3)[0]
+        return c.axial_modes_separate(replace(p.grid, x=x), p.pressure_conditions, viscous)
+
+    spanwise = replace(problem, conditions=(*problem.conditions[:2], WRAPPED), wall_conductance=(0.0,) * 3)
+    assert separate(problem) and separate(replace(problem, x_mesh=_x_mesh()))
+    for x in (uniform_faces(5, 0.0, 1.0), uniform_faces(1024, 0.0, 2 * np.pi)):
+        assert separate(problem, x)
+    for ratio in (1.2, 1.0001):
+        assert not separate(problem, geometric_faces(8, 0.0, 1.0, ratio))
+    assert not separate(spanwise) and not separate(replace(problem, precision="mixed"))
+    assert not c.axial_modes_separate(problem.grid, problem.pressure_conditions, None)
+
+
+def test_the_developed_duct_meets_shercliffs_flow_rate():
+    """Hartmann 20 between insulating walls, from noise: 0.9 % high at 32 cells."""
+    base = c.duct_problem(hartmann=20.0, cells=32)
+    grid = replace(base.grid, x=uniform_faces(4 * len(jax.devices()), 0.0, 1.0))
+    problem = replace(base, grid=grid, dt=0.005, x_mesh=_x_mesh())
+    viscous = problem.viscous_factorizations()
+    run = c.advance(problem, 300, _axial_noise(problem, 1e-2), viscous=viscous)
+    assert int(jnp.max(run.stage_iterations)) > 1
+    areas = grid.face_areas(0)[0]
+    means = np.sum(np.asarray(run.velocity[0].data) * areas, axis=(1, 2)) / np.sum(areas)
+    np.testing.assert_allclose(means, flow_rate(20.0, 64), rtol=0.01)
+    np.testing.assert_allclose(means, means[0], rtol=1e-12)

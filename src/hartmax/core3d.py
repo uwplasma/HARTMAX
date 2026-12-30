@@ -148,9 +148,11 @@ from .poisson import (
     FastDiagonalThinWallPoisson,
     _nearer_first_wall,
     _wall_cells,
+    axial_modes_separate,
     fast_diagonal_helmholtz,
     fast_diagonal_poisson,
     fast_diagonal_thin_wall_poisson,
+    solve_axial_modes,
     variable_helmholtz,
 )
 
@@ -1312,22 +1314,22 @@ def enforce_face_constraints(
 ) -> tuple[Field, Field, Field]:
     """Impose impermeability at walls, face agreement across a periodic axis, and a zero inlet.
 
-    Both are prerequisites for the discrete divergence to represent a flux
-    balance; see the module docstring.
+    These constraints make the discrete divergence a flux balance.
     """
-    constrained = []
-    for component, field in enumerate(velocity):
-        data = field.data
-        selection = (slice(None),) * component  # Keep face indices nonnegative across mixed x64 traces.
-        if problem.conditions[component].is_periodic:
-            data = data.at[selection + (data.shape[component] - 1,)].set(data[selection + (0,)])
-        elif problem.conditions[component].is_mixed:
-            data = data.at[selection + (0,)].set(0.0)
-        else:
-            data = data.at[selection + (0,)].set(0.0)
-            data = data.at[selection + (data.shape[component] - 1,)].set(0.0)
-        constrained.append(field.replace_data(data))
-    return tuple(constrained)
+    return tuple(
+        field.replace_data(_constrain_faces(field.data, axis, problem.conditions[axis]))
+        for axis, field in enumerate(velocity)
+    )
+
+
+def _constrain_faces(data, axis, condition):
+    # A scatter into a padded sharded face array can corrupt its forward tangent.
+    i = jnp.arange(data.shape[axis]).reshape([1] * axis + [-1] + [1] * (2 - axis))
+    if condition.is_periodic:
+        first = data[(slice(None),) * axis + (slice(0, 1),)]
+        return jnp.where(i == data.shape[axis] - 1, first, data)
+    free = i > 0 if condition.is_mixed else (i > 0) & (i < data.shape[axis] - 1)
+    return jnp.where(free, data, 0)
 
 
 def project(
@@ -1476,43 +1478,20 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         kinds = [c.kinds if c.is_mixed else c.kind for c in scalar]
         schur = solvax.fast_diagonal_schur(grid.widths, kinds, shifts, coefficient)
     widths = grid.volume_factors()
+    separate = axial_modes_separate(grid, scalar, viscous)
 
     def solve(rhs, rtol=None, x0=None):
+        if separate:
+            return solve_axial_modes(grid, scalar, schur, viscous, shifts, coefficient, rhs, rtol, x0)
         # The cell volumes are formed in the trace from the three width vectors, not captured as a cell-sized constant.
         volumes = functools.reduce(jnp.multiply, (jnp.asarray(w, schur.volumes.dtype) for w in widths))
         if not open_axes:
-            # The duplicate x face belongs at the field boundary only. Inside
-            # PCG it would force a redistribution on every operator action.
-            packed = (
-                viscous is not None
-                and viscous[0].x_mesh is not None
-                and scalar[0].is_periodic
-                and all(not c.is_periodic for c in scalar[1:])
-            )
-            if packed:
-                from . import ops
-
-                inv_dx = ops.host_array(grid, ops._inverse_distances, 0, scalar[0], dtype=rhs.dtype)[:-1]
-                area = ops._product(grid, ops._area_factors, (0,), rhs.dtype)
-                ivol = ops._product(grid, ops._inverse_volume_factors, (), rhs.dtype)
-
-                def packed_gradient(q):
-                    return ((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:])
-
-                def packed_div(fields):
-                    flux = area * fields[0]
-                    total = (jnp.roll(flux, -1, axis=0) - flux) * ivol
-                    for axis in (1, 2):
-                        face = Field(fields[axis], velocity_offset(axis), grid)
-                        total = total + ops.axis_divergence(face, axis).data
-                    return total
-
             # The right-hand side's mean is the wall flux, zero by construction: no relative compatibility test.
             return dataclasses.replace(schur, volumes=volumes).solve_exact(
                 rhs,
-                gradient=packed_gradient if packed else gradient,
-                divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
-                helmholtz=(viscous[0]._direct, *inverse[1:]) if packed else inverse,
+                gradient=gradient,
+                divergence=lambda fields: divergence(constrained(fields)).data,
+                helmholtz=inverse,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
@@ -1682,7 +1661,7 @@ def _face_mean(data, like: Field, condition: BoundaryCondition):
 
     A solve leaves the wrap face of a periodic x at zero, as a prescribed entry: it is the first face's copy.
     """
-    data = data.at[-1].set(data[0]) if condition.is_periodic else data
+    data = _constrain_faces(data, 0, condition) if condition.is_periodic else data
     ones = like.replace_data(jnp.ones_like(like.data))
     return face_inner_product(like.replace_data(data), ones, 0, condition) / face_inner_product(
         ones, ones, 0, condition
@@ -1697,7 +1676,7 @@ def _undamped_mean(inverse, rate, like: Field, condition: BoundaryCondition):
     ``D H^-1 G`` is unchanged: ``H_0^-1 1`` is uniform along x, where a gradient has zero mean.
     """
     unit = inverse(jnp.ones_like(like.data))
-    unit = unit.at[-1].set(unit[0]) if condition.is_periodic else unit
+    unit = _constrain_faces(unit, 0, condition) if condition.is_periodic else unit
     gain = rate / (1.0 - rate * _face_mean(unit, like, condition))
     return lambda f: (w := inverse(f)) + gain * _face_mean(w, like, condition) * unit
 
