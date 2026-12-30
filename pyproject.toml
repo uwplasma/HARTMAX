@@ -38,7 +38,6 @@ dev = [
   "pytest-timeout",
   "pytest-xdist",
   "ruff>=0.16,<1",
-  "scipy",
 ]
 docs = [
   "sphinx",
