@@ -108,7 +108,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ._programs import host_array, host_scalar
-from .grid import CENTER, FACE, NEUMANN, BoundaryCondition, Field, Grid, pad
+from .grid import CENTER, FACE, NEUMANN, BoundaryCondition, Field, Grid, _periodic_ends, pad
 
 __all__ = [
     "advective_step_limit",
@@ -321,7 +321,7 @@ def face_average_adjoint(face: Field, axis: int | str, condition: BoundaryCondit
     data = face.data
     if condition.is_periodic:
         wrap = 0.5 * (_take(data, index, slice(None, 1)) + _take(data, index, slice(-1, None)))
-        data = jnp.concatenate((wrap, _take(data, index, slice(1, -1)), wrap), axis=index)
+        data = _periodic_ends(wrap, _take(data, index, slice(1, -1)), wrap, index)
     lower_weight, upper_weight = (
         host_array(grid, _half_cell_weight, index, side, dtype=face.dtype) for side in (0, 1)
     )
@@ -668,7 +668,7 @@ def _along_own_axis(field: Field, axis: int, condition: BoundaryCondition, limit
     difference = _take(flux, axis, slice(1, None)) - _take(flux, axis, slice(None, -1))
     if condition.is_periodic:
         wrap = _take(flux, axis, slice(None, 1)) - _take(flux, axis, slice(-1, None))
-        difference = jnp.concatenate((wrap, difference, wrap), axis=axis)
+        difference = _periodic_ends(wrap, difference, wrap, axis)
     else:
         edge = jnp.zeros_like(_take(difference, axis, slice(None, 1)))
         out = edge
@@ -746,7 +746,7 @@ def _wide(data, axis: int, condition: BoundaryCondition, grid, *, layers: int, d
             return jnp.take(data, np.arange(-layers, data.shape[axis] + layers) % count, axis=axis)
         below = _take(data, axis, slice(-layers - shift, -shift or None))
         above = _take(data, axis, slice(shift, layers + shift))
-        return jnp.concatenate((below, data, above), axis=axis)
+        return _periodic_ends(below, data, above, axis)
     padded = data
     for _ in range(layers):
         padded = pad(padded, axis, condition, grid=grid)
