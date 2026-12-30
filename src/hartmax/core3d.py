@@ -147,6 +147,7 @@ from .poisson import (
     FastDiagonalPoisson,
     FastDiagonalThinWallPoisson,
     _nearer_first_wall,
+    _slab_velocity,
     _wall_cells,
     fast_diagonal_helmholtz,
     fast_diagonal_poisson,
@@ -1483,12 +1484,8 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
         if not open_axes:
             # The duplicate x face belongs at the field boundary only. Inside
             # PCG it would force a redistribution on every operator action.
-            packed = (
-                viscous is not None
-                and viscous[0].x_mesh is not None
-                and scalar[0].is_periodic
-                and all(not c.is_periodic for c in scalar[1:])
-            )
+            periodic_x = tuple(c.is_periodic for c in scalar) == (True, False, False)
+            packed = periodic_x and viscous is not None and viscous[0].x_mesh is not None
             if packed:
                 from . import ops
 
@@ -1497,9 +1494,10 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
                 ivol = ops._product(grid, ops._inverse_volume_factors, (), rhs.dtype)
 
                 def packed_gradient(q):
-                    return ((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:])
+                    return (((q - jnp.roll(q, 1, axis=0)) * inv_dx, *gradient(q)[1:]),)
 
-                def packed_div(fields):
+                def packed_div(batch):
+                    (fields,) = batch
                     flux = area * fields[0]
                     total = (jnp.roll(flux, -1, axis=0) - flux) * ivol
                     for axis in (1, 2):
@@ -1512,7 +1510,7 @@ def _stage(grid, conditions, scalar, shifts, coefficient, viscous):
                 rhs,
                 gradient=packed_gradient if packed else gradient,
                 divergence=packed_div if packed else lambda fields: divergence(constrained(fields)).data,
-                helmholtz=(viscous[0]._direct, *inverse[1:]) if packed else inverse,
+                helmholtz=(lambda batch: _slab_velocity(viscous, batch),) if packed else inverse,
                 defect_rtol=1.0,
                 x0=x0,
                 rtol=rtol,
@@ -1602,15 +1600,19 @@ def _advance_momentum(
         grid, problem.conditions, scalar, shifts, coefficient, viscous
     )
     per_component = tuple(component_conditions(problem, axis) for axis in range(3))
-    transport = (
-        None
-        if problem.advection == "off"
-        else momentum_advection(velocity, per_component, limited=problem.advection == "limited")
-    )
+    transport = None
+    if problem.advection != "off":
+        transport = momentum_advection(velocity, per_component, limited=problem.advection == "limited")
     # The zero-mean-current field leaves the mean of u_x undamped: implicitly too.
     if problem.open_circuit_axes:
         undamped = _undamped_mean(inverse[0], implicit * dt * rates[0], velocity[0], per_component[0][0])
         inverse = (undamped, *inverse[1:])
+
+    def apply_inverse(fields):
+        if viscous is not None and viscous[0].x_mesh is not None and not problem.open_circuit_axes:
+            return _slab_velocity(viscous, fields)
+        return [h(x) for h, x in zip(inverse, fields, strict=True)]
+
     predicted, rate = [], []
     for axis, field in enumerate(velocity):
         force = body[axis].data + problem.forcing[axis]
@@ -1640,8 +1642,8 @@ def _advance_momentum(
             right = right.at[outlet].add(
                 -(explicit + previous) * dt * weight * outlet_pressure / problem.density
             )
-        predicted.append(inverse[axis](right))
-    predicted = constrained(predicted)
+        predicted.append(right)
+    predicted = constrained(apply_inverse(predicted))
     raw = -divergence(predicted).data
     # A divergence under the field's round-off is noise, and CG started on noise can break down: drop it whole when
     # its largest cell is under 16 eps scale, else solve it whole (cell by cell, a source near that level kept a
@@ -1653,13 +1655,11 @@ def _advance_momentum(
     source = raw + jax.lax.stop_gradient(jnp.where(skip, -raw, 0.0))
     stage = (explicit + previous) * dt
     # A right-hand side of exactly zero has the tolerance rtol |rhs| = 0, which no guess meets: drop it there.
-    guess = (
-        None
-        if pressure is None
-        else jnp.where(jnp.any(source != 0), stage * pressure.data / problem.density, 0.0)
-    )
+    guess = None
+    if pressure is not None:
+        guess = jnp.where(jnp.any(source != 0), stage * pressure.data / problem.density, 0.0)
     flux, info = solve(source, x0=guess, rtol=1e-13 if velocity[0].dtype == jnp.float64 else None)
-    pull = [inverse[axis](g) for axis, g in enumerate(gradient(flux))]
+    pull = apply_inverse(gradient(flux))
     corrected = constrained([w.data - g for w, g in zip(predicted, pull, strict=True)])
     if lift is not None:
         corrected = tuple(
