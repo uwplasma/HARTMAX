@@ -42,6 +42,11 @@ the same object.
   `dt * sigma |B|^2 / rho` is past the stage map's limit where a current can return: 6.74976 for a field along an axis,
   4.8287 at the peak `|B|^2` for a field with two or more components or one that varies in space. Such a step grew
   without an error before; take a smaller `dt` ([Step control](../physics/numerics/time.md)).
+- `Uniform(bx, by, bz)` raises `ValueError` for a traced component unless the field lies along that component's
+  axis and no other component is traced. Its derivative followed `|B|` alone and missed the turn of the field (48 %
+  off central differences in one tilted case). A tilted field scaled by one traced amplitude,
+  `Uniform(0.0, b * cos(t), b * sin(t))`, is refused too, though its derivative was right. Write it as
+  `Uniform(strength=b, direction=(0.0, cos(t), sin(t)))`.
 
 ## Layer cells of `duct`, `fringe_duct` and `pipe` (after 2.0.1)
 
