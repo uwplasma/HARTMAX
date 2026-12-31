@@ -1379,7 +1379,9 @@ def step(
     ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
     The pressure returned is the last stage's and the potential that of the last stage's start: first order in time.
     """
-    if (dt := host_values(problem.dt)) is not None:  # a traced step has no value to check
+    # As in advance: under a derivative the primal is checked too.
+    dt = host_values(problem.dt) if is_traced(problem.dt) else problem.dt
+    if dt is not None:
         _check_shifted_damping(problem, scheme, float(dt), 1.0)
     return _step(
         velocity,
