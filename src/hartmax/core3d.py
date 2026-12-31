@@ -1372,16 +1372,13 @@ def step(
     boundary_current: Callable[[jnp.ndarray], tuple[Field, Field, Field]] | None = None,
 ) -> tuple[tuple[Field, Field, Field], Field, Field]:
     """Return velocity, pressure and potential after one step with the RK3 shift limit of :func:`advance`.
-    Passing ``viscous`` takes diffusion implicitly (Crank-Nicolson in :data:`RK3`) and lifts the step
-    off :attr:`ChannelProblem.diffusive_step_limit`; a multi-stage ``scheme`` takes the per-stage
-    tuple of :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` is a further force density
-    on the velocity faces, evaluated at the time of each stage's input state, starting from ``time``.
-    ``pressure``, the last step's, starts the first stage's solve (each later stage starts from the one before).
-    The pressure returned is the last stage's and the potential that of the last stage's start: first order in time.
+    Passing ``viscous`` makes diffusion implicit (Crank-Nicolson in :data:`RK3`) and lifts the step off
+    :attr:`ChannelProblem.diffusive_step_limit`; a multi-stage ``scheme`` takes the per-stage tuple of
+    :meth:`ChannelProblem.viscous_factorizations`. ``force(t)`` adds a force density on the velocity faces, evaluated
+    at each stage's input time from ``time``. ``pressure``, the last step's, starts the first solve (later stages use
+    the one before). Returned are the last stage's pressure and the potential at its start: first order in time.
     """
-    # As in advance: under a derivative the primal is checked too.
-    dt = host_values(problem.dt) if is_traced(problem.dt) else problem.dt
-    if dt is not None:
+    if (dt := host_values(problem.dt) if is_traced(problem.dt) else problem.dt) is not None:
         _check_shifted_damping(problem, scheme, float(dt), 1.0)
     return _step(
         velocity,
