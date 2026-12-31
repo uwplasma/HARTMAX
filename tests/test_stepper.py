@@ -606,3 +606,39 @@ def test_a_marched_run_refuses_an_open_axis():
     for options in (dict(dt=0.01), dict(cfl=0.5)):
         with pytest.raises(NotImplementedError, match="inflow-outflow"):
             advance(kernel, 1, **options)
+
+
+@pytest.mark.parametrize("damping", ["implicit", "explicit"])
+def test_the_damping_limits_hold_for_captured_and_traced_scalars(damping):
+    """A JAX density captured by ``jit`` is checked as a value, and a traced step past the limit returns NaN."""
+    faces = uniform_faces(4, -1.0, 1.0)
+
+    def duct(density=1.0, dt=1e-3):
+        return ChannelProblem(
+            Grid(faces, faces, faces),
+            (PERIODIC_X, WALL, WALL),
+            magnetic_field=(0.0, 5.0, 0.0),
+            magnetic_damping=damping,
+            density=density,
+            dt=dt,
+        )
+
+    base = duct()
+    viscous = base.viscous_factorizations(RK3)
+
+    def total(problem, scale=1.0):
+        start = tuple(dataclasses.replace(f, data=scale * (f.data + 1e-3)) for f in zero_velocity(problem))
+        run = advance(problem, 1, start, viscous=viscous, scheme=RK3)
+        return sum(jnp.sum(f.data) for f in run.velocity)
+
+    captured = duct(density=jnp.asarray(1.0))
+    assert float(jax.jit(lambda s: total(captured, s))(1.0)) == pytest.approx(float(total(base)), rel=1e-12)
+    with pytest.raises(ValueError, match="under"):
+        light_duct = duct(density=jnp.asarray(1e-3))  # an explicit force is refused here already
+        jax.jit(lambda s: total(light_duct, s))(1.0)
+
+    def light(density):
+        return total(dataclasses.replace(base, density=density))
+
+    assert float(jax.jit(light)(1.0)) == pytest.approx(float(total(base)), rel=1e-12)
+    assert np.isnan(float(jax.jit(light)(1e-3)))
