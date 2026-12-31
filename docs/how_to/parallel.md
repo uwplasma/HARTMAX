@@ -2,7 +2,8 @@
 # Run cases in parallel
 
 A parameter study runs in parallel as an ensemble: many independent cases, each on one device, as one compiled
-program. A single run stays on one device. This page shows the options and what each measured.
+program. A single run stays on one device unless `x_mesh` splits it. This page shows the options and what each
+measured.
 
 | How | When | Measured on A100-40GB cards (Stokes-limit channel, 64³, float64) |
 |---|---|---|
@@ -137,15 +138,20 @@ compute efficiency needs about 55 s of compute per card on four cards and 70 s o
 
 ## A single run
 
-A run is not split over devices. Its arrays fit one card up to 512³ in float64 (the channel's Euler step, 3.9 s per
-step and 21 GB) and 768³ in float32 (3.0 s per step and 34 GB) on a 40 GB A100; RK3 reaches 512³ in float64 and 640³
-in float32. Above 128³ the cost per cell grows as the number of cells to the power 1.2, because the fast-diagonal
+Without `x_mesh` a run is not split over devices. Its arrays fit one card up to 512³ in float64 (the channel's Euler
+step, 3.9 s per step and 21 GB) and 768³ in float32 (3.0 s per step and 34 GB) on a 40 GB A100; RK3 reaches
+512³ in float64 and 640³ in float32. Above 128³ the cost per cell grows as the number of cells to the power 1.2, because the fast-diagonal
 transforms are dense along each axis.
 
 Placing one run's arrays over several cards with a `NamedSharding` along one axis gives the same answer but runs slower
 per card: efficiency 0.18–0.36 at 128³ and 256³ on two and four cards, the best a 1.15× speed-up at 256³ on four.
-The quasi-two-dimensional run gives the same bits sharded and is slower than one card in every case (0.10–0.28). The
-transforms along the sharded axis gather the whole array every step.
+The quasi-two-dimensional run sharded this way gives the same bits and is slower than one card in every case
+(0.10–0.28). Without `x_mesh` the transforms along the sharded axis gather the whole array every step.
+
+`x_mesh`, a one-axis `jax.sharding.Mesh`, splits a quasi-2-D plane (`Q2DProblem`, `evolve_q2d`) or a float64 3-D
+duct that is uniform and periodic in x into x slabs. The duct needs the mesh axis named `x`.
+A split plane exchanges only the columns the 2/3 rule keeps. Four A100-80GB run it 2.8 times as fast as one on 16384²
+points (JAX 0.12.1, SOLVAX 0.44.0, float64). Two cards and smaller planes are not timed.
 
 ## Measurements
 
