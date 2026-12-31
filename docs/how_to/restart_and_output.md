@@ -38,7 +38,8 @@ Q2D runs alike. A steady solve writes them once.
   per chunk the values it measured (those of `run.jsonl`, with the largest
   velocity) and the progress, and the footer, which for a steady solve holds
   its drive, flux and residual. It prints nothing a run does not compute.
-  Beside it, `run.jsonl` holds a JSON line per chunk. The log also goes to
+  Beside it, `run.jsonl` holds a JSON line per chunk, or for a steady solve one
+  line with its step, drive, flux and residual. The log also goes to
   stderr, so the command's stdout is the summary alone.
 
 The snippet above leaves `run.jsonl`, `run.log`, `run.pvd`, `run_summary.json`
