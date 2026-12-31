@@ -192,7 +192,8 @@ class Solution(NamedTuple):
     """Each entry of ``fields`` is also an attribute. Velocity components are staggered.
     Transient ``pressure`` is the last projection pressure. With time-dependent forcing its error
     relative to final-time pressure can be first order in the time step even for RK3. Runs may also
-    supply ``potential``, ``currents``, ``temperature`` and ``vorticity``. The ``pressure_gradient`` is the
+    supply ``potential``, ``currents``, ``temperature`` and ``vorticity``. A run in time returns the
+    ``potential`` and ``currents`` of the velocity it returns. The ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
     the volumetric flux (through the first x face of a duct, through the section of a pipe, whose
     mean axial velocity is this over the area pi), ``residual`` the kernel's residual norm, ``status`` an open duct's
