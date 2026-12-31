@@ -624,21 +624,25 @@ def test_auto_marches_an_open_duct_while_the_courant_step_is_within_four_damping
     assert Solver().resolve(duct_) == method == Solver(method=method).resolve(duct_)
 
 
-def test_an_open_duct_that_does_not_converge_raises_through_solve_and_under_grad(monkeypatch):
-    """A march cut short through ``solve`` raises, also under ``jax.grad``, where its status is concrete."""
+@pytest.mark.parametrize("transform", [lambda f: f, jax.grad], ids=["value", "grad"])
+def test_an_open_duct_that_does_not_converge_raises_through_solve_and_under_grad(transform, monkeypatch):
+    """A march cut short through ``solve`` raises, also under ``jax.grad``, where its status is concrete.
+
+    The march runs as its compiled program in both. ``tests/test_axial.py`` takes a gradient of ``solve_open_duct``
+    outside ``jax.jit``, which compiles its operations one by one.
+    """
     import hartmax.axial as axial
     import hartmax.solver as solver_module
 
     monkeypatch.setattr(
-        solver_module, "solve_open_duct", lambda *a, **k: axial.solve_open_duct(*a, max_steps=2, check=1, **k)
+        solver_module, "solve_open_duct", lambda *a, **k: axial._compiled(*a, max_steps=2, check=1, **k)
     )
     problem = fringe_duct(10.0, advection="central", flow_rate=4.0, **_SMALL_FRINGE)
     drop = lambda b: hartmax.solve(  # noqa: E731
         problem.replace(B=dataclasses.replace(problem.B, strength=b)), Solver(method="march")
     ).pressure_drop(-2.0, 2.0)
-    for run in (lambda: drop(10.0), lambda: jax.grad(drop)(10.0)):  # the status is concrete under grad
-        with pytest.raises(solver_module.NumericalFailure, match="STAGNATED|UNSTEADY"):
-            run()
+    with pytest.raises(solver_module.NumericalFailure, match="STAGNATED|UNSTEADY"):
+        transform(drop)(10.0)
 
 
 def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do():
