@@ -24,7 +24,7 @@ Every term of the time step converges at second order in space ([code verificati
 | Drive elimination | the drive for a given flow rate, $f=Q/G$ | fully developed ducts | {ref}`steady <numerics-drive-elimination>` |
 | Steady state as a differentiable root | steady flows and their derivatives | steady ducts, open ducts | {ref}`steady <numerics-steady-root>` |
 | Projection step with an implicit damping shift | one time step of the 3-D core | `hartmax.core3d`, heat transport | {ref}`time <numerics-projection>` |
-| Implicit Euler and IMEX RK3 | time integration | `hartmax.core3d`, the open-duct march | {ref}`time <numerics-rk3>` |
+| Semi-implicit Euler and IMEX RK3 | time integration | `hartmax.core3d`, the open-duct march | {ref}`time <numerics-rk3>` |
 | Courant and damping step control | the step size | `hartmax.core3d`, open ducts | {ref}`time <numerics-cfl>` |
 | Explicit Lorentz force | transients that the shift would slow | `hartmax.core3d` runs in time | {ref}`time <numerics-lorentz-shift>` |
 | Compiled trajectory (`lax.scan`, checkpointed) | a run in time as one compiled loop | `hartmax.core3d` | {ref}`time <numerics-trajectory>` |

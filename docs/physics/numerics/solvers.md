@@ -20,7 +20,8 @@ and one elementwise divide. It reads the one-dimensional operators out of `hartm
 Laplacian to unit vectors, so the factorization cannot differ from the stencil the rest of the code uses.
 
 - Its cost does not grow with the Hartmann number the way an iteration count does.
-- Its answer is exact to round-off, not to a tolerance.
+- Its answer is exact to the float64 floor of its conditioning, after defect correction. Stretched meshes, large wall
+  ratios and three walled axes lose digits, as the next section and [the grid page](grid.md) show.
 - The solve is a linear map, so it differentiates without taping any iteration.
 
 A pure Neumann or fully periodic problem is singular. The solver removes the constant from the right-hand side and
@@ -87,7 +88,9 @@ included, certifies at the default tolerance $10^{-9}$ through Ha 300.
 Above Ha 300 a floor remains. On the fringe mesh of the tests (24 cells, 16 axial) CG stalls at $1.5\times10^{-10}$ of
 its right-hand side at Ha 300, $7.5\times10^{-10}$ at Ha 600 and $1.5\times10^{-8}$ at Ha 1000. So the tolerance is
 $10^{-9}$ through Ha 300, $10^{-8}$ to Ha 600 and $10^{-7}$ to Ha 1000, with `linear_max_restarts=600` (36,000 CG
-iterations) above Ha 300. The three solves take 5,581, 12,056 and 19,299 iterations.
+iterations) above Ha 300. That budget belongs to the kernel `solve_steady_state`. `hartmax.solve` takes the
+kernel default of 12,000 iterations and has no option for it, so a periodic varying-field duct above Ha 300 may raise
+through `solve`. The three solves take 5,581, 12,056 and 19,299 iterations.
 `test_the_fringe_certifies_at_the_tolerance_rule` holds the fringe to that rule. The open duct adds one more defect
 correction ({ref}`Boundary conditions <open-ducts-bcs>`).
 

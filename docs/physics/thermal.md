@@ -118,7 +118,8 @@ Joule heat is each face current squared, which `ops.face_average_adjoint` shares
 cells on either side. It uses the same face currents as the Lorentz force, and its volume integral is
 `core3d.energy_budget(...).joule`. A wall face heats only the fluid's half cell. The dissipation
 inside a conducting wall belongs to the wall, and the model leaves it out. In the developed duct the
-walls take 56 % at Ha 20 with $c = 0.05$, 76 % at Ha 100, and 43 % at Ha 20 with $c = 0.5$.
+walls take 56 % at Ha 20 with $c = 0.05$, 76 % at Ha 100, and 43 % at Ha 20 with $c = 0.5$. The heat ledger closes
+without that heat.
 
 Buoyancy goes onto the velocity faces by the same averaging as the Lorentz force. The step zeroes it
 on wall faces and adds it before the division by density and the projection. While $\beta>0$,
@@ -285,15 +286,20 @@ Boussinesq measure.
 
 - **Geometry.** Cartesian grids, with periodic axes and closed no-slip walls. A polar grid works only
   for the [developed pipe](thermal/developed.md). An inflow-outflow duct carries heat on a held or an
-  evolving flow ([heat on an open duct](thermal/convection.md)). With momentum transport on, a
+  evolving flow at the kernel level (`ThermalProblem`, `build_thermal_step`), and not through `Problem` or TOML
+  ([heat on an open duct](thermal/convection.md)). With momentum transport on, a
   periodic axis needs at least two cells.
-- **Walls.** Insulating, thin conducting, resolved and solid electrical walls work, their dissipation
-  outside the fluid. The temperature lives on the fluid cells unless `walls=` adds [solid walls](thermal/walls.md).
+- **Walls.** Insulating, thin conducting and resolved electrical walls work, their dissipation outside the fluid.
+  A thin wall takes no thermal cells. The temperature lives on the fluid cells unless `walls=` adds
+  [solid walls](thermal/walls.md). Solid walls exist in the `ThermalProblem` kernel only. They are not in `Problem`
+  or TOML, the RK3 step refuses them, and `hartmax.solve` refuses statistics with them.
 - **Precision.** The `dtype` of `build_thermal_step` must be the core's compute dtype.
 - **Derivatives** work with respect to anything in the state or the heat source and with respect to
   `backflow_temperature`, not with respect to $k$, $c_p$, $\sigma$, $\Delta t$, the geometry or the
   boundary conditions. Upwinding picks its donor by the sign of each face velocity, so a derivative
   is one-sided where a face velocity is exactly zero or flips sign ([derivatives](numerics/derivatives.md)).
+  `build_thermal_step` also accepts a traced forcing, `marangoni` and `boundary_current`, and `hartmax.solve`
+  refuses them.
 - **Memory.** In reverse mode with `checkpoint=True` (the default), `advance_thermal` keeps one state
   per step. `diagnostics=n` keeps the scalars of every `n`-th step and makes the block of `n` steps
   the checkpoint, with the least memory near $n\approx\sqrt{\text{steps}}$.
@@ -315,9 +321,9 @@ For 1600 differentiated steps on 32 x 16 x 16 cells, one scan takes 418 MiB and 
 
 **Not included.** Thermal cells under a thin electrical wall (ADR 0009 D36); solid walls in the
 developed duct; solid walls and inflow-outflow axes from TOML (a run from TOML covers closed ducts);
-transport above second order; temperature-dependent properties; a steady solve of the coupled
-equations; and a `ThermalProblem` through `hartmax.solve` (a `Problem` with `thermal=Thermal(...)`
-runs the same step). A closed domain with net heating has no steady temperature. The step's measured
+transport above second order; temperature-dependent properties; and a steady solve of the coupled
+equations. A `ThermalProblem` goes through `hartmax.solve` as an unsteady Euler run at its flow's
+time step. A closed domain with net heating has no steady temperature. The step's measured
 cost is in [Run a heated duct](../how_to/heated_duct.md).
 
 ```{toctree}
