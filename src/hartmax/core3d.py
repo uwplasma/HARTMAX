@@ -1818,13 +1818,10 @@ def _constant(problem: ChannelProblem, build, *static) -> Field:
     written as a literal, so programs that differ only in the value share one executable (2b.1).
     """
     dtype = jnp.result_type(float)
-    v = build(problem, *static)
-    scalar = (
-        jnp.asarray(v, dtype)
-        if is_traced(v)
-        else host_array(problem, _one_element, build, static, dtype=dtype)[0]
-    )
-    return Field(jnp.broadcast_to(scalar, problem.grid.shape), (CENTER,) * 3, problem.grid)
+    scalar = build(problem, *static)
+    if not is_traced(scalar):
+        scalar = host_array(problem, _one_element, build, static, dtype=dtype)[0]
+    return Field(jnp.full(problem.grid.shape, scalar, dtype), (CENTER,) * 3, problem.grid)
 
 
 # Run the projection step as one compiled trajectory.
@@ -2197,14 +2194,13 @@ def advance(
     force's bound or the implicit RK3 damping limit, the run takes no step, reports every step non-finite and
     returns NaN fields.
 
-    ``flow_rate`` holds the flux through the first x face at that value after every step, an argument
-    of the compiled run (so it may be traced): the drive along x replaces the problem's ``forcing[0]`` and is a
-    variable, ``drive`` at the start (default, or NaN, the drive that holds the first step at the rate: that step is
-    taken twice). Each step is taken at the previous step's drive, then
-    the multiple of the step's response from rest to a unit drive that meets the flux is added to its velocity,
-    pressure and potential, and to the drive. A step affine in its drive (Euler, or RK3 without advection) is then
-    exactly the step at the new drive; with advection RK3's later stages do not carry the increment, which is the
-    drive's change over one step, so the step is the scheme's to that order.
+    ``flow_rate`` holds the flux through the first x face at that value after every step, an argument of the compiled
+    run (so it may be traced): the drive along x replaces the problem's ``forcing[0]`` and is a variable, ``drive`` at
+    the start (default, or NaN, the drive that holds the first step at the rate: that step is taken twice). Each step
+    is taken at the previous step's drive, then the multiple of the step's response from rest to a unit drive that
+    meets the flux is added to its velocity, pressure and potential, and to the drive. A step affine in its drive
+    (Euler, or RK3 without advection) is then exactly the step at the new drive; with advection RK3's later stages do
+    not carry the increment, which is the drive's change over one step, so the step is the scheme's to that order.
     The response is computed once per run at a fixed step, and each step only under a ``cfl`` that varies it.
     Under a ``cfl`` with advection the first drive is that of the largest step, so the first step, which may be
     shorter, is held at the rate to the scheme's order and not exactly.
@@ -2219,13 +2215,11 @@ def advance(
     if cfl is not None and problem.advection != "off" and not scheme.limit:
         raise ValueError("central transport is unstable under this scheme at every step; use RK3")
     velocity = zero_velocity(problem) if velocity is None else velocity
-    # The run itself checks the limits of traced values.
     traced = is_traced(field_scale, problem.dt, problem.conductivity, problem.density)
     dynamic = dt is not None or cfl is not None or traced or float(field_scale) != 1.0
     dt = problem.dt if dt is None and dynamic else dt
     values = (problem.dt if dt is None else dt, field_scale)
-    if is_traced(values):
-        values = host_values(values)  # a derivative's primal too
+    values = host_values(values) if is_traced(values) else values  # a derivative's primal too
     if values is not None:
         step_size, scale = map(float, values)
         if dt is not None:
