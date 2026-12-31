@@ -498,10 +498,7 @@ class FastDiagonalPolarPoisson:
             data = data - jnp.sum(volumes * data) / jnp.sum(volumes)
         data = data * jnp.asarray(self.radial_scale[:, None, None], dtype=dtype)
         data = data * jnp.asarray(self.axial_scale[None, None, :], dtype=dtype)
-        transformed = jnp.fft.fft(data, axis=1)
-        transformed = jnp.einsum("mji,jmz->imz", radial_vectors, transformed)
-        transformed = jnp.tensordot(axial_vectors.T, transformed, axes=([1], [2]))
-        transformed = jnp.moveaxis(transformed, 0, 2)
+        modes = jnp.einsum("mji,jmz->imz", radial_vectors, jnp.fft.rfft(data, axis=1)) @ axial_vectors
         if low is None:
             total = (
                 jnp.asarray(self.radial_values)[:, :, None] + jnp.asarray(self.axial_values)[None, None, :]
@@ -512,12 +509,9 @@ class FastDiagonalPolarPoisson:
         else:
             denominator = jnp.asarray(low["denominator"])
         if self.singular:
-            transformed = transformed.at[0, 0, 0].set(0.0)
-        transformed = transformed / denominator
-        restored = jnp.tensordot(axial_vectors, transformed, axes=([1], [2]))
-        restored = jnp.moveaxis(restored, 0, 2)
-        restored = jnp.einsum("mji,imz->jmz", radial_vectors, restored)
-        solution = jnp.real(jnp.fft.ifft(restored, axis=1))
+            modes = modes.at[0, 0, 0].set(0.0)
+        modes = jnp.einsum("mji,imz->jmz", radial_vectors, (modes / denominator) @ axial_vectors.T)
+        solution = jnp.fft.irfft(modes, n=data.shape[1], axis=1)
         solution = solution / jnp.asarray(self.radial_scale[:, None, None], dtype=dtype)
         solution = solution / jnp.asarray(self.axial_scale[None, None, :], dtype=dtype)
         if self.singular:
@@ -570,7 +564,7 @@ def fast_diagonal_polar_poisson(
             f"(relative asymmetry {asymmetry:.3e}); fast diagonalization does not apply"
         )
     symmetric = 0.5 * (symmetric + symmetric.T)
-    azimuthal = azimuthal_eigenvalues(grid)
+    azimuthal = azimuthal_eigenvalues(grid)[: grid.shape[1] // 2 + 1]  # the modes of a real field
     vectors, values = [], []
     for eigenvalue in azimuthal:
         operator = symmetric + np.diag(eigenvalue * inverse_square)
