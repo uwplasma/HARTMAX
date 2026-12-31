@@ -695,6 +695,32 @@ def test_a_rejected_root_cannot_produce_a_finite_objective_or_gradient(drive):
     assert not np.isfinite(value) and not np.isfinite(gradient)
 
 
+def test_a_small_drive_meets_the_relative_tolerance_of_a_unit_one():
+    """A converged solve meets the relative tolerance at every drive size, and the pipe's zero start does not pass
+    at a drive of 1e-9."""
+    problem = _duct(8, 10.0)
+    for drive in (1.0, 1e-4, 1e-9):
+        found = solve_steady_state(problem, forcing=(drive, 0.0, 0.0))
+        assert float(found.residual_norm) <= 1e-8 * float(found.initial_residual_norm)
+    from hartmax.pipe import pipe_problem, solve_pipe
+
+    small = dataclasses.replace(pipe_problem(hartmann=10.0, radial=8, azimuthal=8), forcing=1e-9)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        solve_pipe(small, max_restarts=0)  # the zero start, whose residual is the whole drive
+    assert np.isfinite(float(jnp.sum(solve_pipe(small)[0].data)))
+
+
+def test_an_inertial_duct_cut_short_is_refused_at_a_small_drive():
+    """One Newton update at a drive of 1e-4 leaves the residual at 5.8e-7 of the drive's, far above a 1e-9 request."""
+    from hartmax.problem import channel_kernel
+
+    base = hartmax.duct(10.0, 16, advection="central")
+    base = base.replace(grid=Grid(uniform_faces(2, 0.0, 1.0), base.grid.y_faces, base.grid.z_faces))
+    kernel = channel_kernel(base)[0]
+    with pytest.raises(RuntimeError, match="did not converge"):
+        solve_steady_state(kernel, forcing=(1e-4, 0.0, 0.0), tolerance=1e-9, max_steps=1)
+
+
 def test_a_failed_tangent_solve_is_rejected_eagerly_and_under_jit():
     from hartmax.steady import _krylov, _tangent_solve
 

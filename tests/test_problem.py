@@ -569,6 +569,14 @@ def test_the_problem_gradient_follows_the_physics():
         - hartmax.solve(base.replace(B=Uniform(0.0, 20.0 - step, 0.0))).flow_rate
     ) / (2 * step)
     assert float(gradient.B.strength) == pytest.approx(float(central), rel=1e-6)
+    # A field along one axis may trace that one component: its derivative is the amplitude's.
+    along = jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(0.0, b, 0.0))).flow_rate)(20.0)
+    assert float(along) == pytest.approx(float(central), rel=1e-6)
+    # On a negative axis too: the field is the strength times the direction, so its derivative is the component's.
+    for component in (1, 2):
+        field = lambda b, i=component: Uniform(*(-b if j == i else 0.0 for j in range(3)))  # noqa: E731
+        assert field(20.0).direction[component] == -1.0
+        assert float(jax.grad(lambda b, f=field: f(b).strength)(20.0)) == 1.0
 
 
 def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
@@ -579,6 +587,17 @@ def test_what_cannot_be_differentiated_yet_is_refused_not_silently_zero():
         jax.jit(lambda ha: hartmax.solve(base.replace(B=Uniform(0.0, ha, 0.0))).flow_rate)(20.0)
     with pytest.raises(ValueError, match="nonzero primal"):
         jax.grad(lambda b: hartmax.solve(base.replace(B=Uniform(b, 0.0 * b, 0.0))).flow_rate)(0.0)
+    # A traced component off the field's axis would turn it, and so would a tilted field scaled by one amplitude.
+    for field in (
+        lambda b: Uniform(0.0, 20.0, b),
+        lambda b: Uniform(0.0, b, 5.0),
+        lambda b: Uniform(b, b, 0.0),
+        lambda b: Uniform(0.0, 0.6 * b, 0.8 * b),
+    ):
+        with pytest.raises(ValueError, match=r"would turn it.*Uniform\(strength=b, direction=\.\.\.\)"):
+            jax.grad(lambda b, field=field: hartmax.solve(base.replace(B=field(b))).flow_rate)(1.0)
+    with pytest.raises(ValueError, match="direction of a uniform field is static"):
+        jax.grad(lambda d: Uniform(strength=1.0, direction=(0.0, d, 0.0)).strength)(1.0)
     # The closed-over problem jits, compiling the objective once.
     objective = jax.jit(jax.grad(lambda f: hartmax.solve(base.replace(forcing=(f, 0.0, 0.0))).flow_rate))
     assert float(objective(1.0)) == pytest.approx(float(hartmax.solve(base).flow_rate), rel=1e-8)
@@ -605,21 +624,25 @@ def test_auto_marches_an_open_duct_while_the_courant_step_is_within_four_damping
     assert Solver().resolve(duct_) == method == Solver(method=method).resolve(duct_)
 
 
-def test_an_open_duct_that_does_not_converge_raises_through_solve_and_under_grad(monkeypatch):
-    """A march cut short through ``solve`` raises, also under ``jax.grad``, where its status is concrete."""
+@pytest.mark.parametrize("transform", [lambda f: f, jax.grad], ids=["value", "grad"])
+def test_an_open_duct_that_does_not_converge_raises_through_solve_and_under_grad(transform, monkeypatch):
+    """A march cut short through ``solve`` raises, also under ``jax.grad``, where its status is concrete.
+
+    The march runs as its compiled program in both. ``tests/test_axial.py`` takes a gradient of ``solve_open_duct``
+    outside ``jax.jit``, which compiles its operations one by one.
+    """
     import hartmax.axial as axial
     import hartmax.solver as solver_module
 
     monkeypatch.setattr(
-        solver_module, "solve_open_duct", lambda *a, **k: axial.solve_open_duct(*a, max_steps=2, check=1, **k)
+        solver_module, "solve_open_duct", lambda *a, **k: axial._compiled(*a, max_steps=2, check=1, **k)
     )
     problem = fringe_duct(10.0, advection="central", flow_rate=4.0, **_SMALL_FRINGE)
     drop = lambda b: hartmax.solve(  # noqa: E731
         problem.replace(B=dataclasses.replace(problem.B, strength=b)), Solver(method="march")
     ).pressure_drop(-2.0, 2.0)
-    for run in (lambda: drop(10.0), lambda: jax.grad(drop)(10.0)):  # the status is concrete under grad
-        with pytest.raises(solver_module.NumericalFailure, match="STAGNATED|UNSTEADY"):
-            run()
+    with pytest.raises(solver_module.NumericalFailure, match="STAGNATED|UNSTEADY"):
+        transform(drop)(10.0)
 
 
 def test_the_solver_resolves_its_method_and_refuses_what_the_kernels_cannot_do():

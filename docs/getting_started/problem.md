@@ -101,6 +101,9 @@ Three things to know about a `Solver`:
 - `tol` is relative to the drive and `Solution.residual` is the absolute norm, so compare the residual with
   `tol` times the drive. A duct's steady residual is measured in the face volumes (its discrete L2 norm, scaled to
   the plain norm on a uniform mesh), so cells thinner than the rest do not dominate it. A steady solve that misses `tol` raises.
+  The certificates are relative at every drive size. A periodic duct accepts a residual of 10 `tol` of the drive's
+  (its solvers stop at `tol`, and the certificate reads the residual after a second projection), an open duct `tol`
+  of its inlet's, and a pipe 1e5 `tol` of the largest drive, cell by cell.
 - `solve` applies `Solver.dtype`, which defaults to `"float64"`. For a float32 run pass
   `Solver(dtype="float32")`; `hartmax.configure(dtype="float32")` alone does not give one.
 - To refine `duct`, raise `cells`. Left at `None`, `cells_in_layer` is `max(6, cells // 8)`, so above 55 cells each
@@ -175,9 +178,13 @@ You can differentiate with respect to:
 
 HARTMAX computes them through the implicit derivative of the steady solve, at
 about the cost of one more solve. The grid, boundary kinds, which walls
-conduct and scheme names are static, and so are material properties outside
-the run in time below. A traced one raises an error instead of returning a
-zero. HARTMAX builds the factorizations on
+conduct, scheme names and the direction of a uniform field are static, and so
+are material properties outside the run in time below. A traced one raises an
+error instead of returning a zero. Trace a uniform field through
+`Uniform(strength=..., direction=...)`. `Uniform(bx, by, bz)` takes a traced
+component only when the field lies along that component's axis, as in
+`Uniform(0.0, b, 0.0)`, so a tilted field scaled by a traced `b` takes the
+`strength=b` form too. HARTMAX builds the factorizations on
 the host from the primal values, so differentiate with `jax.grad` outside
 `jit`, or close over the problem and `jit` the objective.
 

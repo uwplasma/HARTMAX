@@ -112,7 +112,8 @@ class Solver:
     ``dt`` and ``steps`` are the time step and count of an unsteady run (a steady solve takes ``dt``
     only as the pseudo-step of its preconditioner). ``tol`` is the relative residual of the steady
     solve (default 1e-9 in float64 and 1e-5 in float32; the pipe's 1e-11 in float64); ``Solution.residual`` is the absolute
-    norm, so it is compared with ``tol`` times the drive, not with ``tol``. A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
+    norm, so it is compared with ``tol`` times the drive, not with ``tol`` (a duct accepts 10 ``tol``, a pipe 1e5
+    ``tol`` of the drive's largest cell, at every drive size). A solve that misses ``tol`` raises. ``history`` is the stride of the diagnostics
     a run in time returns (default every step; a heated run checks every step against the limits) or of the Q2D frames
     (default none). ``precision`` is
     ``"state"`` or ``"mixed"``, ``dtype`` ``"float64"`` or ``"float32"``; :func:`solve` applies it, so a float32 run
@@ -188,10 +189,10 @@ class Case(NamedTuple):
 
 
 class Solution(NamedTuple):
-    """The result of :func:`solve`; ``fields`` holds the named arrays and each is also an attribute.
-
-    ``velocity`` is the staggered components; ``pressure``, ``potential``, ``currents``,
-    ``temperature`` and ``vorticity`` appear where the run has them. ``pressure_gradient`` is the
+    """Each entry of ``fields`` is also an attribute. Velocity components are staggered.
+    Transient ``pressure`` is the last projection pressure. With time-dependent forcing its error
+    relative to final-time pressure can be first order in the time step even for RK3. Runs may also
+    supply ``potential``, ``currents``, ``temperature`` and ``vorticity``. The ``pressure_gradient`` is the
     drive of a periodic duct or a pipe (the body force, or the one that meets ``flow_rate``), ``flow_rate``
     the volumetric flux (through the first x face of a duct, through the section of a pipe, whose
     mean axial velocity is this over the area pi), ``residual`` the kernel's residual norm, ``status`` an open duct's
