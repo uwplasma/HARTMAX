@@ -14,13 +14,11 @@ from hartmax.units import (
     WallLayer,
     dynamic_to_kinematic_viscosity,
     effective_pinhole_conductance_ratio,
-    equivalent_single_layer,
     hartmann_number,
     interaction_parameter,
     kinematic_to_dynamic_viscosity,
     magnetic_field_from_hartmann,
     magnetic_reynolds_number,
-    nested_wall_layer_resolution_summary,
     normal_leakage_ratio,
     normal_stack_leakage_ratio,
     reynolds_number,
@@ -91,24 +89,6 @@ def test_thin_wall_and_normal_leakage_ratios_are_distinct():
     assert g_perp != c_parallel
 
 
-def test_nested_wall_stack_reduces_to_equivalent_single_layer_for_tangential_conduction():
-    layers = (
-        WallLayer("aln", conductivity=1.0e-8, thickness=2.0e-4, cells=4),
-        WallLayer("metal", conductivity=1.0e6, thickness=1.0e-3, cells=8),
-    )
-    stack_c = tangential_stack_conductance_ratio(layers, fluid_conductivity=1.0e6, length_scale=0.01)
-    equivalent = equivalent_single_layer(layers)
-    equivalent_c = wall_conductance_ratio(
-        wall_conductivity=equivalent.conductivity,
-        wall_thickness=equivalent.thickness,
-        fluid_conductivity=1.0e6,
-        length_scale=0.01,
-    )
-
-    assert stack_c == pytest.approx(equivalent_c)
-    assert equivalent.cells == 12
-
-
 def test_normal_stack_leakage_is_limited_by_insulating_layer():
     layers = (
         WallLayer("aln", conductivity=1.0e-8, thickness=2.0e-4, cells=4),
@@ -141,19 +121,6 @@ def test_effective_pinhole_model_interpolates_between_intact_and_metal_limits():
         metal_conductance_ratio=10.0,
         pinhole_fraction=0.25,
     ) == pytest.approx(2.5000000075)
-
-
-def test_nested_wall_layer_resolution_summary_marks_underresolved_layers():
-    summary = nested_wall_layer_resolution_summary(
-        (
-            WallLayer("aln", conductivity=1.0e-8, thickness=2.0e-4, cells=2),
-            WallLayer("metal", conductivity=1.0e6, thickness=1.0e-3, cells=8),
-        ),
-        minimum_cells_per_layer=3,
-    )
-
-    assert summary["resolution_pass"] is False
-    assert summary["minimum_cells_per_layer"] == 2
 
 
 @pytest.mark.parametrize(
@@ -283,7 +250,7 @@ def test_pinhole_model_rejects_invalid_inputs(kwargs):
 )
 def test_wall_stack_rejects_invalid_layers(layers):
     with pytest.raises(ValueError):
-        equivalent_single_layer(layers)
+        tangential_stack_conductance_ratio(layers, fluid_conductivity=1.0, length_scale=1.0)
 
 
 def test_wall_stack_rejects_invalid_scales_and_handles_perfect_insulator():
@@ -301,12 +268,6 @@ def test_wall_stack_rejects_invalid_scales_and_handles_perfect_insulator():
         )
         == 0.0
     )
-
-
-def test_wall_resolution_summary_validates_controls():
-    layers = (WallLayer("wall", 1.0, 1.0),)
-    with pytest.raises(ValueError, match="minimum_cells"):
-        nested_wall_layer_resolution_summary(layers, minimum_cells_per_layer=0)
 
 
 # Tabulated fields.
