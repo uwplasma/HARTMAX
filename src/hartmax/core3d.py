@@ -824,7 +824,9 @@ class ChannelProblem:
         """Refuse an explicit Lorentz force at a step ``dt`` whose :meth:`explicit_damping_product` is 2 or more."""
         if is_traced(dt, scale, self.conductivity, self.density):
             return
-        if (product := float(self.explicit_damping_product(dt, scale))) >= 2:
+        with jax.ensure_compile_time_eval():  # a JAX scalar captured by a trace stays a value
+            product = float(self.explicit_damping_product(dt, scale))
+        if product >= 2:
             raise ValueError(
                 f"an explicit Lorentz force needs dt * sigma B^2 / rho under 2, got {product:.3g}"
             )
@@ -2138,7 +2140,9 @@ def _check_shifted_damping(problem: ChannelProblem, scheme: Tableau, dt: float, 
     limit = _shifted_damping_limit(problem, scheme)
     if limit is None or is_traced(dt, scale, problem.conductivity, problem.density):
         return
-    if (product := _shifted_damping_product(problem, dt, scale)) >= limit:
+    with jax.ensure_compile_time_eval():  # a JAX scalar captured by a trace stays a value
+        product = float(_shifted_damping_product(problem, dt, scale))
+    if product >= limit:
         kind = "an oblique or varying field" if limit < _SHIFT_LIMITS[0] else "a field along an axis"
         raise ValueError(
             f"rk3 with the implicit damping shift needs dt * sigma |B|^2 / rho under {limit} for {kind}, got {product:.4g}"
@@ -2215,7 +2219,9 @@ def advance(
     if cfl is not None and problem.advection != "off" and not scheme.limit:
         raise ValueError("central transport is unstable under this scheme at every step; use RK3")
     velocity = zero_velocity(problem) if velocity is None else velocity
-    dynamic = dt is not None or cfl is not None or is_traced(field_scale) or float(field_scale) != 1.0
+    # The run itself checks the limits of traced values.
+    traced = is_traced(field_scale, problem.dt, problem.conductivity, problem.density)
+    dynamic = dt is not None or cfl is not None or traced or float(field_scale) != 1.0
     dt = problem.dt if dt is None and dynamic else dt
     values = (problem.dt if dt is None else dt, field_scale)
     if is_traced(values):
