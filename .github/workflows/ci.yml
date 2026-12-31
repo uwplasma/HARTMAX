@@ -144,6 +144,9 @@ jobs:
           jax-version: "0.7.2"
           solvax-version: "0.43.0"
           cache-suffix: ${{ matrix.cache || matrix.label }}
+      - name: Check padded face tangents on two CPU devices
+        if: matrix.label == 'channel'
+        run: JAX_NUM_CPU_DEVICES=2 python -m pytest -n 0 tests/test_core3d.py::test_padded_face_constraint_tangent
       - name: Run covered test shards
         env:
           COVERAGE_FILE: artifacts/test-evidence/${{ matrix.label }}/.coverage.${{ matrix.label }}
